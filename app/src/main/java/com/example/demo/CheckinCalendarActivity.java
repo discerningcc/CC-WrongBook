@@ -1,11 +1,13 @@
 package com.example.demo;
 
+import android.app.Dialog;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -26,8 +28,12 @@ public class CheckinCalendarActivity extends AppCompatActivity {
 
     private static final String KEY_YEAR = "checkin_year";
     private static final String KEY_MONTH = "checkin_month";
+    /** 打开中的某天详情弹窗（存 dateKey）；旋转重建后据此重弹 */
+    private static final String KEY_DETAIL_DATE = "checkin_detail_date";
+    private static final String KEY_SCROLL_Y = "checkin_scroll_y";
     private static final String[] WEEKDAYS = {"日", "一", "二", "三", "四", "五", "六"};
 
+    private ScrollView scroll;
     private TextView monthTitle;
     private TextView summaryView;
     private TextView bannerView;
@@ -37,6 +43,12 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private int year;
     private int month; // 0-based
     private final Map<String, CheckinRecord> records = new HashMap<>();
+
+    // 某天详情弹窗：记下日期，旋转（仅配置变更）后在重建时重弹
+    private Dialog detailDialog;
+    private String detailDateKey;
+    private String restoreDetailDate;
+    private int pendingScrollY;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -48,6 +60,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         bannerView = findViewById(R.id.tv_checkin_banner);
         weekdayHeader = findViewById(R.id.weekday_header);
         grid = findViewById(R.id.calendar_grid);
+        scroll = findViewById(R.id.checkin_scroll);
 
         findViewById(R.id.btn_checkin_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_prev_month).setOnClickListener(v -> shiftMonth(-1));
@@ -59,6 +72,8 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             year = savedInstanceState.getInt(KEY_YEAR, year);
             month = savedInstanceState.getInt(KEY_MONTH, month);
+            restoreDetailDate = savedInstanceState.getString(KEY_DETAIL_DATE);
+            pendingScrollY = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
         }
     }
 
@@ -67,6 +82,22 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         super.onResume();
         reloadRecords();
         render();
+        restoreScroll();
+        scheduleRestoreDetail();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // 只有旋转这类配置变更才记下重弹目标；切到别的页面就安静收起
+        boolean showing = detailDialog != null && detailDialog.isShowing();
+        restoreDetailDate = (showing && isChangingConfigurations()) ? detailDateKey : null;
+        if (showing) {
+            // Dialog 随 Activity 窗口一起销毁，这里主动收掉，避免重弹时叠两层
+            detailDialog.dismiss();
+        }
+        detailDialog = null;
+        detailDateKey = null;
     }
 
     @Override
@@ -74,6 +105,31 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         outState.putInt(KEY_YEAR, year);
         outState.putInt(KEY_MONTH, month);
+        outState.putString(KEY_DETAIL_DATE, restoreDetailDate);
+        ScrollMemory.save(outState, KEY_SCROLL_Y, scroll);
+    }
+
+    /** 重建后把月视图滚回原处；只滚一次，避免之后每次 onResume 都拉回去 */
+    private void restoreScroll() {
+        if (pendingScrollY <= 0) return;
+        int y = pendingScrollY;
+        pendingScrollY = 0;
+        ScrollMemory.scrollTo(scroll, y);
+    }
+
+    /** 等月视图铺好再重弹日详情，避免垫着一层空日历闪一下 */
+    private void scheduleRestoreDetail() {
+        if (restoreDetailDate == null) return;
+        final String dateKey = restoreDetailDate;
+        restoreDetailDate = null;
+        grid.post(() -> restoreDetail(dateKey));
+    }
+
+    /** 这一天还有记录就补回来，已被删就安静放弃，别弹半截 */
+    private void restoreDetail(String dateKey) {
+        if (isFinishing() || isDestroyed() || dateKey == null) return;
+        CheckinRecord rec = records.get(dateKey);
+        if (rec != null) showDetail(rec);
     }
 
     private void reloadRecords() {
@@ -261,7 +317,13 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         String timeText = SessionStorage.formatTime(rec.checkedAt);
         String bankText = rec.bankName == null || rec.bankName.isEmpty() ? "—" : rec.bankName;
 
-        AppDialog.info(this, dateText, goalText + "\n打卡时间：" + timeText + "\n题库：" + bankText);
+        detailDateKey = rec.dateKey;
+        detailDialog = AppDialog.info(this, dateText,
+                goalText + "\n打卡时间：" + timeText + "\n题库：" + bankText);
+        detailDialog.setOnDismissListener(d -> {
+            detailDialog = null;
+            detailDateKey = null;
+        });
     }
 
     private static String dateKeyOf(int y, int m, int d) {

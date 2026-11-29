@@ -27,6 +27,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
     private ImageView btnExcludeIcon;
     private ImageView btnFavorite;
     private Question currentQuestion;
+    private View detailScroll;
     private final List<String> fullscreenPaths = new ArrayList<>();
     /** 全屏看图是否打开中；旋转重建后据此重弹 */
     private boolean fullscreenOpen;
@@ -47,6 +48,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
     private static final String KEY_DIALOG = "action_dialog";
     private static final String KEY_INLINE_MENU_PATH = "inline_menu_path";
     private static final String KEY_ENCOUNTER_EXPANDED = "encounter_expanded";
+    private static final String KEY_SCROLL_Y = "detail_scroll_y";
     private static final String DIALOG_RESTUDY = "restudy";
     private static final String DIALOG_EXCLUDE = "exclude";
     private static final String DIALOG_RESTORE = "restore";
@@ -78,6 +80,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
 
         tvQuestion = findViewById(R.id.tv_question);
         tvAnswer = findViewById(R.id.tv_answer);
+        detailScroll = findViewById(R.id.detail_scroll);
         tvLevelBadge = findViewById(R.id.tv_level_badge);
         tvExcludedBadge = findViewById(R.id.tv_excluded_badge);
         encounterBlock = findViewById(R.id.encounter_block);
@@ -101,6 +104,8 @@ public class QuestionDetailActivity extends AppCompatActivity {
         encounterExpanded = savedInstanceState == null
                 || savedInstanceState.getBoolean(KEY_ENCOUNTER_EXPANDED, true);
         loadQuestionData(); // 加载题目
+        // 旋转重建后把页面滚回原处；等这次布局量完再滚，否则会被夹回顶部
+        ScrollMemory.scrollTo(detailScroll, ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y));
         restoreFullscreen(savedInstanceState);
         restoreActionDialog(savedInstanceState);
         restoreInlineMenu(savedInstanceState);
@@ -478,6 +483,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         outState.putString(KEY_DIALOG, pendingDialog);
         outState.putBoolean(KEY_ENCOUNTER_EXPANDED, encounterExpanded);
+        ScrollMemory.save(outState, KEY_SCROLL_Y, detailScroll);
         if (fullscreenOpen) {
             outState.putStringArrayList(KEY_FS_PATHS, new ArrayList<>(fullscreenPaths));
             outState.putInt(KEY_FS_INDEX, fullscreenIndex);

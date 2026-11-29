@@ -43,11 +43,16 @@ public class ReviewActivity extends AppCompatActivity {
     private LinearLayout metaRow;
     private LinearLayout reviewImageLayout, answerImageLayout, answerLayout;
     private View reviewImageScroll, answerImageScroll;
+    /** 题面/答案滚动区；旋转重建后把滚动位置回到原位 */
+    private View questionArea;
     private com.google.android.material.card.MaterialCardView btnAnswer;
     private LinearLayout bannerContainer;
 
     private ReviewSession session;
     private Question currentQ;
+    /** 待恢复的滚动位置与对应题目 id：只有还停在原题时才回滚，换题即作废 */
+    private int pendingScrollY;
+    private String pendingScrollQid;
     private final List<String> fullscreenPaths = new ArrayList<>();
     /** 全屏看图是否打开中；旋转重建后据此重弹 */
     private boolean fullscreenOpen;
@@ -115,6 +120,8 @@ public class ReviewActivity extends AppCompatActivity {
     private static final String KEY_BANNER_REMAINING = "banner_remaining_ms";
     private static final String KEY_MENU_OPEN = "menu_open";
     private static final String KEY_DWELL_BASE = "dwell_base_ms";
+    private static final String KEY_SCROLL_Y = "question_scroll_y";
+    private static final String KEY_SCROLL_QID = "question_scroll_qid";
     private static final String KEY_FS_PATHS = "fullscreen_paths";
     private static final String KEY_FS_INDEX = "fullscreen_index";
     private static final String KEY_FS_SUPP = "fullscreen_supp";
@@ -162,6 +169,9 @@ public class ReviewActivity extends AppCompatActivity {
                 && savedInstanceState.getBoolean(KEY_LEVEL_REVEALED, false);
         levelRevealedQid = savedInstanceState != null
                 ? savedInstanceState.getString(KEY_LEVEL_REVEALED_QID) : null;
+        pendingScrollY = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
+        pendingScrollQid = savedInstanceState != null
+                ? savedInstanceState.getString(KEY_SCROLL_QID) : null;
         // 重新进入复习时自动恢复计时：暂停态只在本次停留（含旋转重建）内保留，退出后重进不再保持暂停
         if (savedInstanceState == null && active != null) {
             active.timerPaused = false;
@@ -204,6 +214,8 @@ public class ReviewActivity extends AppCompatActivity {
         outState.putBoolean(KEY_ENCOUNTER_EXPANDED, encounterExpanded);
         outState.putBoolean(KEY_LEVEL_REVEALED, levelRevealed);
         outState.putString(KEY_LEVEL_REVEALED_QID, levelRevealedQid);
+        ScrollMemory.save(outState, KEY_SCROLL_Y, questionArea);
+        outState.putString(KEY_SCROLL_QID, currentQ == null ? null : currentQ.id);
         if (fullscreenOpen) {
             outState.putStringArrayList(KEY_FS_PATHS, new ArrayList<>(fullscreenPaths));
             outState.putInt(KEY_FS_INDEX, fullscreenIndex);
@@ -299,6 +311,7 @@ public class ReviewActivity extends AppCompatActivity {
         btnBannerNew = findViewById(R.id.btn_banner_new);
         btnAnswerText = findViewById(R.id.btn_answer_text);
         timerRow = findViewById(R.id.timer_row);
+        questionArea = findViewById(R.id.question_area);
         tvTimer = findViewById(R.id.tv_timer);
         ivTimerState = findViewById(R.id.iv_timer_state);
         tvLevelBadge = findViewById(R.id.tv_level_badge);
@@ -515,6 +528,14 @@ public class ReviewActivity extends AppCompatActivity {
 
         enableButtons(true);
         beginQuestionDwell(session.currentIndex);
+
+        // 旋转重建后回滚到原来看到的位置：只有还停在同一题才恢复，换题一律从头看
+        if (pendingScrollY > 0 && q.id != null && q.id.equals(pendingScrollQid)) {
+            int y = pendingScrollY;
+            pendingScrollY = 0;
+            pendingScrollQid = null;
+            ScrollMemory.scrollTo(questionArea, y);
+        }
     }
 
     /** 药丸点击：遮着先揭示（等级 + 信息行一起出）；已揭示则收起信息行并重新遮回「?」 */

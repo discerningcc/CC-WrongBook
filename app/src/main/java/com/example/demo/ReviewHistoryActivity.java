@@ -32,8 +32,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private static final String KEY_EXPANDED_DAYS = "expanded_days";
     private static final String KEY_EXPANDED_SESSIONS = "expanded_sessions";
     private static final String KEY_PENDING_DELETE = "pending_delete_session_id";
+    private static final String KEY_SCROLL_Y = "history_scroll_y";
 
     private LinearLayout container;
+    private View scroll;
     /** 已展开的日期分组（dayStart 字符串）；旋转重建后据此恢复 */
     private final Set<String> expandedDays = new HashSet<>();
     /** 已展开的会话卡片（会话 id）；旋转重建后据此恢复 */
@@ -43,12 +45,15 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private Dialog deleteDialog;
     private String deleteSessionId;
     private String restoreDeleteId;
+    /** 重建后待恢复的滚动位置；只恢复一次 */
+    private int pendingScrollY;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_review_history);
         container = findViewById(R.id.history_container);
+        scroll = findViewById(R.id.history_scroll);
         findViewById(R.id.btn_history_back).setOnClickListener(v -> finish());
         if (savedInstanceState != null) {
             List<String> days = savedInstanceState.getStringArrayList(KEY_EXPANDED_DAYS);
@@ -56,6 +61,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             if (days != null) expandedDays.addAll(days);
             if (sessions != null) expandedSessions.addAll(sessions);
             restoreDeleteId = savedInstanceState.getString(KEY_PENDING_DELETE);
+            pendingScrollY = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
         }
         loadData();
     }
@@ -80,13 +86,23 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         outState.putStringArrayList(KEY_EXPANDED_DAYS, new ArrayList<>(expandedDays));
         outState.putStringArrayList(KEY_EXPANDED_SESSIONS, new ArrayList<>(expandedSessions));
         outState.putString(KEY_PENDING_DELETE, restoreDeleteId);
+        ScrollMemory.save(outState, KEY_SCROLL_Y, scroll);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         loadData();
+        restoreScroll();
         scheduleRestoreDeleteDialog();
+    }
+
+    /** 记录铺好后把列表滚回原处；只滚一次，之后回到本页不再拉回老位置 */
+    private void restoreScroll() {
+        if (pendingScrollY <= 0) return;
+        int y = pendingScrollY;
+        pendingScrollY = 0;
+        ScrollMemory.scrollTo(scroll, y);
     }
 
     /** 等列表铺好再重弹，避免垫着一层空列表闪一下 */

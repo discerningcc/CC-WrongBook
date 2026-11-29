@@ -9,6 +9,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * inspectBackup 的口径校验：导出的包是 deflate + data descriptor，
@@ -238,13 +239,26 @@ public class BackupInspectTest {
         QuestionStorage.BackupInfo info = inspect(bos.toByteArray());
         assertEquals(true, info.hasCheckins);
         assertEquals(2, info.checkinCount);
+        // 日期键要一起带出来，覆盖确认里才能算出「本机独有会丢哪几天」
+        assertEquals(2, info.checkinDates.size());
+        assertEquals("2026-11-08", info.checkinDates.get(0));
+        assertEquals("2026-11-25", info.checkinDates.get(1));
     }
 
     @Test
-    public void countJsonEntriesHandlesBrokenText() {
-        assertEquals(0, QuestionStorage.countJsonEntries(null));
-        assertEquals(0, QuestionStorage.countJsonEntries(""));
-        assertEquals(0, QuestionStorage.countJsonEntries("not json"));
-        assertEquals(1, QuestionStorage.countJsonEntries("{\"2026-11-08\":{}}"));
+    public void brokenCheckinTextYieldsNoDates() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ZipOutputStream zos = new ZipOutputStream(bos);
+        zos.putNextEntry(new ZipEntry("questions.json"));
+        zos.write("{\"name\":\"数学\",\"questions\":[]}".getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.putNextEntry(new ZipEntry("checkins.json"));
+        zos.write("not json".getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.close();
+
+        QuestionStorage.BackupInfo info = inspect(bos.toByteArray());
+        assertEquals(0, info.checkinCount);
+        assertTrue(info.checkinDates.isEmpty());
     }
 }

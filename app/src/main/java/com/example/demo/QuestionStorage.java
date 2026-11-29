@@ -909,6 +909,8 @@ public class QuestionStorage {
     public static class ImportResult {
         public QuestionBank bank;
         public int checkinCount;
+        /** 本次是整份替换日历（覆盖还原路径）；false 表示按日期合并或没动日历 */
+        public boolean checkinsReplaced;
         /** 本次并入的复习会话条数 */
         public int sessionCount;
         /** 是否走了覆盖还原（界面据此换成功文案） */
@@ -939,6 +941,8 @@ public class QuestionStorage {
         public int sessionCount;
         /** 包内打卡天数（仅用于展示） */
         public int checkinCount;
+        /** 包内打卡日期键（升序），覆盖前用来算「本机独有会丢哪几天」 */
+        public java.util.List<String> checkinDates = new java.util.ArrayList<>();
     }
 
     /**
@@ -1013,7 +1017,10 @@ public class QuestionStorage {
                 }
             }
             info.sessionCount = info.hasSessions ? sessionEntries : 0;
-            info.checkinCount = info.hasCheckins ? countJsonEntries(checkinsText) : 0;
+            info.checkinDates = info.hasCheckins
+                    ? CheckinStorage.dateKeysOf(checkinsText)
+                    : new java.util.ArrayList<String>();
+            info.checkinCount = info.checkinDates.size();
 
             // 图片数以 questions.json 实际引用为准（zip 里可能残留没引用的条目）
             java.util.Set<String> distinct = new HashSet<>();
@@ -1056,18 +1063,6 @@ public class QuestionStorage {
         int len;
         while ((len = zis.read(buf)) != -1) n += len;
         return n;
-    }
-
-    /** 打卡 JSON 的天数（顶层对象键数）；解析失败按 0，仅用于弹窗展示 */
-    static int countJsonEntries(String json) {
-        if (json == null || json.trim().isEmpty()) return 0;
-        try {
-            com.google.gson.JsonObject o =
-                    com.google.gson.JsonParser.parseString(json).getAsJsonObject();
-            return o.size();
-        } catch (Exception e) {
-            return 0;
-        }
     }
 
     /** 备份包能覆盖的本机题库：同 id 优先，其次同名（多份时都列出来交给界面选） */
@@ -1218,17 +1213,28 @@ public class QuestionStorage {
                 if (listener != null) listener.onProgress(doneQ, totalQ);
             }
 
-            // 打卡记录合并延后到题库解析与图片重写成功之后：本地日期键优先；
-            // 缺失或损坏均不阻断题库导入；返回本次并入条数供界面反馈。
-            // 先拍一份导入前的快照，撤销覆盖时整份回滚日历（含本次并入的日期）。
+            // 打卡记录分两条口径：
+            //   覆盖还原 → 日历以包为准整份替换（与题库内容同一语义，撤销回滚整份快照）；
+            //   新建题库 → 仍按日期合并、本地优先，不拿新题库去改写本机设备状态。
+            // 包里没有合法日期（空文件/空对象/坏 JSON）时两条口径都不动本机，也不拍快照。
             String checkinsBefore = null;
+            String checkinsReplaceText = null;
             int checkinCount = 0;
+            boolean checkinsReplaced = false;
             if (plan.checkins) {
                 try {
-                    checkinsBefore = CheckinStorage.exportJson(context);
                     File checkinFile = new File(tmpDir, CHECKINS_JSON);
                     if (checkinFile.exists()) {
-                        checkinCount = CheckinStorage.mergeImportJson(context, readFile(checkinFile));
+                        String incoming = readFile(checkinFile);
+                        if (CheckinStorage.countDays(incoming) > 0) {
+                            checkinsBefore = CheckinStorage.exportJson(context);
+                            if (oldBank != null) {
+                                // 覆盖路径先留文本，等题库写成功后再整份替换，避免写库失败却已改掉日历
+                                checkinsReplaceText = incoming;
+                            } else {
+                                checkinCount = CheckinStorage.mergeImportJson(context, incoming);
+                            }
+                        }
                     }
                 } catch (Exception ignored) {
                     Log.w(TAG, "skip importing checkins.json", ignored);
@@ -1243,8 +1249,15 @@ public class QuestionStorage {
 
             writeBankNow(context, bank);
             if (oldBank != null) {
-                // 覆盖成功后才写恢复点：万一写库失败，旧题库与旧图都还在，不需要撤销入口
-                writeRestoreStash(context, oldBank, checkinsBefore, importedSessionIds);
+                if (checkinsReplaceText != null) {
+                    int written = CheckinStorage.replaceAllJson(context, checkinsReplaceText);
+                    checkinsReplaced = written > 0;
+                    checkinCount = written;
+                }
+                // 覆盖成功后才写恢复点：万一写库失败，旧题库与旧图都还在，不需要撤销入口。
+                // 日历只在真的替换成功时才记快照，否则撤销里那行「整份回退」会误导。
+                writeRestoreStash(context, oldBank,
+                        checkinsReplaced ? checkinsBefore : null, importedSessionIds);
                 synchronized (WRITE_LOCK) {
                     pendingWrites.remove(bank.id);
                 }
@@ -1254,6 +1267,7 @@ public class QuestionStorage {
             result.bank = bank;
             result.overwritten = oldBank != null;
             result.checkinCount = Math.max(0, checkinCount);
+            result.checkinsReplaced = checkinsReplaced;
             result.sessionCount = importedSessionIds.size();
             result.hasProgress = plan.progress;
             result.packHasProgress = packProgress;

@@ -18,6 +18,7 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -181,29 +182,36 @@ public class CheckinStorage {
     }
 
     /**
-     * 整份替换打卡记录：撤销覆盖时把日历回滚到导入前的快照（含本次并入的日期）。
-     * 快照本身合法就按原文本写回，字节与导入前一致；空串表示导入前没有记录，直接删掉文件。
+     * 整份替换打卡记录：覆盖还原时把本机日历换成包里那份；撤销覆盖时回滚到导入前的快照。
+     * 文本本身合法就按原文本写回，字节与来源一致；空串表示来源没有记录，直接删掉文件。
+     * 返回实际写入的合法天数（0 表示没写），供界面文案区分「替换了几天」。
      */
-    public static void replaceAllJson(Context context, String json) {
+    public static int replaceAllJson(Context context, String json) {
         String snapshot = json == null ? "" : json.trim();
         if (snapshot.isEmpty()) {
             File f = fileOf(context);
             if (f.exists() && !f.delete()) f.deleteOnExit();
-            return;
+            return 0;
         }
+        Map<String, CheckinRecord> parsed;
         try {
             Type type = new TypeToken<Map<String, CheckinRecord>>() {}.getType();
-            Map<String, CheckinRecord> parsed = new Gson().fromJson(snapshot, type);
-            if (parsed == null || parsed.isEmpty()) {
-                File f = fileOf(context);
-                if (f.exists() && !f.delete()) f.deleteOnExit();
-                return;
-            }
+            parsed = new Gson().fromJson(snapshot, type);
         } catch (Exception e) {
             Log.w(TAG, "skip corrupt checkin snapshot", e);
-            return;
+            return 0;
+        }
+        if (parsed == null || parsed.isEmpty()) {
+            File f = fileOf(context);
+            if (f.exists() && !f.delete()) f.deleteOnExit();
+            return 0;
         }
         writeAtomic(context, snapshot);
+        int n = 0;
+        for (Map.Entry<String, CheckinRecord> e : parsed.entrySet()) {
+            if (isValidRecord(e.getKey(), e.getValue())) n++;
+        }
+        return n;
     }
 
     /**
@@ -231,6 +239,44 @@ public class CheckinStorage {
         if (key == null || rec == null) return false;
         if (!isValidDateKey(key)) return false;
         return rec.dayStart >= 0 && rec.checkedAt >= 0 && rec.done >= 0 && rec.budget >= 0;
+    }
+
+    /** 包里 checkins.json 的日期键（升序）；空串、坏 JSON、非法键都不计入，纯函数便于单测。 */
+    public static List<String> dateKeysOf(String json) {
+        List<String> keys = new ArrayList<>();
+        if (json == null || json.trim().isEmpty()) return keys;
+        try {
+            com.google.gson.JsonObject o =
+                    com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            for (Map.Entry<String, com.google.gson.JsonElement> e : o.entrySet()) {
+                if (isValidDateKey(e.getKey())) keys.add(e.getKey());
+            }
+        } catch (Exception ignored) {
+            return keys;
+        }
+        Collections.sort(keys);
+        return keys;
+    }
+
+    /** 包内打卡天数（只数合法日期键）。 */
+    public static int countDays(String json) {
+        return dateKeysOf(json).size();
+    }
+
+    /**
+     * 本机独有、包里没有的日期（升序）。覆盖替换日历前用它算出「会丢哪几天」。
+     * 纯函数，不碰 Context，便于单测。
+     */
+    public static List<String> localOnlyKeys(Set<String> local, List<String> packKeys) {
+        List<String> out = new ArrayList<>();
+        if (local == null || local.isEmpty()) return out;
+        Set<String> incoming = packKeys == null ? new HashSet<String>()
+                : new HashSet<>(packKeys);
+        for (String key : local) {
+            if (key != null && !incoming.contains(key)) out.add(key);
+        }
+        Collections.sort(out);
+        return out;
     }
 
     private static boolean isValidDateKey(String key) {

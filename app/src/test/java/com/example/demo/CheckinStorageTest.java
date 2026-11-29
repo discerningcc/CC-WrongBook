@@ -269,4 +269,49 @@ public class CheckinStorageTest {
         assertEquals(1, CheckinStorage.mergeMaps(local, incoming));
         assertEquals(2, local.size());
     }
+
+    // ---------- 包内日期键 / 本机独有日期 ----------
+
+    @Test
+    public void dateKeysOf_emptyOrNull_zero() {
+        assertTrue(CheckinStorage.dateKeysOf(null).isEmpty());
+        assertTrue(CheckinStorage.dateKeysOf("").isEmpty());
+        assertTrue(CheckinStorage.dateKeysOf("   ").isEmpty());
+        assertTrue(CheckinStorage.dateKeysOf("{}").isEmpty());
+        assertTrue(CheckinStorage.dateKeysOf("{bad json").isEmpty());
+    }
+
+    @Test
+    public void dateKeysOf_sortedAndSkipsInvalidKeys() {
+        String json = "{\"2026-11-20\":{\"done\":20},\"2026-11-08\":{\"done\":13},"
+                + "\"bad\":{\"done\":1},\"2026-13-40\":{\"done\":1}}";
+        java.util.List<String> keys = CheckinStorage.dateKeysOf(json);
+        assertEquals(2, keys.size());
+        assertEquals("2026-11-08", keys.get(0));
+        assertEquals("2026-11-20", keys.get(1));
+        assertEquals(2, CheckinStorage.countDays(json));
+    }
+
+    @Test
+    public void localOnlyKeys_returnsOnlyMissingDatesSorted() {
+        Set<String> local = new HashSet<>();
+        local.add("2026-11-29");
+        local.add("2026-11-08");
+        local.add("2026-11-25");
+        java.util.List<String> pack = java.util.Arrays.asList("2026-11-08", "2026-11-20");
+        java.util.List<String> lost = CheckinStorage.localOnlyKeys(local, pack);
+        assertEquals(2, lost.size());
+        assertEquals("2026-11-25", lost.get(0));
+        assertEquals("2026-11-29", lost.get(1));
+    }
+
+    @Test
+    public void localOnlyKeys_allCoveredOrEmpty_empty() {
+        Set<String> local = new HashSet<>();
+        local.add("2026-11-08");
+        assertTrue(CheckinStorage.localOnlyKeys(local,
+                java.util.Arrays.asList("2026-11-08", "2026-11-20")).isEmpty());
+        assertTrue(CheckinStorage.localOnlyKeys(new HashSet<String>(), null).isEmpty());
+        assertTrue(CheckinStorage.localOnlyKeys(null, java.util.Arrays.asList("2026-11-08")).isEmpty());
+    }
 }

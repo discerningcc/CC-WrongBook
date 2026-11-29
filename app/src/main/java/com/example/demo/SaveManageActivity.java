@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * 题库管理页：
@@ -498,9 +499,32 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
         } else {
             message.append("这份备份不含复习进度，覆盖后该题库的等级、斩题与收藏会被清空，全部回到 E 级。");
         }
+        boolean replaceCheckins = importSel[2] && info.hasCheckins && info.checkinCount > 0;
+        if (replaceCheckins) {
+            message.append("\n").append(checkinReplaceText(info));
+        }
         message.append("\n7 天内可在本页顶部撤销。");
         AppDialog.confirm(this, "覆盖「" + target.name + "」", message.toString(), "覆盖", true,
                 () -> startImport(uri, target.id));
+    }
+
+    /** 覆盖会整份替换本机日历：写清天数变化与「会丢哪几天」 */
+    private String checkinReplaceText(QuestionStorage.BackupInfo info) {
+        Set<String> local = CheckinStorage.loadKeySet(this);
+        if (local.isEmpty()) {
+            return "打卡日历会按备份恢复为 " + info.checkinCount + " 天（本机当前没有打卡记录）。";
+        }
+        List<String> lost = CheckinStorage.localOnlyKeys(local, info.checkinDates);
+        StringBuilder sb = new StringBuilder("打卡日历会整份替换：本机 ").append(local.size())
+                .append(" 天 → 备份 ").append(info.checkinCount).append(" 天");
+        if (lost.isEmpty()) {
+            sb.append("，本机已有的日期都包含在备份里。");
+        } else {
+            sb.append("，其中 ").append(lost.size()).append(" 天本机独有会丢失（").append(lost.get(0));
+            if (lost.size() > 1) sb.append(" ~ ").append(lost.get(lost.size() - 1));
+            sb.append("）。");
+        }
+        return sb.toString();
     }
 
     /** 解压新图前先看空间：不够就停在确认之前，别等写了一半才失败 */
@@ -598,7 +622,8 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     @Override
     public void onImportSuccess(QuestionBank bank, int checkinCount, int sessionCount,
-                               boolean overwritten, boolean hasProgress, boolean packHasProgress) {
+                               boolean overwritten, boolean hasProgress, boolean packHasProgress,
+                               boolean checkinsReplaced) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
@@ -613,7 +638,9 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
                         .append(bank.questions.size()).append(" 题）");
             }
             if (checkinCount > 0) {
-                message.append("\n同时补回 ").append(checkinCount).append(" 条打卡记录");
+                message.append(checkinsReplaced
+                        ? "\n打卡日历已整份替换为备份中的 " + checkinCount + " 天"
+                        : "\n同时补回 " + checkinCount + " 条打卡记录");
             }
             if (sessionCount > 0) {
                 message.append("\n同时补回 ").append(sessionCount).append(" 次复习记录");

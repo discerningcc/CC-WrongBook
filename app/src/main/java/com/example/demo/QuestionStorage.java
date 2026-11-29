@@ -796,10 +796,22 @@ public class QuestionStorage {
      * 不落地任何文件：解析失败、缺 questions.json 都在这里拦掉。
      */
     public static BackupInfo inspectBackup(Context context, Uri uri) throws Exception {
-        BackupInfo info = new BackupInfo();
-        String json = null;
         InputStream is = context.getContentResolver().openInputStream(uri);
         if (is == null) throw new Exception("无法读取所选文件");
+        try {
+            return inspectBackupStream(is);
+        } finally {
+            try {
+                is.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /** 与 inspectBackup 同口径，但只吃流，便于单测直接喂一个自造 zip */
+    static BackupInfo inspectBackupStream(InputStream is) throws Exception {
+        BackupInfo info = new BackupInfo();
+        String json = null;
         ZipInputStream zis = new ZipInputStream(is);
         try {
             ZipEntry entry;
@@ -808,14 +820,18 @@ public class QuestionStorage {
             boolean sizeUnknown = false;
             while ((entry = zis.getNextEntry()) != null) {
                 String name = entry.getName();
+                boolean isImage = name.startsWith("images/") && !entry.isDirectory();
                 if (EXPORT_JSON.equals(name)) {
                     json = readEntryText(zis);
-                } else if (name.startsWith("images/") && !entry.isDirectory()) {
+                }
+                // 导出的包是 deflate + data descriptor，条目的真实尺寸要读完这条数据才拿得到，
+                // 所以在 closeEntry 之后取，否则永远是 -1，「空间够不够」的判断就会失效
+                zis.closeEntry();
+                if (isImage) {
                     imageEntries++;
                     if (entry.getSize() > 0) bytes += entry.getSize();
                     else sizeUnknown = true;
                 }
-                zis.closeEntry();
             }
             if (json == null) throw new Exception("不是有效的题库文件（缺少 questions.json）");
             QuestionBank bank = new Gson().fromJson(json, QuestionBank.class);

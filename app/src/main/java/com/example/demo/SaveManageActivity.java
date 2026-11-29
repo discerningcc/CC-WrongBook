@@ -1,5 +1,6 @@
 package com.example.demo;
 
+import android.app.Dialog;
 import android.app.ProgressDialog;
 import android.content.Intent;
 import android.net.Uri;
@@ -7,6 +8,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -34,6 +36,16 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     private static final String TAG_TASK_HOLDER = "task_holder";
     private static final String KEY_PENDING_EXPORT = "pending_export_bank_id";
+    private static final String KEY_DIALOG_STAGE = "bank_dialog_stage";
+    private static final String KEY_DIALOG_BANK = "bank_dialog_bank_id";
+    private static final String KEY_DIALOG_TEXT = "bank_dialog_input_text";
+
+    /** 页面内弹窗形态：长按动作菜单 / 重命名输入 / 删除确认 / 新建输入；旋转重建后按这几态重弹 */
+    private static final int STAGE_NONE = 0;
+    private static final int STAGE_MENU = 1;
+    private static final int STAGE_RENAME = 2;
+    private static final int STAGE_DELETE = 3;
+    private static final int STAGE_NEW = 4;
 
     private final ActivityResultLauncher<Intent> importLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -47,6 +59,14 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private TaskHolderFragment holder;
     private ProgressDialog pd;
     private String pendingExportBankId;
+
+    // 弹窗留存：记录当前开着哪一种，旋转（仅配置变更）时在重建后按题库 id 重弹
+    private Dialog currentDialog;
+    private int dialogStage = STAGE_NONE;
+    private String dialogBankId;
+    private int restoreStage = STAGE_NONE;
+    private String restoreBankId;
+    private String restoreInputText;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -78,6 +98,9 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
         if (savedInstanceState != null) {
             pendingExportBankId = savedInstanceState.getString(KEY_PENDING_EXPORT);
+            restoreStage = savedInstanceState.getInt(KEY_DIALOG_STAGE, STAGE_NONE);
+            restoreBankId = savedInstanceState.getString(KEY_DIALOG_BANK);
+            restoreInputText = savedInstanceState.getString(KEY_DIALOG_TEXT);
         }
     }
 
@@ -85,6 +108,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     protected void onPause() {
         super.onPause();
         QuestionStorage.flush(this);   // 改名/新建的改动在离开页面前落盘
+        retainDialogOnConfigChange();
     }
 
     @Override
@@ -92,6 +116,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
         super.onResume();
         loadBanks();
         holder.bindHost(this);
+        scheduleRestoreDialog();
     }
 
     @Override
@@ -104,6 +129,10 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString(KEY_PENDING_EXPORT, pendingExportBankId);
+        // 只有旋转这类配置变更才在重建后重弹；切到别的页面不重弹
+        outState.putInt(KEY_DIALOG_STAGE, restoreStage);
+        outState.putString(KEY_DIALOG_BANK, restoreBankId);
+        outState.putString(KEY_DIALOG_TEXT, restoreInputText);
     }
 
     private void loadBanks() {
@@ -118,7 +147,11 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     }
 
     private void showNewBankDialog() {
-        AppDialog.input(this, "新建题库", "题库名称，如：数学", null, "创建", name -> {
+        showNewBankDialog(null);
+    }
+
+    private void showNewBankDialog(String initial) {
+        Dialog dialog = AppDialog.input(this, "新建题库", "题库名称，如：数学", initial, "创建", name -> {
             if (name.isEmpty()) {
                 Toast.makeText(this, "名称不能为空", Toast.LENGTH_SHORT).show();
                 return;
@@ -127,6 +160,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             Toast.makeText(this, "已创建并切换到：" + name, Toast.LENGTH_SHORT).show();
             loadBanks();
         });
+        trackDialog(STAGE_NEW, null, dialog);
     }
 
     private void openImport() {
@@ -148,8 +182,9 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private void showBankActions(QuestionStorage.BankInfo info) {
         // 统一弹窗基座：标题放题库名，正文放题数与更新时间；当前题库不显示「切换到此题库」
         String message = info.count + " 题 · " + formatTime(info.updatedAt);
+        Dialog dialog;
         if (info.current) {
-            AppDialog.actions(this, info.name, message,
+            dialog = AppDialog.actions(this, info.name, message,
                     new String[]{"重命名", "导出", "删除"},
                     new Runnable[]{
                             () -> showRenameDialog(info),
@@ -158,7 +193,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
                     new int[]{AppDialog.STYLE_PRIMARY, AppDialog.STYLE_SECONDARY, AppDialog.STYLE_DANGER},
                     () -> { });
         } else {
-            AppDialog.actions(this, info.name, message,
+            dialog = AppDialog.actions(this, info.name, message,
                     new String[]{"切换到此题库", "重命名", "导出", "删除"},
                     new Runnable[]{
                             () -> {
@@ -173,24 +208,123 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
                             AppDialog.STYLE_SECONDARY, AppDialog.STYLE_DANGER},
                     () -> { });
         }
+        trackDialog(STAGE_MENU, info.id, dialog);
     }
 
     private void showRenameDialog(QuestionStorage.BankInfo info) {
-        AppDialog.input(this, "重命名题库", null, info.name, "确定", name -> {
-            if (name.isEmpty()) return;
-            QuestionStorage.renameBank(this, info.id, name);
-            loadBanks();
-        });
+        showRenameDialog(info, info.name);
+    }
+
+    private void showRenameDialog(QuestionStorage.BankInfo info, String initial) {
+        Dialog dialog = AppDialog.input(this, "重命名题库", null,
+                initial != null ? initial : info.name, "确定", name -> {
+                    if (name.isEmpty()) return;
+                    QuestionStorage.renameBank(this, info.id, name);
+                    loadBanks();
+                });
+        trackDialog(STAGE_RENAME, info.id, dialog);
     }
 
     private void showDeleteDialog(QuestionStorage.BankInfo info) {
-        AppDialog.confirm(this, "删除题库",
+        Dialog dialog = AppDialog.confirm(this, "删除题库",
                 "确定删除题库「" + info.name + "」吗？\n其中的 " + info.count + " 道题和关联图片将一并删除，无法恢复！",
                 "删除", true, () -> {
                     QuestionStorage.deleteBank(this, info.id);
                     Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show();
                     loadBanks();
                 });
+        trackDialog(STAGE_DELETE, info.id, dialog);
+    }
+
+    // ==================== 弹窗按配置变更留存 ====================
+
+    /** 记录当前开着的弹窗形态；弹窗自己关掉（点取消/外部/返回键）时状态一并清空 */
+    private void trackDialog(int stage, String bankId, Dialog dialog) {
+        if (dialog == null) return;
+        currentDialog = dialog;
+        dialogStage = stage;
+        dialogBankId = bankId;
+        dialog.setOnDismissListener(d -> {
+            if (currentDialog == d) {
+                currentDialog = null;
+                dialogStage = STAGE_NONE;
+                dialogBankId = null;
+            }
+        });
+    }
+
+    /** 离场时判断：旋转才记下形态为重弹做准备，切到别的页面只安静收起 */
+    private void retainDialogOnConfigChange() {
+        boolean showing = currentDialog != null && currentDialog.isShowing();
+        if (showing && isChangingConfigurations()) {
+            restoreStage = dialogStage;
+            restoreBankId = dialogBankId;
+            restoreInputText = readInputText();
+        } else {
+            restoreStage = STAGE_NONE;
+            restoreBankId = null;
+            restoreInputText = null;
+        }
+        if (showing) {
+            // Dialog 随 Activity 窗口一起销毁，这里主动收掉，避免重弹时叠两层
+            currentDialog.dismiss();
+        }
+        currentDialog = null;
+        dialogStage = STAGE_NONE;
+        dialogBankId = null;
+    }
+
+    /** 输入框里已经敲了的字，旋转后补回去，别让用户白敲一遍 */
+    private String readInputText() {
+        if (currentDialog == null) return null;
+        View v = currentDialog.findViewById(R.id.et_card_input);
+        if (!(v instanceof EditText) || v.getVisibility() != View.VISIBLE) return null;
+        String text = ((EditText) v).getText().toString();
+        return text.isEmpty() ? null : text;
+    }
+
+    /** 等列表装好再重弹，避免垫着一层空列表闪一下 */
+    private void scheduleRestoreDialog() {
+        if (restoreStage == STAGE_NONE) return;
+        final int stage = restoreStage;
+        final String bankId = restoreBankId;
+        final String text = restoreInputText;
+        restoreStage = STAGE_NONE;
+        restoreBankId = null;
+        restoreInputText = null;
+        recycler.post(() -> restoreDialog(stage, bankId, text));
+    }
+
+    /** 重建后重弹：题库还在就补回来，被删了或形态失效就安静放弃，别弹半截 */
+    private void restoreDialog(int stage, String bankId, String text) {
+        if (isFinishing() || isDestroyed()) return;
+        if (stage == STAGE_NEW) {
+            showNewBankDialog(text);
+            return;
+        }
+        QuestionStorage.BankInfo info = findBank(bankId);
+        if (info == null) return;
+        switch (stage) {
+            case STAGE_MENU:
+                showBankActions(info);
+                break;
+            case STAGE_RENAME:
+                showRenameDialog(info, text);
+                break;
+            case STAGE_DELETE:
+                showDeleteDialog(info);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private QuestionStorage.BankInfo findBank(String bankId) {
+        if (bankId == null) return null;
+        for (QuestionStorage.BankInfo info : QuestionStorage.listBanks(this)) {
+            if (bankId.equals(info.id)) return info;
+        }
+        return null;
     }
 
     private String formatTime(long t) {

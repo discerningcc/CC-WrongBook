@@ -856,8 +856,6 @@ public class AddQuestionActivity extends AppCompatActivity {
             deleteQuietly(cleanupPath);
             return;
         }
-        // 加图是写操作：上一笔撤销到这里落定
-        commitPending();
         BG.execute(() -> {
             String path;
             try {
@@ -869,6 +867,8 @@ public class AddQuestionActivity extends AppCompatActivity {
             }
             deleteQuietly(cleanupPath);
             MAIN.post(() -> {
+                // 真正导入进组才算写操作：只是打开了相册又什么都没选，撤销仍保留
+                commitPending();
                 target.add(path);
                 adapterOf(group).notifyItemInserted(target.size() - 1);
                 refreshCounts();
@@ -1064,8 +1064,6 @@ public class AddQuestionActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
-        // 离开页面即视为这一笔写操作落定，撤销不再保留
-        commitPending();
         QuestionStorage.flush(this);   // 退出页面前把新增/修改的题目写完
         saveDraft();                   // 兜底落一次草稿
     }

@@ -48,7 +48,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private Dialog detailDialog;
     private String detailDateKey;
     private String restoreDetailDate;
-    private int pendingScrollY;
+    private float pendingScrollRatio;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,7 +73,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
             year = savedInstanceState.getInt(KEY_YEAR, year);
             month = savedInstanceState.getInt(KEY_MONTH, month);
             restoreDetailDate = savedInstanceState.getString(KEY_DETAIL_DATE);
-            pendingScrollY = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
+            pendingScrollRatio = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
         }
     }
 
@@ -111,10 +111,10 @@ public class CheckinCalendarActivity extends AppCompatActivity {
 
     /** 重建后把月视图滚回原处；只滚一次，避免之后每次 onResume 都拉回去 */
     private void restoreScroll() {
-        if (pendingScrollY <= 0) return;
-        int y = pendingScrollY;
-        pendingScrollY = 0;
-        ScrollMemory.scrollTo(scroll, y);
+        if (pendingScrollRatio <= 0f) return;
+        float ratio = pendingScrollRatio;
+        pendingScrollRatio = 0f;
+        ScrollMemory.scrollTo(scroll, ratio);
     }
 
     /** 等月视图铺好再重弹日详情，避免垫着一层空日历闪一下 */

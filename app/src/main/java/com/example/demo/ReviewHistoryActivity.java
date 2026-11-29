@@ -45,8 +45,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private Dialog deleteDialog;
     private String deleteSessionId;
     private String restoreDeleteId;
-    /** 重建后待恢复的滚动位置；只恢复一次 */
-    private int pendingScrollY;
+    /** 重建后待恢复的滚动位置比例；只恢复一次 */
+    private float pendingScrollRatio;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,7 +61,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             if (days != null) expandedDays.addAll(days);
             if (sessions != null) expandedSessions.addAll(sessions);
             restoreDeleteId = savedInstanceState.getString(KEY_PENDING_DELETE);
-            pendingScrollY = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
+            pendingScrollRatio = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
         }
         loadData();
     }
@@ -99,10 +99,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
 
     /** 记录铺好后把列表滚回原处；只滚一次，之后回到本页不再拉回老位置 */
     private void restoreScroll() {
-        if (pendingScrollY <= 0) return;
-        int y = pendingScrollY;
-        pendingScrollY = 0;
-        ScrollMemory.scrollTo(scroll, y);
+        if (pendingScrollRatio <= 0f) return;
+        float ratio = pendingScrollRatio;
+        pendingScrollRatio = 0f;
+        ScrollMemory.scrollTo(scroll, ratio);
     }
 
     /** 等列表铺好再重弹，避免垫着一层空列表闪一下 */

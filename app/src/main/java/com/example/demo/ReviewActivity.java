@@ -51,7 +51,7 @@ public class ReviewActivity extends AppCompatActivity {
     private ReviewSession session;
     private Question currentQ;
     /** 待恢复的滚动位置与对应题目 id：只有还停在原题时才回滚，换题即作废 */
-    private int pendingScrollY;
+    private float pendingScrollRatio;
     private String pendingScrollQid;
     private final List<String> fullscreenPaths = new ArrayList<>();
     /** 全屏看图是否打开中；旋转重建后据此重弹 */
@@ -169,7 +169,7 @@ public class ReviewActivity extends AppCompatActivity {
                 && savedInstanceState.getBoolean(KEY_LEVEL_REVEALED, false);
         levelRevealedQid = savedInstanceState != null
                 ? savedInstanceState.getString(KEY_LEVEL_REVEALED_QID) : null;
-        pendingScrollY = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
+        pendingScrollRatio = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
         pendingScrollQid = savedInstanceState != null
                 ? savedInstanceState.getString(KEY_SCROLL_QID) : null;
         // 重新进入复习时自动恢复计时：暂停态只在本次停留（含旋转重建）内保留，退出后重进不再保持暂停
@@ -530,11 +530,11 @@ public class ReviewActivity extends AppCompatActivity {
         beginQuestionDwell(session.currentIndex);
 
         // 旋转重建后回滚到原来看到的位置：只有还停在同一题才恢复，换题一律从头看
-        if (pendingScrollY > 0 && q.id != null && q.id.equals(pendingScrollQid)) {
-            int y = pendingScrollY;
-            pendingScrollY = 0;
+        if (pendingScrollRatio > 0f && q.id != null && q.id.equals(pendingScrollQid)) {
+            float ratio = pendingScrollRatio;
+            pendingScrollRatio = 0f;
             pendingScrollQid = null;
-            ScrollMemory.scrollTo(questionArea, y);
+            ScrollMemory.scrollTo(questionArea, ratio);
         }
     }
 

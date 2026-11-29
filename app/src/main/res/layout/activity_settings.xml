@@ -508,6 +508,42 @@
                 android:padding="@dimen/home_info_padding" />
         </androidx.cardview.widget.CardView>
 
+        <!-- 卡片：清空打卡记录（危险项，只动日历这一份数据） -->
+        <androidx.cardview.widget.CardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/home_card_margin"
+            app:cardBackgroundColor="@color/home_card"
+            app:cardCornerRadius="@dimen/home_card_corner">
+
+            <LinearLayout
+                android:id="@+id/ll_clear_checkin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:foreground="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="@dimen/home_info_padding">
+
+                <TextView
+                    android:id="@+id/tv_clear_checkin_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="清空打卡记录"
+                    android:textSize="@dimen/text_size_emphasis"
+                    android:textColor="@color/text_primary" />
+
+                <TextView
+                    android:id="@+id/tv_clear_checkin_hint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textSize="@dimen/text_size_caption"
+                    android:textColor="@color/text_hint" />
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

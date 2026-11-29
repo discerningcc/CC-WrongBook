@@ -151,6 +151,37 @@ public class CheckinStorage {
         writeAtomic(context, new Gson().toJson(map));
     }
 
+    // ==================== 清空 ====================
+
+    /**
+     * 清空全部打卡记录：直接删掉 checkins.json（不留空文件）。
+     * 只动日历这一份数据，题库、复习进度、会话记录都不碰；返回被清掉的天数。
+     */
+    public static int clearAll(Context context) {
+        int days = loadMap(context).size();
+        File f = fileOf(context);
+        if (f.exists() && !f.delete()) f.deleteOnExit();
+        return days;
+    }
+
+    /**
+     * 日期键拼成一行说明：全列出「2026-11-25、2026-11-08」；
+     * 超过 max 条时只列前几条再补「等 N 天」。纯函数，便于单测。
+     */
+    public static String dayListText(List<String> keysDesc, int max) {
+        if (keysDesc == null || keysDesc.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        int n = Math.min(Math.max(0, max), keysDesc.size());
+        for (int i = 0; i < n; i++) {
+            if (i > 0) sb.append("、");
+            sb.append(keysDesc.get(i));
+        }
+        if (keysDesc.size() > n) {
+            sb.append(sb.length() > 0 ? " 等 " : "").append(keysDesc.size()).append(" 天");
+        }
+        return sb.toString();
+    }
+
     // ==================== 备份导出 / 导入 ====================
 
     /** 导出包内 checkins.json 的原始文本；无记录返回空串。 */

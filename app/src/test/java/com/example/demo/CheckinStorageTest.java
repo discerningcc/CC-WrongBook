@@ -314,4 +314,24 @@ public class CheckinStorageTest {
         assertTrue(CheckinStorage.localOnlyKeys(new HashSet<String>(), null).isEmpty());
         assertTrue(CheckinStorage.localOnlyKeys(null, java.util.Arrays.asList("2026-11-08")).isEmpty());
     }
+
+    // ---------- 清空确认里的日期文案 ----------
+
+    @Test
+    public void dayListText_listsAllWhenWithinLimit() {
+        assertEquals("2026-11-25、2026-11-08",
+                CheckinStorage.dayListText(java.util.Arrays.asList("2026-11-25", "2026-11-08"), 3));
+        assertEquals("", CheckinStorage.dayListText(null, 3));
+        assertEquals("", CheckinStorage.dayListText(new java.util.ArrayList<String>(), 3));
+    }
+
+    @Test
+    public void dayListText_marksTotalWhenTruncated() {
+        assertEquals("2026-11-25、2026-11-08 等 4 天",
+                CheckinStorage.dayListText(java.util.Arrays.asList(
+                        "2026-11-25", "2026-11-08", "2026-10-30", "2026-10-01"), 2));
+        // max=0 不列日期，只报总数
+        assertEquals("1 天", CheckinStorage.dayListText(
+                java.util.Arrays.asList("2026-11-25"), 0));
+    }
 }

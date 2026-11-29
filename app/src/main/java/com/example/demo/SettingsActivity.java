@@ -5,7 +5,11 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_NATURAL_DAY = "natural_day_enabled";
@@ -85,6 +89,8 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView tvCheckinTitle;
     private View checkinGuide;
     private TextView budgetRow;
+    private TextView tvClearCheckinHint;
+    private View rowClearCheckin;
     /** 复习量弹窗：档位/自定义/无限与旋转留存统一由控制器承载 */
     private final BudgetDialogController budgetController = new BudgetDialogController();
     /** 程序化刷新开关时屏蔽监听回写，避免禁用态误落盘 */
@@ -199,6 +205,62 @@ public class SettingsActivity extends AppCompatActivity {
                 budgetController.showBudgetDialog(this, () -> refreshBudgetRow(budgetRow)));
 
         budgetController.restore(savedInstanceState, this, () -> refreshBudgetRow(budgetRow));
+
+        // 清空打卡记录：只删日历这一份数据，题库与复习进度不受影响
+        rowClearCheckin = findViewById(R.id.ll_clear_checkin);
+        tvClearCheckinHint = findViewById(R.id.tv_clear_checkin_hint);
+        refreshClearCheckinRow();
+        rowClearCheckin.setOnClickListener(v -> showClearCheckinConfirm());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 回到设置页时重算天数：刚打卡 / 刚导入过日历都会变
+        if (rowClearCheckin != null) refreshClearCheckinRow();
+    }
+
+    /** 打卡行：有几天就写几天，0 天置灰不可点 */
+    private void refreshClearCheckinRow() {
+        TextView title = findViewById(R.id.tv_clear_checkin_title);
+        List<CheckinRecord> list = CheckinStorage.loadAll(this);   // 已按打卡时间倒序
+        List<String> keys = new ArrayList<>();
+        for (CheckinRecord r : list) {
+            if (r != null && r.dateKey != null) keys.add(r.dateKey);
+        }
+        if (keys.isEmpty()) {
+            title.setTextColor(getColor(R.color.text_secondary));
+            tvClearCheckinHint.setText("本机还没有打卡记录");
+            tvClearCheckinHint.setTextColor(getColor(R.color.text_hint));
+            rowClearCheckin.setClickable(false);
+            return;
+        }
+        title.setTextColor(getColor(R.color.state_danger_text));
+        tvClearCheckinHint.setText("共 " + keys.size() + " 天 · 最近一次 " + keys.get(0)
+                + " · 只删日历，题库与复习进度不受影响");
+        tvClearCheckinHint.setTextColor(getColor(R.color.text_hint));
+        rowClearCheckin.setClickable(true);
+    }
+
+    /** 清空确认：写明天数与日期，今天也包含时单独提醒可重新打卡 */
+    private void showClearCheckinConfirm() {
+        List<CheckinRecord> list = CheckinStorage.loadAll(this);
+        List<String> keys = new ArrayList<>();
+        for (CheckinRecord r : list) {
+            if (r != null && r.dateKey != null) keys.add(r.dateKey);
+        }
+        if (keys.isEmpty()) return;
+        StringBuilder msg = new StringBuilder("将删除本机全部 " + keys.size() + " 天打卡：")
+                .append(CheckinStorage.dayListText(keys, 3)).append("。")
+                .append("\n题库、复习进度、复习记录都不受影响；日历与连续打卡天数会归零。");
+        if (keys.contains(CheckinStorage.todayKey())) {
+            msg.append("\n今天这条也会删掉，之后仍可重新打卡。");
+        }
+        AppDialog.confirm(this, "清空打卡记录？", msg.toString(), "清空", true, () -> {
+            int removed = CheckinStorage.clearAll(this);
+            Toast.makeText(this, "已清空 " + removed + " 天打卡记录", Toast.LENGTH_SHORT).show();
+            refreshClearCheckinRow();
+        });
     }
 
     /** 打卡行可用性跟随自然日模式：自然日关 → 灰置禁用，不回写持久值 */

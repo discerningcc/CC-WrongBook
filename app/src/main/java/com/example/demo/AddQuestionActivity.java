@@ -73,9 +73,9 @@ public class AddQuestionActivity extends AppCompatActivity {
     private TextView tvContentCount, tvAnswerCount;
     private View addScroll;
     private View btnSaveContinue;
-    // 多选删图：入口按钮、批量删除条与栅格上方的添加条
-    private TextView btnSelectContent, btnSelectAnswer, tvDeleteContent, tvDeleteAnswer;
-    private View btnDeleteContent, btnDeleteAnswer, addContentBar, addAnswerBar;
+    // 多选态：底部操作条与其按钮；两个添加图片条在多选态下让位
+    private View selectBar, addContentBar, addAnswerBar;
+    private TextView tvSelectCount, btnSelectCancel, btnSelectSave, btnSelectDelete, btnSelectConcat;
     private ArrayList<String> contentPaths = new ArrayList<>();
     private ArrayList<String> answerPaths = new ArrayList<>();
     private Question editQuestion = null;
@@ -305,19 +305,20 @@ public class AddQuestionActivity extends AppCompatActivity {
         findViewById(R.id.btn_save).setOnClickListener(v -> save(false));
         btnSaveContinue.setOnClickListener(v -> save(true));
 
-        // 多选删图入口：标题行「选择 / 取消」与网格下方「删除所选」条
-        btnSelectContent = findViewById(R.id.btn_select_content);
-        btnSelectAnswer = findViewById(R.id.btn_select_answer);
-        btnDeleteContent = findViewById(R.id.btn_delete_selected_content);
-        btnDeleteAnswer = findViewById(R.id.btn_delete_selected_answer);
-        tvDeleteContent = findViewById(R.id.tv_delete_selected_content);
-        tvDeleteAnswer = findViewById(R.id.tv_delete_selected_answer);
+        // 多选操作条：长按图片菜单点「多选」进入，底部统一 保存 / 删除 / 拼接
+        selectBar = findViewById(R.id.select_bar);
+        tvSelectCount = findViewById(R.id.tv_select_count);
+        btnSelectCancel = findViewById(R.id.btn_select_cancel);
+        btnSelectSave = findViewById(R.id.btn_select_save);
+        btnSelectDelete = findViewById(R.id.btn_select_delete);
+        btnSelectConcat = findViewById(R.id.btn_select_concat);
         addContentBar = findViewById(R.id.btn_add_content_img);
         addAnswerBar = findViewById(R.id.btn_add_answer_img);
-        btnSelectContent.setOnClickListener(v -> toggleSelectMode(GROUP_CONTENT));
-        btnSelectAnswer.setOnClickListener(v -> toggleSelectMode(GROUP_ANSWER));
-        btnDeleteContent.setOnClickListener(v -> confirmDeleteSelected());
-        btnDeleteAnswer.setOnClickListener(v -> confirmDeleteSelected());
+        btnSelectCancel.setOnClickListener(v -> exitSelectMode());
+        btnSelectSave.setOnClickListener(v -> saveSelected());
+        btnSelectDelete.setOnClickListener(v -> confirmDeleteSelected());
+        btnSelectConcat.setOnClickListener(v -> Toast.makeText(this, "拼接还没做",
+                Toast.LENGTH_SHORT).show());
 
         etContent.addTextChangedListener(draftWatcher);
         etAnswer.addTextChangedListener(draftWatcher);
@@ -405,7 +406,8 @@ public class AddQuestionActivity extends AppCompatActivity {
             final String p = inlineMenuPath;
             final int g = inlineMenuGroup;
             findViewById(android.R.id.content).post(() -> {
-                if (!isFinishing()) ImageLoader.showImageMenu(AddQuestionActivity.this, p, x -> confirmDelete(g, x), x -> openEditor(g, x));
+                if (!isFinishing()) ImageLoader.showImageMenu(AddQuestionActivity.this, p,
+                        x -> confirmDelete(g, x), x -> openEditor(g, x), x -> enterSelectMode(g, x));
             });
         }
     }
@@ -466,20 +468,19 @@ public class AddQuestionActivity extends AppCompatActivity {
         refreshSelectUi();
     }
 
-    // ==================== 多选删图 ====================
+    // ==================== 多选（长按菜单进入） ====================
 
     private boolean isSelecting(int group) {
         return selectGroup == group;
     }
 
-    /** 点标题行「选择」进入多选态，再点（此时文案为「取消」）退出 */
-    private void toggleSelectMode(int group) {
-        if (selectGroup == group) {
-            exitSelectMode();
-            return;
-        }
-        selectGroup = group;
+    /** 图片长按菜单点「多选」进入多选态，顺带把长按的这张勾上 */
+    private void enterSelectMode(int group, String seedPath) {
+        if (group != GROUP_CONTENT && group != GROUP_ANSWER) return;
+        ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
         selectedPaths.clear();
+        if (seedPath != null && target.contains(seedPath)) selectedPaths.add(seedPath);
+        selectGroup = group;
         if (adapterContent != null) adapterContent.notifyDataSetChanged();
         if (adapterAnswer != null) adapterAnswer.notifyDataSetChanged();
         refreshCounts();
@@ -514,23 +515,28 @@ public class AddQuestionActivity extends AppCompatActivity {
     }
 
     private void refreshSelectUi() {
-        if (btnSelectContent == null) return;
-        bindSelectRow(btnSelectContent, tvDeleteContent, btnDeleteContent, addContentBar,
-                contentPaths.size(), selectGroup == GROUP_CONTENT);
-        bindSelectRow(btnSelectAnswer, tvDeleteAnswer, btnDeleteAnswer, addAnswerBar,
-                answerPaths.size(), selectGroup == GROUP_ANSWER);
+        if (selectBar == null) return;
+        final boolean on = selectGroup >= 0;
+        selectBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        addContentBar.setVisibility(on && selectGroup == GROUP_CONTENT ? View.GONE : View.VISIBLE);
+        addAnswerBar.setVisibility(on && selectGroup == GROUP_ANSWER ? View.GONE : View.VISIBLE);
+        final int selected = selectedPaths.size();
+        tvSelectCount.setText("已选 " + selected + " 张");
+        setBarActionEnabled(btnSelectSave, selected > 0);
+        setBarActionEnabled(btnSelectDelete, selected > 0);
+        // 拼接本期不做，常驻半透明占位，点击只给提示
+        btnSelectConcat.setAlpha(0.5f);
     }
 
-    private void bindSelectRow(TextView btnSelect, TextView tvDelete, View deleteBar, View addBar,
-                               int count, boolean selecting) {
-        btnSelect.setVisibility(count == 0 && !selecting ? View.GONE : View.VISIBLE);
-        btnSelect.setText(selecting ? "取消" : "选择");
-        deleteBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        addBar.setVisibility(selecting ? View.GONE : View.VISIBLE);
-        int selected = selectedPaths.size();
-        tvDelete.setText("删除所选（" + selected + "）");
-        deleteBar.setEnabled(selected > 0);
-        deleteBar.setAlpha(selected > 0 ? 1f : 0.4f);
+    private void setBarActionEnabled(TextView view, boolean enabled) {
+        view.setEnabled(enabled);
+        view.setAlpha(enabled ? 1f : 0.4f);
+    }
+
+    /** 底部条「保存」：把勾选的图片批量写进相册 */
+    private void saveSelected() {
+        if (selectGroup < 0 || selectedPaths.isEmpty()) return;
+        ImageLoader.saveImagesToGallery(getApplicationContext(), new ArrayList<>(selectedPaths));
     }
 
     private void confirmDeleteSelected() {
@@ -1056,7 +1062,9 @@ public class AddQuestionActivity extends AppCompatActivity {
                 String target = paths.get(idx);
                 inlineMenuPath = target;
                 inlineMenuGroup = group;
-                ImageLoader.showImageMenu(AddQuestionActivity.this, target, p -> confirmDelete(group, p), p -> openEditor(group, p));
+                ImageLoader.showImageMenu(AddQuestionActivity.this, target,
+                        p -> confirmDelete(group, p), p -> openEditor(group, p),
+                        p -> enterSelectMode(group, p));
                 return true;
             });
             attachDirectDrag(holder);

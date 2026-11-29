@@ -107,6 +107,14 @@ public final class ImageLoader {
         void onEditRequested(String path);
     }
 
+    /**
+     * 多选回调：非空时菜单出现「多选」，点击后由调用方进入多选态并把这幅图作为首个勾选项。
+     * 只有加题页会挂这个回调，复习/详情页的菜单保持原样。
+     */
+    public interface OnImageMultiSelectListener {
+        void onMultiSelectRequested(String path);
+    }
+
     private ImageLoader() {
     }
 
@@ -436,6 +444,16 @@ public final class ImageLoader {
      */
     public static void showImageMenu(Context context, String path, OnImageDeleteListener deleteListener,
                                      OnImageEditListener editListener) {
+        showImageMenu(context, path, deleteListener, editListener, null);
+    }
+
+    /**
+     * 在「编辑图片」之后再支持「多选」：multiListener 非空时菜单多一项，点击进入多选态。
+     * 参数顺序固定为 删除 → 编辑 → 多选，调用方按需传 null。
+     */
+    public static void showImageMenu(Context context, String path, OnImageDeleteListener deleteListener,
+                                     OnImageEditListener editListener,
+                                     OnImageMultiSelectListener multiListener) {
         if (context == null) return;
         if (path == null || path.isEmpty()) {
             Toast.makeText(context, "图片已不存在", Toast.LENGTH_SHORT).show();
@@ -448,6 +466,10 @@ public final class ImageLoader {
         if (editListener != null) {
             labels.add("编辑图片");
             runs.add(() -> editListener.onEditRequested(path));
+        }
+        if (multiListener != null) {
+            labels.add("多选");
+            runs.add(() -> multiListener.onMultiSelectRequested(path));
         }
         labels.add("保存到本地");
         runs.add(() -> saveImage(context.getApplicationContext(), path));
@@ -503,6 +525,45 @@ public final class ImageLoader {
             }
             final String out = msg;
             MAIN.post(() -> Toast.makeText(appContext, out, Toast.LENGTH_SHORT).show());
+        });
+    }
+
+    /**
+     * 批量保存到系统相册：逐张写入 Pictures/错题本，全部处理完只回一次 Toast。
+     * 与单张保存同口径，只走 Android 10+ 的 MediaStore；更早版本直接提示不支持。
+     */
+    public static void saveImagesToGallery(Context appContext, List<String> paths) {
+        if (paths == null || paths.isEmpty()) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            Toast.makeText(appContext, "当前系统版本不支持直接保存到相册（需 Android 10 及以上）",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<File> files = new ArrayList<>();
+        for (String p : paths) {
+            if (p == null || p.isEmpty()) continue;
+            File f = new File(p);
+            if (f.isFile()) files.add(f);
+        }
+        if (files.isEmpty()) {
+            Toast.makeText(appContext, "图片已不存在", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        POOL.execute(() -> {
+            int saved = 0;
+            for (File f : files) {
+                try {
+                    if (saveImageToGallery(appContext, f)) saved++;
+                } catch (Exception e) {
+                    Log.w(TAG, "batch save image failed: " + f.getAbsolutePath(), e);
+                }
+            }
+            final int ok = saved;
+            final int total = files.size();
+            String msg = ok == total
+                    ? "已保存 " + ok + " 张到相册"
+                    : "已保存 " + ok + "/" + total + " 张，部分失败";
+            MAIN.post(() -> Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show());
         });
     }
 

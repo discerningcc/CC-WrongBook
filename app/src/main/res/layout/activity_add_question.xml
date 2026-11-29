@@ -28,7 +28,8 @@
     <ScrollView
         android:id="@+id/add_scroll"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:padding="20dp">
 
         <LinearLayout
@@ -51,21 +52,9 @@
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/btn_select_content"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="4dp"
-                    android:gravity="center"
-                    android:text="选择"
-                    android:textSize="@dimen/text_size_caption"
-                    android:textColor="@color/action_primary"
-                    android:visibility="gone" />
-
-                <TextView
                     android:id="@+id/tv_content_count"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
                     android:text="0/9"
                     android:textSize="@dimen/text_size_body"
                     android:textColor="@color/text_hint" />
@@ -92,26 +81,6 @@
                 android:nestedScrollingEnabled="false"
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="10dp" />
-
-            <!-- 多选态：批量删除执行条 -->
-            <FrameLayout
-                android:id="@+id/btn_delete_selected_content"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/bg_add_button"
-                android:clickable="true"
-                android:focusable="true"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/tv_delete_selected_content"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="删除所选（0）"
-                    android:textColor="@color/state_danger_text" />
-            </FrameLayout>
 
             <!-- 添加题目图片：整条点进相册，最右侧图标单独点进相机 -->
             <FrameLayout
@@ -164,21 +133,9 @@
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/btn_select_answer"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="4dp"
-                    android:gravity="center"
-                    android:text="选择"
-                    android:textSize="@dimen/text_size_caption"
-                    android:textColor="@color/action_primary"
-                    android:visibility="gone" />
-
-                <TextView
                     android:id="@+id/tv_answer_count"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
                     android:text="0/9"
                     android:textSize="@dimen/text_size_body"
                     android:textColor="@color/text_hint" />
@@ -205,26 +162,6 @@
                 android:nestedScrollingEnabled="false"
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="10dp" />
-
-            <!-- 多选态：批量删除执行条 -->
-            <FrameLayout
-                android:id="@+id/btn_delete_selected_answer"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/bg_add_button"
-                android:clickable="true"
-                android:focusable="true"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/tv_delete_selected_answer"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="删除所选（0）"
-                    android:textColor="@color/state_danger_text" />
-            </FrameLayout>
 
             <!-- 添加答案图片：整条点进相册，最右侧图标单独点进相机 -->
             <FrameLayout
@@ -298,5 +235,77 @@
 
         </LinearLayout>
     </ScrollView>
+
+    <!-- 多选态底部操作条：保存 / 删除 / 拼接（拼接暂未开放） -->
+    <LinearLayout
+        android:id="@+id/select_bar"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:background="@color/white"
+        android:elevation="8dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/btn_select_cancel"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:paddingEnd="8dp"
+            android:text="取消"
+            android:textSize="@dimen/text_size_body"
+            android:textColor="@color/text_secondary" />
+
+        <TextView
+            android:id="@+id/tv_select_count"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:gravity="center"
+            android:text="已选 0 张"
+            android:textSize="@dimen/text_size_caption"
+            android:textColor="@color/text_hint" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btn_select_save"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="保存"
+            android:textSize="@dimen/text_size_body"
+            android:textColor="@color/action_primary" />
+
+        <TextView
+            android:id="@+id/btn_select_delete"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="删除"
+            android:textSize="@dimen/text_size_body"
+            android:textColor="@color/state_danger_text" />
+
+        <TextView
+            android:id="@+id/btn_select_concat"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="拼接"
+            android:textSize="@dimen/text_size_body"
+            android:textColor="@color/text_hint"
+            android:alpha="0.5" />
+    </LinearLayout>
 </LinearLayout>
 

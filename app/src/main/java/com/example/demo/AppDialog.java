@@ -11,6 +11,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -113,6 +114,29 @@ public final class AppDialog {
     public static Dialog actions(Activity activity, String title, String message,
                                  String[] labels, Runnable[] runs, int[] styles, Runnable onCancel) {
         Dialog dialog = build(activity, title, message, null);
+        fillActions(activity, dialog, labels, runs, styles, onCancel);
+        dialog.show();
+        return dialog;
+    }
+
+    /**
+     * 竖排多动作弹窗 + 正文下方一个可勾选行（默认状态由调用方给，勾选变化即时回调，
+     * 用于把选择记进 SharedPreferences）。动作区与 {@link #actions} 完全一致。
+     */
+    public static Dialog actionsWithCheck(Activity activity, String title, String message,
+                                          String optionText, boolean optionChecked,
+                                          Consumer<Boolean> onOptionChange,
+                                          String[] labels, Runnable[] runs, Runnable onCancel) {
+        Dialog dialog = build(activity, title, message, null);
+        addCheckRow(activity, dialog, optionText, optionChecked, onOptionChange);
+        fillActions(activity, dialog, labels, runs, null, onCancel);
+        dialog.show();
+        return dialog;
+    }
+
+    /** 竖排动作区：每行一个按钮，styles 为空时首行主按钮其余次级，onCancel 非空才补「取消」 */
+    private static void fillActions(Activity activity, Dialog dialog,
+                                    String[] labels, Runnable[] runs, int[] styles, Runnable onCancel) {
         LinearLayout actions = dialog.findViewById(R.id.ll_card_actions);
         // 只改宽高，保留布局里定义的正文与按钮区间距；直接 new LayoutParams 会把 margin 一起抹掉
         LinearLayout.LayoutParams actionParams =
@@ -147,8 +171,44 @@ public final class AppDialog {
             wire(actions, slot, dialog, run);
             slot++;
         }
-        dialog.show();
-        return dialog;
+    }
+
+    /** 勾选行：22dp 圆点 + 14sp 正文色文案，整行可点，点一次翻转并回调 */
+    private static void addCheckRow(Activity activity, Dialog dialog, String text,
+                                    boolean checked, Consumer<Boolean> onChange) {
+        LinearLayout host = dialog.findViewById(R.id.ll_card_items);
+        host.setVisibility(View.VISIBLE);
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(activity, 44));
+        row.setPadding(0, dp(activity, 8), 0, 0);
+
+        ImageView dot = new ImageView(activity);
+        LinearLayout.LayoutParams dotParams =
+                new LinearLayout.LayoutParams(dp(activity, 22), dp(activity, 22));
+        dot.setImageResource(checked ? R.drawable.bg_select_circle_on : R.drawable.bg_dialog_check_off);
+        row.addView(dot, dotParams);
+
+        TextView label = new TextView(activity);
+        label.setText(text);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                activity.getResources().getDimension(R.dimen.text_size_body));
+        label.setTextColor(ContextCompat.getColor(activity, R.color.text_primary));
+        LinearLayout.LayoutParams labelParams =
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelParams.leftMargin = dp(activity, 10);
+        row.addView(label, labelParams);
+
+        final boolean[] state = {checked};
+        row.setOnClickListener(v -> {
+            state[0] = !state[0];
+            dot.setImageResource(state[0]
+                    ? R.drawable.bg_select_circle_on : R.drawable.bg_dialog_check_off);
+            if (onChange != null) onChange.accept(state[0]);
+        });
+        host.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     // ==================== 内部实现 ====================

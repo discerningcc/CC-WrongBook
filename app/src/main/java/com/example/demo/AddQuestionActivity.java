@@ -548,35 +548,45 @@ public class AddQuestionActivity extends AppCompatActivity {
         ImageLoader.saveImagesToGallery(getApplicationContext(), new ArrayList<>(selectedPaths));
     }
 
-    /** 底部条「拼接」：先问方向，纵向为默认 */
+    /** 底部条「拼接」：先问方向，纵向为默认；勾选「拼接后删除原图」默认开且跨会话记忆 */
     private void confirmStitch() {
         if (selectGroup < 0 || selectedPaths.size() < 2 || stitching) return;
         final int count = selectedPaths.size();
-        AppDialog.actions(this, "拼接图片",
-                "把选中的 " + count + " 张按网格顺序拼成 1 张，原图会保留。",
+        final boolean[] deleteSource = {SettingsActivity.isStitchDeleteSource(this)};
+        AppDialog.actionsWithCheck(this, "拼接图片",
+                "把选中的 " + count + " 张按网格顺序拼成 1 张。",
+                "拼接后删除原图", deleteSource[0],
+                checked -> {
+                    deleteSource[0] = checked;
+                    SettingsActivity.setStitchDeleteSource(this, checked);
+                },
                 new String[]{"纵向拼接", "横向拼接"},
-                new Runnable[]{() -> startStitch(true), () -> startStitch(false)},
-                () -> { });
+                new Runnable[]{() -> startStitch(true, deleteSource[0]),
+                        () -> startStitch(false, deleteSource[0])},
+                () -> {
+                });
     }
 
     /**
      * 后台拼图：按网格顺序取图（不是勾选先后），完成后追加到组尾并短暂描边高亮。
+     * deleteSource 为 true 时顺带摘掉参与拼接的原图，因此满 9 张也不必先删一张。
      * 期间锁定底部条，避免并发删除/保存把选中集改掉。
      */
-    private void startStitch(final boolean vertical) {
+    private void startStitch(final boolean vertical, final boolean deleteSource) {
         if (selectGroup < 0 || stitching) return;
         final int group = selectGroup;
         final ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
         if (selectedPaths.size() < 2) return;
-        if (target.size() >= MAX_IMAGES) {
-            Toast.makeText(this, "图片已满 " + MAX_IMAGES + " 张，请先删除再拼接", Toast.LENGTH_SHORT).show();
-            return;
-        }
         final ArrayList<String> ordered = new ArrayList<>();
         for (String p : target) {
             if (selectedPaths.contains(p)) ordered.add(p);
         }
         if (ordered.size() < 2) return;
+        final int finalCount = target.size() - (deleteSource ? ordered.size() : 0) + 1;
+        if (finalCount > MAX_IMAGES) {
+            Toast.makeText(this, "图片已满 " + MAX_IMAGES + " 张，请先删除再拼接", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         stitching = true;
         refreshSelectUi();
@@ -598,15 +608,20 @@ public class AddQuestionActivity extends AppCompatActivity {
                     Toast.makeText(this, message != null ? message : "拼接失败", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                finishStitch(group, path);
+                finishStitch(group, path, ordered, deleteSource);
             });
         });
     }
 
-    /** 拼图落进当前组：退出多选态、滚到新图、描边 1.2 秒后清除 */
-    private void finishStitch(int group, String path) {
+    /**
+     * 拼图落进当前组：退出多选态、滚到新图、描边 1.2 秒后清除。
+     * deleteSource 为 true 时把参与拼接的原图从组内摘掉，并按批量删除同一口径释放私有文件
+     * （基线图/仍被题库引用的一律跳过，相册里的那份不动）。
+     */
+    private void finishStitch(int group, String path, ArrayList<String> sources, boolean deleteSource) {
         final ArrayList<String> list = group == GROUP_CONTENT ? contentPaths : answerPaths;
         list.add(path);
+        if (deleteSource && sources != null) list.removeAll(sources);
         selectGroup = -1;
         selectedPaths.clear();
         highlightPath = path;
@@ -614,9 +629,17 @@ public class AddQuestionActivity extends AppCompatActivity {
         adapterOf(group).notifyDataSetChanged();
         final RecyclerView rv = group == GROUP_CONTENT ? rvContent : rvAnswer;
         rv.post(() -> rv.scrollToPosition(Math.max(0, list.size() - 1)));
-        Toast.makeText(this, "已拼成 1 张，已加入" + (group == GROUP_CONTENT ? "题目图片" : "答案图片"),
+        Toast.makeText(this, deleteSource && sources != null
+                        ? "已拼成 1 张，已删除 " + sources.size() + " 张原图"
+                        : "已拼成 1 张，已加入" + (group == GROUP_CONTENT ? "题目图片" : "答案图片"),
                 Toast.LENGTH_SHORT).show();
         saveDraft();
+        if (deleteSource && sources != null) {
+            ArrayList<String> baseline = group == GROUP_CONTENT ? initContentImgs : initAnswerImgs;
+            for (String p : sources) {
+                if (!baseline.contains(p)) QuestionStorage.deletePrivateImageIfUnused(this, p);
+            }
+        }
         MAIN.postDelayed(() -> {
             if (isFinishing() || !path.equals(highlightPath)) return;
             highlightPath = null;

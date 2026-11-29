@@ -26,6 +26,8 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_IMAGE_FIT_DETAIL = "image_fit_detail";
     /** 复习页隐藏题目等级（默认开）：胶囊先显示为「?」，点一下才揭示等级与信息行 */
     public static final String KEY_HIDE_LEVEL = "hide_level_in_review";
+    /** 加题页拼接图片后是否删掉参与拼接的原图（默认开，跨会话记忆） */
+    public static final String KEY_STITCH_DELETE_SOURCE = "stitch_delete_source";
 
     /** 设置项的存储位置，编辑页等别处读同一份 */
     private static final String SP_SETTINGS = "settings";
@@ -64,6 +66,18 @@ public class SettingsActivity extends AppCompatActivity {
     public static boolean isLevelHiddenInReview(android.content.Context context) {
         return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
                 .getBoolean(KEY_HIDE_LEVEL, true);
+    }
+
+    /** 拼接后是否删除原图（默认删） */
+    public static boolean isStitchDeleteSource(android.content.Context context) {
+        return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getBoolean(KEY_STITCH_DELETE_SOURCE, true);
+    }
+
+    /** 记住拼接弹窗里那次勾选结果；下次打开沿用 */
+    public static void setStitchDeleteSource(android.content.Context context, boolean deleteSource) {
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putBoolean(KEY_STITCH_DELETE_SOURCE, deleteSource).apply();
     }
 
     private Switch switchCheckin;

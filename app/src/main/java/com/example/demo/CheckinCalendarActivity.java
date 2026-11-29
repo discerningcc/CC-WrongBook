@@ -9,6 +9,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -16,6 +17,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.List;
@@ -42,6 +44,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private LinearLayout weekdayHeader;
     private LinearLayout grid;
     private TextView btnToday;
+    private ImageView btnClear;
 
     // 横向滑动翻月：在事件分发处观察，判定成立后接管手势，避免同时触发格子点击
     private float touchDownX;
@@ -90,11 +93,13 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         grid = findViewById(R.id.calendar_grid);
         scroll = findViewById(R.id.checkin_scroll);
         btnToday = findViewById(R.id.btn_checkin_today);
+        btnClear = findViewById(R.id.btn_checkin_clear);
 
         findViewById(R.id.btn_checkin_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_prev_month).setOnClickListener(v -> shiftMonth(-1));
         findViewById(R.id.btn_next_month).setOnClickListener(v -> shiftMonth(1));
         btnToday.setOnClickListener(v -> jumpToToday());
+        btnClear.setOnClickListener(v -> showClearAllConfirm());
 
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         colorCheckedText = getColor(R.color.white);
@@ -295,6 +300,8 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         // 已在本月就没有「回今天」的意义；用 INVISIBLE 保住 56dp 占位，标题不偏
         boolean atCurrentMonth = year == now.get(Calendar.YEAR) && month == now.get(Calendar.MONTH);
         btnToday.setVisibility(atCurrentMonth ? View.INVISIBLE : View.VISIBLE);
+        // 垃圾桶只在「允许删除」打开且有记录时出现，避免给出无法执行的入口
+        btnClear.setVisibility(deleteAllowed() && !records.isEmpty() ? View.VISIBLE : View.GONE);
         buildGrid(now, gateCache == CheckinGate.READY);
     }
 
@@ -485,12 +492,20 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private void showDetail(CheckinRecord rec) {
         String dateText = dateTextOf(rec);
         detailDateKey = rec.dateKey;
-        detailDialog = AppDialog.confirm(this, dateText, detailMessage(rec),
-                "关闭", "删除这条打卡", true, () -> confirmDelete(rec), null);
+        // 设置里没打开「允许删除打卡记录」时，这里只是只读详情
+        detailDialog = deleteAllowed()
+                ? AppDialog.confirm(this, dateText, detailMessage(rec),
+                        "关闭", "删除这条打卡", true, () -> confirmDelete(rec), null)
+                : AppDialog.info(this, dateText, detailMessage(rec));
         detailDialog.setOnDismissListener(d -> {
             detailDialog = null;
             detailDateKey = null;
         });
+    }
+
+    /** 删除开关：设置页「允许删除打卡记录」，默认关；单天删除与清空全部都归它管 */
+    private boolean deleteAllowed() {
+        return SettingsActivity.isCheckinDeleteAllowed(this);
     }
 
     /** 删除这天的二次确认：写清日期与完成量，说明只动日历这一行 */
@@ -508,6 +523,29 @@ public class CheckinCalendarActivity extends AppCompatActivity {
                     gateCache = todayGate();
                     render();
                 });
+    }
+
+    /** 顶栏垃圾桶：清空本机全部打卡，二次确认写明天数与日期 */
+    private void showClearAllConfirm() {
+        List<CheckinRecord> all = CheckinStorage.loadAll(this);
+        List<String> keys = new ArrayList<>();
+        for (CheckinRecord r : all) {
+            if (r != null && r.dateKey != null) keys.add(r.dateKey);
+        }
+        if (keys.isEmpty()) return;
+        StringBuilder msg = new StringBuilder("将删除本机全部 " + keys.size() + " 天打卡：")
+                .append(CheckinStorage.dayListText(keys, 3)).append("。")
+                .append("\n题库、复习进度、复习记录都不受影响；日历与连续打卡天数会归零。");
+        if (keys.contains(CheckinStorage.todayKey())) {
+            msg.append("\n今天这条也会删掉，之后仍可重新打卡。");
+        }
+        AppDialog.confirm(this, "清空打卡记录？", msg.toString(), "清空", true, () -> {
+            int removed = CheckinStorage.clearAll(this);
+            Toast.makeText(this, "已清空 " + removed + " 天打卡记录", Toast.LENGTH_SHORT).show();
+            reloadRecords();
+            gateCache = todayGate();
+            render();
+        });
     }
 
     private static String dateTextOf(CheckinRecord rec) {

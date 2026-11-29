@@ -508,7 +508,7 @@
                 android:padding="@dimen/home_info_padding" />
         </androidx.cardview.widget.CardView>
 
-        <!-- 卡片：清空打卡记录（危险项，只动日历这一份数据） -->
+        <!-- 卡片：允许删除打卡记录（默认关；单天删除与清空全部都由它控制） -->
         <androidx.cardview.widget.CardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -517,30 +517,41 @@
             app:cardCornerRadius="@dimen/home_card_corner">
 
             <LinearLayout
-                android:id="@+id/ll_clear_checkin"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:foreground="?attr/selectableItemBackground"
-                android:clickable="true"
-                android:focusable="true"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
                 android:padding="@dimen/home_info_padding">
 
-                <TextView
-                    android:id="@+id/tv_clear_checkin_title"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="清空打卡记录"
-                    android:textSize="@dimen/text_size_emphasis"
-                    android:textColor="@color/text_primary" />
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tv_clear_checkin_hint"
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="允许删除打卡记录"
+                        android:textSize="@dimen/text_size_emphasis"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="关闭后日历只读：不能删单天，也没有清空入口"
+                        android:textSize="@dimen/text_size_caption"
+                        android:textColor="@color/text_secondary" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switch_checkin_delete"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:textSize="@dimen/text_size_caption"
-                    android:textColor="@color/text_hint" />
+                    android:layout_marginStart="12dp"
+                    android:thumbTint="@color/switch_thumb"
+                    android:trackTint="@color/switch_track" />
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 

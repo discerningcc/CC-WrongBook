@@ -5,7 +5,9 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -40,6 +42,12 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private LinearLayout weekdayHeader;
     private LinearLayout grid;
     private TextView btnToday;
+
+    // 横向滑动翻月：在事件分发处观察，判定成立后接管手势，避免同时触发格子点击
+    private float touchDownX;
+    private float touchDownY;
+    private boolean horizontalGesture;
+    private boolean swipeAnimating;
 
     private int year;
     private int month; // 0-based
@@ -153,6 +161,83 @@ public class CheckinCalendarActivity extends AppCompatActivity {
             year++;
         }
         render();
+    }
+
+    /**
+     * 左右滑动翻月：只在事件分发层观察，纵向滚动完全不受影响。
+     * 一旦确认为横向手势就把子 View 的点击序列收掉，避免滑月的同时弹出某天详情。
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (swipeAnimating) return super.dispatchTouchEvent(ev);
+
+        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                touchDownX = ev.getX();
+                touchDownY = ev.getY();
+                horizontalGesture = false;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (!horizontalGesture) {
+                    float dx = Math.abs(ev.getX() - touchDownX);
+                    float dy = Math.abs(ev.getY() - touchDownY);
+                    if (dx > slop && dx > dy * 2) {
+                        horizontalGesture = true;
+                        MotionEvent cancel = MotionEvent.obtain(ev);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                    }
+                }
+                if (horizontalGesture) return true;
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (horizontalGesture) {
+                    boolean reached = ev.getActionMasked() == MotionEvent.ACTION_UP
+                            && Math.abs(ev.getX() - touchDownX) >= dp(60);
+                    horizontalGesture = false;
+                    if (reached) {
+                        // 手指向左 = 下一个月，和内容跟随手指方向一致
+                        swipeMonth(ev.getX() < touchDownX ? 1 : -1);
+                    }
+                    return true;
+                }
+                break;
+            default:
+                break;
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    /** 滑动换月：标题/星期行/网格按方向横移淡出，换月后再从反方向淡入 */
+    private void swipeMonth(int delta) {
+        final View[] targets = {monthTitle, weekdayHeader, grid};
+        final float out = -delta * dp(20);
+        for (View v : targets) {
+            v.animate().cancel();
+            v.setTranslationX(0f);
+            v.setAlpha(1f);
+        }
+        swipeAnimating = true;
+        monthTitle.animate().translationX(out).alpha(0.4f).setDuration(90)
+                .withEndAction(() -> {
+                    shiftMonth(delta);
+                    for (View v : targets) {
+                        v.animate().cancel();
+                        v.setTranslationX(-out);
+                        v.setAlpha(0.4f);
+                    }
+                    monthTitle.animate().translationX(0f).alpha(1f).setDuration(130)
+                            .withEndAction(() -> {
+                                for (View v : targets) {
+                                    v.setTranslationX(0f);
+                                    v.setAlpha(1f);
+                                }
+                                swipeAnimating = false;
+                            });
+                });
     }
 
     /** 翻到其它月份后点「今天」：一键回到今天所在月份，并回到月视图顶部 */

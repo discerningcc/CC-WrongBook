@@ -58,6 +58,8 @@ public class AddQuestionActivity extends AppCompatActivity {
     private static final String KEY_INLINE_MENU_GROUP = "inline_menu_group";
     private static final String KEY_PENDING_CAMERA = "pending_camera_path";
     private static final String KEY_SCROLL_Y = "add_scroll_ratio";
+    private static final String KEY_SELECT_GROUP = "select_group";
+    private static final String KEY_SELECT_PATHS = "select_paths";
     /** 每组图片上限 */
     private static final int MAX_IMAGES = 9;
     /** 图片分组：0 题干图，1 答案图 */
@@ -71,6 +73,9 @@ public class AddQuestionActivity extends AppCompatActivity {
     private TextView tvContentCount, tvAnswerCount;
     private View addScroll;
     private View btnSaveContinue;
+    // 多选删图：入口按钮、批量删除条与栅格上方的添加条
+    private TextView btnSelectContent, btnSelectAnswer, tvDeleteContent, tvDeleteAnswer;
+    private View btnDeleteContent, btnDeleteAnswer, addContentBar, addAnswerBar;
     private ArrayList<String> contentPaths = new ArrayList<>();
     private ArrayList<String> answerPaths = new ArrayList<>();
     private Question editQuestion = null;
@@ -104,6 +109,10 @@ public class AddQuestionActivity extends AppCompatActivity {
     private boolean draftRestored = false;
     /** 拍照临时文件路径：相机写完后回来读它；跨重建留存，避免结果回来时找不到文件 */
     private String pendingCameraPath;
+    /** 多选删图当前作用的组（-1 表示未进入多选态） */
+    private int selectGroup = -1;
+    /** 多选态下已勾选的图片路径 */
+    private final ArrayList<String> selectedPaths = new ArrayList<>();
 
     private final ExecutorService BG = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "add-question-bg");
@@ -112,14 +121,14 @@ public class AddQuestionActivity extends AppCompatActivity {
     });
     private final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    /** 相册取图：题干图（ACTION_PICK 直接进相册，而非文件管理器） */
+    /** 相册取图：题干图（支持一次多选） */
     private final ActivityResultLauncher<Intent> pickContent = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
-            result -> onPicked(GROUP_CONTENT, result.getData() != null ? result.getData().getData() : null));
-    /** 相册取图：答案图 */
+            result -> onPickedResult(GROUP_CONTENT, result.getResultCode(), result.getData()));
+    /** 相册取图：答案图（支持一次多选） */
     private final ActivityResultLauncher<Intent> pickAnswer = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
-            result -> onPicked(GROUP_ANSWER, result.getData() != null ? result.getData().getData() : null));
+            result -> onPickedResult(GROUP_ANSWER, result.getResultCode(), result.getData()));
 
     /** 拍照取图：题干图 */
     private final ActivityResultLauncher<Intent> takeContent = registerForActivityResult(
@@ -139,15 +148,42 @@ public class AddQuestionActivity extends AppCompatActivity {
             new ActivityResultContracts.StartActivityForResult(),
             result -> onEditFinished(GROUP_ANSWER, result.getResultCode(), result.getData()));
 
-    /** 构造系统相册选图 Intent；无可用相册时返回 null 由调用方兜底提示。 */
-    private Intent galleryIntent() {
-        Intent i = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+    /**
+     * 构造相册选图 Intent（支持多选）。
+     * API 33+ 走系统照片选择器，直接进相册、可多选；旧机型退化为 ACTION_GET_CONTENT 多选。
+     * 单次可选张数按本组剩余额度传上限，避免用户选完才被截断。
+     */
+    private Intent galleryIntent(int group) {
+        ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
+        int remaining = Math.max(1, MAX_IMAGES - target.size());
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            Intent i = new Intent(MediaStore.ACTION_PICK_IMAGES);
+            i.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, remaining);
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            return i;
+        }
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("image/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         return i;
     }
 
-    private void launchGallery(ActivityResultLauncher<Intent> launcher) {
+    private void launchGallery(int group) {
+        ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
+        if (target.size() >= MAX_IMAGES) {
+            Toast.makeText(this, "每组最多 " + MAX_IMAGES + " 张图片", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ActivityResultLauncher<Intent> launcher = group == GROUP_CONTENT ? pickContent : pickAnswer;
         try {
-            launcher.launch(galleryIntent());
+            launcher.launch(galleryIntent(group));
+        } catch (ActivityNotFoundException e) {
+            // 没有照片选择器/文档界面时，退回旧的单张相册入口
+            try {
+                launcher.launch(new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI));
+            } catch (Exception e2) {
+                Toast.makeText(this, "无法打开相册", Toast.LENGTH_SHORT).show();
+            }
         } catch (Exception e) {
             Toast.makeText(this, "无法打开相册", Toast.LENGTH_SHORT).show();
         }
@@ -262,12 +298,26 @@ public class AddQuestionActivity extends AppCompatActivity {
         rvAnswer.setLayoutManager(new GridLayoutManager(this, spanCount));
 
         findViewById(R.id.btn_back).setOnClickListener(v -> onBackPressed());
-        findViewById(R.id.btn_add_content_img).setOnClickListener(v -> launchGallery(pickContent));
-        findViewById(R.id.btn_add_answer_img).setOnClickListener(v -> launchGallery(pickAnswer));
+        findViewById(R.id.btn_add_content_img).setOnClickListener(v -> launchGallery(GROUP_CONTENT));
+        findViewById(R.id.btn_add_answer_img).setOnClickListener(v -> launchGallery(GROUP_ANSWER));
         findViewById(R.id.btn_camera_content).setOnClickListener(v -> launchCamera(GROUP_CONTENT));
         findViewById(R.id.btn_camera_answer).setOnClickListener(v -> launchCamera(GROUP_ANSWER));
         findViewById(R.id.btn_save).setOnClickListener(v -> save(false));
         btnSaveContinue.setOnClickListener(v -> save(true));
+
+        // 多选删图入口：标题行「选择 / 取消」与网格下方「删除所选」条
+        btnSelectContent = findViewById(R.id.btn_select_content);
+        btnSelectAnswer = findViewById(R.id.btn_select_answer);
+        btnDeleteContent = findViewById(R.id.btn_delete_selected_content);
+        btnDeleteAnswer = findViewById(R.id.btn_delete_selected_answer);
+        tvDeleteContent = findViewById(R.id.tv_delete_selected_content);
+        tvDeleteAnswer = findViewById(R.id.tv_delete_selected_answer);
+        addContentBar = findViewById(R.id.btn_add_content_img);
+        addAnswerBar = findViewById(R.id.btn_add_answer_img);
+        btnSelectContent.setOnClickListener(v -> toggleSelectMode(GROUP_CONTENT));
+        btnSelectAnswer.setOnClickListener(v -> toggleSelectMode(GROUP_ANSWER));
+        btnDeleteContent.setOnClickListener(v -> confirmDeleteSelected());
+        btnDeleteAnswer.setOnClickListener(v -> confirmDeleteSelected());
 
         etContent.addTextChangedListener(draftWatcher);
         etAnswer.addTextChangedListener(draftWatcher);
@@ -314,6 +364,14 @@ public class AddQuestionActivity extends AppCompatActivity {
         helperAnswer.attachToRecyclerView(rvAnswer);
         rvContent.setAdapter(adapterContent);
         rvAnswer.setAdapter(adapterAnswer);
+
+        // 旋转重建：恢复多选态与勾选项（不存在的图直接丢弃）
+        if (savedInstanceState != null) {
+            selectGroup = savedInstanceState.getInt(KEY_SELECT_GROUP, -1);
+            ArrayList<String> sel = savedInstanceState.getStringArrayList(KEY_SELECT_PATHS);
+            if (sel != null) selectedPaths.addAll(sel);
+            sanitizeSelection();
+        }
 
         snapshotBaseline();
         if (draftRestored) resetBaselineToEmpty();
@@ -364,6 +422,8 @@ public class AddQuestionActivity extends AppCompatActivity {
         outState.putInt(KEY_FS_GROUP, fsGroup);
         outState.putInt(KEY_FS_INDEX, fsIndex);
         outState.putString(KEY_PENDING_CAMERA, pendingCameraPath);
+        outState.putInt(KEY_SELECT_GROUP, selectGroup);
+        outState.putStringArrayList(KEY_SELECT_PATHS, selectedPaths);
         ScrollMemory.save(outState, KEY_SCROLL_Y, addScroll);
         if (fullscreenOpen) {
             outState.putFloatArray(KEY_FS_SUPP, ImageLoader.captureSuppMatrix());
@@ -403,6 +463,106 @@ public class AddQuestionActivity extends AppCompatActivity {
         tvAnswerCount.setText(answerPaths.size() + "/" + MAX_IMAGES);
         syncGridHeight(rvContent, contentPaths.size());
         syncGridHeight(rvAnswer, answerPaths.size());
+        refreshSelectUi();
+    }
+
+    // ==================== 多选删图 ====================
+
+    private boolean isSelecting(int group) {
+        return selectGroup == group;
+    }
+
+    /** 点标题行「选择」进入多选态，再点（此时文案为「取消」）退出 */
+    private void toggleSelectMode(int group) {
+        if (selectGroup == group) {
+            exitSelectMode();
+            return;
+        }
+        selectGroup = group;
+        selectedPaths.clear();
+        if (adapterContent != null) adapterContent.notifyDataSetChanged();
+        if (adapterAnswer != null) adapterAnswer.notifyDataSetChanged();
+        refreshCounts();
+    }
+
+    private void exitSelectMode() {
+        if (selectGroup == -1) return;
+        selectGroup = -1;
+        selectedPaths.clear();
+        if (adapterContent != null) adapterContent.notifyDataSetChanged();
+        if (adapterAnswer != null) adapterAnswer.notifyDataSetChanged();
+        refreshCounts();
+    }
+
+    /** 多选态下点缩略图：切换勾选，不打开大图 */
+    private void toggleSelected(String path) {
+        if (selectGroup < 0 || path == null) return;
+        if (!selectedPaths.remove(path)) selectedPaths.add(path);
+        adapterOf(selectGroup).notifyDataSetChanged();
+        refreshCounts();
+    }
+
+    /** 旋转重建后丢弃已不存在的勾选项，组号非法时回到普通态 */
+    private void sanitizeSelection() {
+        if (selectGroup != GROUP_CONTENT && selectGroup != GROUP_ANSWER) {
+            selectGroup = -1;
+            selectedPaths.clear();
+            return;
+        }
+        ArrayList<String> target = selectGroup == GROUP_CONTENT ? contentPaths : answerPaths;
+        selectedPaths.retainAll(target);
+    }
+
+    private void refreshSelectUi() {
+        if (btnSelectContent == null) return;
+        bindSelectRow(btnSelectContent, tvDeleteContent, btnDeleteContent, addContentBar,
+                contentPaths.size(), selectGroup == GROUP_CONTENT);
+        bindSelectRow(btnSelectAnswer, tvDeleteAnswer, btnDeleteAnswer, addAnswerBar,
+                answerPaths.size(), selectGroup == GROUP_ANSWER);
+    }
+
+    private void bindSelectRow(TextView btnSelect, TextView tvDelete, View deleteBar, View addBar,
+                               int count, boolean selecting) {
+        btnSelect.setVisibility(count == 0 && !selecting ? View.GONE : View.VISIBLE);
+        btnSelect.setText(selecting ? "取消" : "选择");
+        deleteBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        addBar.setVisibility(selecting ? View.GONE : View.VISIBLE);
+        int selected = selectedPaths.size();
+        tvDelete.setText("删除所选（" + selected + "）");
+        deleteBar.setEnabled(selected > 0);
+        deleteBar.setAlpha(selected > 0 ? 1f : 0.4f);
+    }
+
+    private void confirmDeleteSelected() {
+        if (selectGroup < 0 || selectedPaths.isEmpty()) return;
+        final int group = selectGroup;
+        final int count = selectedPaths.size();
+        AppDialog.confirm(this, "删除图片", "确定删除选中的 " + count + " 张图片吗？", "删除", true,
+                () -> deleteSelected(group));
+    }
+
+    /**
+     * 批量删除：一次性从组内摘掉并退出多选态。
+     * 基线图（进入页面时已存在的）只从组内移除，文件留到保存时统一比对清理；
+     * 本次新加进来的图立即释放，避免私有目录堆无用图。
+     */
+    private void deleteSelected(int group) {
+        if (selectGroup != group) return;
+        ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
+        ArrayList<String> baseline = group == GROUP_CONTENT ? initContentImgs : initAnswerImgs;
+        ArrayList<String> removed = new ArrayList<>(selectedPaths);
+
+        for (String p : removed) target.remove(p);
+        selectedPaths.clear();
+        selectGroup = -1;
+        adapterOf(group).notifyDataSetChanged();
+        refreshCounts();
+        saveDraft();
+
+        for (String p : removed) {
+            if (!baseline.contains(p)) QuestionStorage.deletePrivateImageIfUnused(this, p);
+        }
+        if (fullscreenOpen) ImageLoader.removeCurrentViewerImage();
     }
 
     /**
@@ -428,6 +588,37 @@ public class AddQuestionActivity extends AppCompatActivity {
 
     // ==================== 相册取图（Activity Result API） ====================
 
+    /**
+     * 相册多选结果：ClipData 里可能挂着多张，只有一个 Uri 时退化为单选。
+     * 拿到的张数超过本组剩余额度时，只保留前 N 张并提示，避免整批丢弃。
+     */
+    private void onPickedResult(int group, int resultCode, Intent data) {
+        if (resultCode != RESULT_OK || data == null) return;
+        ArrayList<Uri> uris = new ArrayList<>();
+        ClipData clip = data.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri u = clip.getItemAt(i).getUri();
+                if (u != null) uris.add(u);
+            }
+        }
+        if (uris.isEmpty() && data.getData() != null) uris.add(data.getData());
+        if (uris.isEmpty()) return;
+
+        ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
+        int remaining = MAX_IMAGES - target.size();
+        if (remaining <= 0) {
+            Toast.makeText(this, "每组最多 " + MAX_IMAGES + " 张图片", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (uris.size() > remaining) {
+            uris = new ArrayList<>(uris.subList(0, remaining));
+            Toast.makeText(this, "每组最多 " + MAX_IMAGES + " 张，已保留前 " + remaining + " 张",
+                    Toast.LENGTH_SHORT).show();
+        }
+        for (Uri u : uris) importOne(group, u, null);
+    }
+
     private void onPicked(int group, Uri uri) {
         onPicked(group, uri, null);
     }
@@ -437,6 +628,14 @@ public class AddQuestionActivity extends AppCompatActivity {
      * cleanupPath 不为空时表示这是拍照的临时文件，必须在后台读完源流之后再删，不能提前删。
      */
     private void onPicked(int group, Uri uri, String cleanupPath) {
+        importOne(group, uri, cleanupPath);
+    }
+
+    /**
+     * 单张图片落盘：后台解码重编码进私有目录，回主线程追加到组内并刷新。
+     * 多选导入逐张走同一条路径，保证与单张导入的口径（1600 长边 / JPEG 88）一致。
+     */
+    private void importOne(int group, Uri uri, String cleanupPath) {
         if (uri == null) {
             deleteQuietly(cleanupPath);
             return;
@@ -717,6 +916,8 @@ public class AddQuestionActivity extends AppCompatActivity {
         etAnswer.setText("");
         contentPaths.clear();
         answerPaths.clear();
+        selectGroup = -1;
+        selectedPaths.clear();
         adapterContent.notifyDataSetChanged();
         adapterAnswer.notifyDataSetChanged();
         snapshotBaseline();
@@ -726,6 +927,11 @@ public class AddQuestionActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        // 多选态优先退出多选，避免误触返回时把整页草稿当成未保存改动
+        if (selectGroup >= 0) {
+            exitSelectMode();
+            return;
+        }
         if (isDirty()) {
             showDiscardConfirm();
             return;
@@ -821,12 +1027,30 @@ public class AddQuestionActivity extends AppCompatActivity {
             holder.iv.setTag(path);
             ImageLoader.bindThumb(AddQuestionActivity.this, holder.iv, path, 300);
 
+            boolean selecting = isSelecting(group);
+            boolean checked = selecting && selectedPaths.contains(path);
+            holder.check.setVisibility(selecting ? View.VISIBLE : View.GONE);
+            if (selecting) {
+                holder.check.setBackgroundResource(checked
+                        ? R.drawable.bg_select_circle_on
+                        : R.drawable.bg_select_circle_off);
+                holder.check.setText(checked ? "✓" : "");
+            } else {
+                holder.check.setText("");
+            }
+
             holder.itemView.setOnClickListener(v -> {
                 int idx = holder.getAdapterPosition();
                 if (idx < 0) return;
+                if (isSelecting(group)) {
+                    toggleSelected(paths.get(idx));
+                    return;
+                }
                 openPreview(group, idx, paths, null, false);
             });
             holder.itemView.setOnLongClickListener(v -> {
+                // 多选态不弹单图菜单，长按不打断勾选
+                if (isSelecting(group)) return true;
                 int idx = holder.getAdapterPosition();
                 if (idx < 0) return true;
                 String target = paths.get(idx);
@@ -869,7 +1093,7 @@ public class AddQuestionActivity extends AppCompatActivity {
                         started[0] = false;
                         break;
                     case MotionEvent.ACTION_MOVE:
-                        if (!started[0]
+                        if (!isSelecting(group) && !started[0]
                                 && Math.hypot(ev.getX() - down[0], ev.getY() - down[1]) > slop) {
                             started[0] = true;
                             ItemTouchHelper helper = group == GROUP_CONTENT ? helperContent : helperAnswer;
@@ -885,10 +1109,12 @@ public class AddQuestionActivity extends AppCompatActivity {
 
         final class VH extends RecyclerView.ViewHolder {
             final ImageView iv;
+            final TextView check;
 
             VH(View root) {
                 super(root);
                 iv = root.findViewById(R.id.thumb);
+                check = root.findViewById(R.id.thumb_check);
             }
         }
     }

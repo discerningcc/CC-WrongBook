@@ -12,4 +12,17 @@
         android:background="@drawable/bg_thumb"
         android:clipToOutline="true"
         android:contentDescription="@null" />
+
+    <!-- 多选态左上角勾选圈：非多选态隐藏 -->
+    <TextView
+        android:id="@+id/thumb_check"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_gravity="top|start"
+        android:layout_margin="8dp"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:textSize="12sp"
+        android:textColor="@color/white"
+        android:visibility="gone" />
 </FrameLayout>

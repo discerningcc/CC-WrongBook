@@ -48,6 +48,25 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private float touchDownY;
     private boolean horizontalGesture;
     private boolean swipeAnimating;
+    private int touchSlop;
+
+    // 月视图格子：一次性建好 6×7，换月只改文字/底色，不再反复创建 View
+    private static final int GRID_ROWS = 6;
+    private static final int GRID_COLS = 7;
+    private final LinearLayout[] gridRows = new LinearLayout[GRID_ROWS];
+    private final TextView[][] gridCells = new TextView[GRID_ROWS][GRID_COLS];
+    /** 今日格状态随页面进入算一次，换月不重算（口径见 todayGate） */
+    private CheckinGate gateCache;
+
+    // 每格的内容缓存：换月时只改真正变了的文字/底色/点击，减少重排
+    private final int[][] cellDay = new int[GRID_ROWS][GRID_COLS];
+    private final int[][] cellBgRes = new int[GRID_ROWS][GRID_COLS];
+    private final boolean[][] cellClickable = new boolean[GRID_ROWS][GRID_COLS];
+    private TextView boldCell;
+    private int colorCheckedText;
+    private int colorTodayText;
+    private int colorHintText;
+    private int colorSecondaryText;
 
     private int year;
     private int month; // 0-based
@@ -77,6 +96,14 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         findViewById(R.id.btn_next_month).setOnClickListener(v -> shiftMonth(1));
         btnToday.setOnClickListener(v -> jumpToToday());
 
+        touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        colorCheckedText = getColor(R.color.white);
+        colorTodayText = getColor(R.color.detail_primary);
+        colorHintText = getColor(R.color.text_hint);
+        colorSecondaryText = getColor(R.color.text_secondary);
+        buildWeekdayHeader();
+        ensureGridSkeleton();
+
         Calendar now = Calendar.getInstance();
         year = now.get(Calendar.YEAR);
         month = now.get(Calendar.MONTH);
@@ -92,6 +119,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         reloadRecords();
+        gateCache = todayGate();
         render();
         restoreScroll();
         scheduleRestoreDetail();
@@ -171,7 +199,6 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (swipeAnimating) return super.dispatchTouchEvent(ev);
 
-        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 touchDownX = ev.getX();
@@ -182,7 +209,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
                 if (!horizontalGesture) {
                     float dx = Math.abs(ev.getX() - touchDownX);
                     float dy = Math.abs(ev.getY() - touchDownY);
-                    if (dx > slop && dx > dy * 2) {
+                    if (dx > touchSlop && dx > dy * 2) {
                         horizontalGesture = true;
                         MotionEvent cancel = MotionEvent.obtain(ev);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -211,7 +238,10 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         return super.dispatchTouchEvent(ev);
     }
 
-    /** 滑动换月：标题/星期行/网格按方向横移淡出，换月后再从反方向淡入 */
+    /**
+     * 滑动换月：只做横向位移，不做透明度动画。
+     * 大容器设 alpha 会走 saveLayer，是掉帧的主要来源之一；位移是纯 GPU 变换。
+     */
     private void swipeMonth(int delta) {
         final View[] targets = {monthTitle, weekdayHeader, grid};
         final float out = -delta * dp(20);
@@ -221,23 +251,20 @@ public class CheckinCalendarActivity extends AppCompatActivity {
             v.setAlpha(1f);
         }
         swipeAnimating = true;
-        monthTitle.animate().translationX(out).alpha(0.4f).setDuration(90)
-                .withEndAction(() -> {
-                    shiftMonth(delta);
-                    for (View v : targets) {
-                        v.animate().cancel();
-                        v.setTranslationX(-out);
-                        v.setAlpha(0.4f);
-                    }
-                    monthTitle.animate().translationX(0f).alpha(1f).setDuration(130)
-                            .withEndAction(() -> {
-                                for (View v : targets) {
-                                    v.setTranslationX(0f);
-                                    v.setAlpha(1f);
-                                }
-                                swipeAnimating = false;
-                            });
-                });
+        for (View v : targets) {
+            v.animate().translationX(out).setDuration(100);
+        }
+        monthTitle.animate().withEndAction(() -> {
+            shiftMonth(delta);
+            for (View v : targets) v.setTranslationX(-out);
+            for (View v : targets) {
+                v.animate().translationX(0f).setDuration(140);
+            }
+            monthTitle.animate().withEndAction(() -> {
+                for (View v : targets) v.setTranslationX(0f);
+                swipeAnimating = false;
+            });
+        });
     }
 
     /** 翻到其它月份后点「今天」：一键回到今天所在月份，并回到月视图顶部 */
@@ -257,8 +284,8 @@ public class CheckinCalendarActivity extends AppCompatActivity {
                 now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1);
         summaryView.setText("连续 " + streak + " 天 · 累计 " + total + " 天 · 本月 " + monthCount + " 天");
 
-        CheckinGate gate = todayGate();
-        boolean gateOpen = gate != CheckinGate.CLOSED;
+        if (gateCache == null) gateCache = todayGate();
+        boolean gateOpen = gateCache != CheckinGate.CLOSED;
         bannerView.setVisibility(gateOpen ? View.GONE : View.VISIBLE);
         if (!gateOpen) {
             bannerView.setText("当前为 24 小时模式或打卡已关闭，仅可查看历史记录");
@@ -268,8 +295,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         // 已在本月就没有「回今天」的意义；用 INVISIBLE 保住 56dp 占位，标题不偏
         boolean atCurrentMonth = year == now.get(Calendar.YEAR) && month == now.get(Calendar.MONTH);
         btnToday.setVisibility(atCurrentMonth ? View.INVISIBLE : View.VISIBLE);
-        buildWeekdayHeader();
-        buildGrid(now, gate == CheckinGate.READY);
+        buildGrid(now, gateCache == CheckinGate.READY);
     }
 
     private void buildWeekdayHeader() {
@@ -287,38 +313,58 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         }
     }
 
+    /** 6×7 格子只建一次，换月按位置改内容 */
+    private void ensureGridSkeleton() {        if (grid.getChildCount() > 0) return;
+        int cellHeight = dp(44);
+        int margin = dp(3);
+        for (int r = 0; r < GRID_ROWS; r++) {
+            LinearLayout row = newRow();
+            for (int c = 0; c < GRID_COLS; c++) {
+                TextView tv = new TextView(this);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, cellHeight, 1f);
+                lp.setMargins(margin, margin, margin, margin);
+                tv.setLayoutParams(lp);
+                tv.setGravity(Gravity.CENTER);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                        getResources().getDimension(R.dimen.text_size_body));
+                row.addView(tv);
+                gridCells[r][c] = tv;
+            }
+            gridRows[r] = row;
+            grid.addView(row);
+        }
+    }
+
     private void buildGrid(Calendar today, boolean readyToday) {
-        grid.removeAllViews();
         Calendar first = Calendar.getInstance();
         first.clear();
         first.set(year, month, 1);
         int firstWeekday = first.get(Calendar.DAY_OF_WEEK); // 周日=1
         int daysInMonth = first.getActualMaximum(Calendar.DAY_OF_MONTH);
+        int rowsNeeded = (firstWeekday - 1 + daysInMonth + GRID_COLS - 1) / GRID_COLS;
 
-        LinearLayout row = newRow();
-        int inRow = 0;
-        for (int i = 1; i < firstWeekday; i++) {
-            addBlank(row);
-            inRow++;
+        // 上一屏里加粗的今日格先恢复正常字重，其余格子不再逐个重设
+        if (boldCell != null) {
+            boldCell.setTypeface(null, Typeface.NORMAL);
+            boldCell = null;
         }
-        for (int day = 1; day <= daysInMonth; day++) {
-            if (inRow == 7) {
-                grid.addView(row);
-                row = newRow();
-                inRow = 0;
+
+        for (int r = 0; r < GRID_ROWS; r++) {
+            boolean show = r < rowsNeeded;
+            gridRows[r].setVisibility(show ? View.VISIBLE : View.GONE);
+            if (!show) continue;
+            for (int c = 0; c < GRID_COLS; c++) {
+                TextView tv = gridCells[r][c];
+                int day = r * GRID_COLS + c - (firstWeekday - 1) + 1;
+                if (day < 1 || day > daysInMonth) {
+                    clearCell(r, c, tv);
+                } else {
+                    String key = dateKeyOf(year, month, day);
+                    bindCell(r, c, tv, day, key, records.get(key),
+                            sameDay(today, year, month, day), isAfter(today, year, month, day), readyToday);
+                }
             }
-            String key = dateKeyOf(year, month, day);
-            CheckinRecord rec = records.get(key);
-            boolean isToday = sameDay(today, year, month, day);
-            boolean future = isAfter(today, year, month, day);
-            addCell(row, day, key, rec, isToday, future, readyToday);
-            inRow++;
         }
-        while (inRow < 7) {
-            addBlank(row);
-            inRow++;
-        }
-        grid.addView(row);
     }
 
     private LinearLayout newRow() {
@@ -327,43 +373,70 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         return row;
     }
 
-    private void addBlank(LinearLayout row) {
-        TextView tv = new TextView(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
-        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-        tv.setLayoutParams(lp);
-        row.addView(tv);
+    /** 复位成空白格：只动真正变了的属性，避免每格都触发一次重排 */
+    private void clearCell(int r, int c, TextView tv) {
+        if (cellDay[r][c] != 0) {
+            tv.setText("");
+            cellDay[r][c] = 0;
+        }
+        if (cellBgRes[r][c] != 0) {
+            tv.setBackground(null);
+            cellBgRes[r][c] = 0;
+        }
+        if (cellClickable[r][c]) {
+            tv.setOnClickListener(null);
+            tv.setClickable(false);
+            tv.setFocusable(false);
+            cellClickable[r][c] = false;
+        }
+        tv.setTextColor(colorSecondaryText);
     }
 
-    private void addCell(LinearLayout row, int day, String key, CheckinRecord rec,
-                         boolean isToday, boolean future, boolean readyToday) {
-        TextView tv = new TextView(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
-        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-        tv.setLayoutParams(lp);
-        tv.setGravity(Gravity.CENTER);
-        tv.setText(String.valueOf(day));
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX,
-                getResources().getDimension(R.dimen.text_size_body));
+    private void bindCell(int r, int c, TextView tv, int day, String key, CheckinRecord rec,
+                          boolean isToday, boolean future, boolean readyToday) {
+        if (cellDay[r][c] != day) {
+            tv.setText(String.valueOf(day));
+            cellDay[r][c] = day;
+        }
 
+        int bgRes;
+        int color;
+        boolean clickable = true;
         if (rec != null) {
-            tv.setBackgroundResource(R.drawable.bg_checkin_checked);
-            tv.setTextColor(getColor(R.color.white));
+            bgRes = R.drawable.bg_checkin_checked;
+            color = colorCheckedText;
             tv.setOnClickListener(v -> showDetail(rec));
         } else if (isToday) {
             // 可打卡时描边加粗并加粗数字，点了直接打卡；未达标仍是浅描边
-            tv.setBackgroundResource(readyToday
-                    ? R.drawable.bg_checkin_today_ready
-                    : R.drawable.bg_checkin_today);
-            tv.setTextColor(getColor(R.color.detail_primary));
-            if (readyToday) tv.setTypeface(null, Typeface.BOLD);
+            bgRes = readyToday ? R.drawable.bg_checkin_today_ready : R.drawable.bg_checkin_today;
+            color = colorTodayText;
             tv.setOnClickListener(v -> onTodayClick());
-        } else if (future) {
-            tv.setTextColor(getColor(R.color.text_hint));
+            if (readyToday) {
+                tv.setTypeface(null, Typeface.BOLD);
+                boldCell = tv;
+            }
         } else {
-            tv.setTextColor(getColor(R.color.text_secondary));
+            bgRes = 0;
+            color = future ? colorHintText : colorSecondaryText;
+            clickable = false;
         }
-        row.addView(tv);
+
+        if (cellBgRes[r][c] != bgRes) {
+            if (bgRes == 0) {
+                tv.setBackground(null);
+            } else {
+                tv.setBackgroundResource(bgRes);
+            }
+            cellBgRes[r][c] = bgRes;
+        }
+        tv.setTextColor(color);
+
+        if (cellClickable[r][c] != clickable) {
+            tv.setClickable(clickable);
+            tv.setFocusable(clickable);
+            if (!clickable) tv.setOnClickListener(null);
+            cellClickable[r][c] = clickable;
+        }
     }
 
     /** 今日格点击：可打卡就直接落盘，其余按具体原因提示 */
@@ -387,6 +460,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
                 QuestionStorage.getDailyBudget(this), QuestionStorage.getCurrentBankName(this));
         Toast.makeText(this, "打卡成功，已记录今日", Toast.LENGTH_SHORT).show();
         reloadRecords();
+        gateCache = todayGate();
         render();
     }
 

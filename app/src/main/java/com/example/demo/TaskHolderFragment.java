@@ -19,7 +19,7 @@ public class TaskHolderFragment extends Fragment {
         void updateProgress(int done, int total, String message);
         void onExportSuccess();
         void onImportSuccess(QuestionBank bank, int checkinCount, int sessionCount, boolean overwritten,
-                             boolean hasProgress);
+                             boolean hasProgress, boolean packHasProgress);
         /** 备份包读完了，可以弹「覆盖 / 另存」选择了 */
         void onInspectReady(QuestionStorage.BackupInfo info, Uri uri);
         /** 撤销还原完成 */
@@ -48,6 +48,7 @@ public class TaskHolderFragment extends Fragment {
     int importedSessionCount = 0;
     boolean importedOverwritten = false;
     boolean importedHasProgress = true;
+    boolean importedPackHasProgress = true;
     QuestionStorage.BackupInfo backupInfo;
     Uri backupUri;
     String undoBankName;
@@ -134,11 +135,16 @@ public class TaskHolderFragment extends Fragment {
     }
 
     void startImport(Context appContext, Uri uri) {
-        startImport(appContext, uri, null);
+        startImport(appContext, uri, null, null);
     }
 
-    /** overwriteBankId 非空即为覆盖还原 */
     void startImport(Context appContext, Uri uri, String overwriteBankId) {
+        startImport(appContext, uri, overwriteBankId, null);
+    }
+
+    /** overwriteBankId 非空即为覆盖还原；selection 为空即「包里有什么就导什么」 */
+    void startImport(Context appContext, Uri uri, String overwriteBankId,
+                     QuestionStorage.ImportSelection selection) {
         taskType = IMPORT;
         state = RUNNING;
         done = 0;
@@ -160,12 +166,13 @@ public class TaskHolderFragment extends Fragment {
                             total = t;
                             progressMessage = t > 0 ? "正在导入 " + d + " / " + t : "正在解压文件…";
                             notifyProgress();
-                        }, overwriteBankId);
+                        }, overwriteBankId, selection);
                 importedBank = result.bank;
                 importedCheckinCount = result.checkinCount;
                 importedSessionCount = result.sessionCount;
                 importedOverwritten = result.overwritten;
                 importedHasProgress = result.hasProgress;
+                importedPackHasProgress = result.packHasProgress;
                 state = DONE;
                 notifyImportSuccess();
             } catch (Exception e) {
@@ -229,7 +236,7 @@ public class TaskHolderFragment extends Fragment {
                     h.onUndoSuccess(undoBankName);
                 } else {
                     h.onImportSuccess(importedBank, importedCheckinCount, importedSessionCount,
-                            importedOverwritten, importedHasProgress);
+                            importedOverwritten, importedHasProgress, importedPackHasProgress);
                 }
             }
             if (taskType != INSPECT) clearResult();   // 备份摘要要留到用户做出选择
@@ -265,6 +272,7 @@ public class TaskHolderFragment extends Fragment {
         importedSessionCount = 0;
         importedOverwritten = false;
         importedHasProgress = true;
+        importedPackHasProgress = true;
         undoBankName = null;
     }
 
@@ -281,7 +289,7 @@ public class TaskHolderFragment extends Fragment {
     private void notifyImportSuccess() {
         Host h = host();
         if (h != null) h.onImportSuccess(importedBank, importedCheckinCount, importedSessionCount,
-                importedOverwritten, importedHasProgress);
+                importedOverwritten, importedHasProgress, importedPackHasProgress);
     }
 
     private void notifyInspectReady() {

@@ -176,6 +176,32 @@ public final class AppDialog {
         return dialog;
     }
 
+    /**
+     * 导入内容选择弹窗：正文下方若干勾选行（enabled=false 的行置灰、不可点，右侧标「备份未包含」），
+     * 底部是本次导入的动作（覆盖 / 另存 / 导入，由调用方给）+ 取消。
+     * 勾选变化按「行下标 + 新状态」即时回调；点击动作时弹窗先关，再执行对应 Runnable。
+     */
+    public static Dialog importOptions(Activity activity, String title, String message,
+                                       String[] optionTexts, boolean[] checked, boolean[] enabled,
+                                       BiConsumer<Integer, Boolean> onToggle,
+                                       String[] actionLabels, Runnable[] actionRuns,
+                                       int[] actionStyles, Runnable onCancel) {
+        Dialog dialog = build(activity, title, message, null);
+        for (int i = 0; i < optionTexts.length; i++) {
+            final int index = i;
+            boolean usable = enabled == null || i >= enabled.length || enabled[i];
+            boolean on = usable && checked != null && i < checked.length && checked[i];
+            addCheckRow(activity, dialog, optionTexts[i], on, usable,
+                    usable ? null : "备份未包含",
+                    newOn -> {
+                        if (onToggle != null) onToggle.accept(index, newOn);
+                    });
+        }
+        fillActions(activity, dialog, actionLabels, actionRuns, actionStyles, onCancel);
+        dialog.show();
+        return dialog;
+    }
+
     /** 竖排动作区：每行一个按钮，styles 为空时首行主按钮其余次级，onCancel 非空才补「取消」 */
     private static void fillActions(Activity activity, Dialog dialog,
                                     String[] labels, Runnable[] runs, int[] styles, Runnable onCancel) {
@@ -218,6 +244,15 @@ public final class AppDialog {
     /** 勾选行：22dp 勾选圈（选中为蓝底白勾）+ 14sp 正文色文案，整行可点，点一次翻转并回调 */
     private static void addCheckRow(Activity activity, Dialog dialog, String text,
                                     boolean checked, Consumer<Boolean> onChange) {
+        addCheckRow(activity, dialog, text, checked, true, null, onChange);
+    }
+
+    /**
+     * 同上，带可用态：enabled=false 的行走禁用样式（灰圈、次要色文案，右侧附 note），不可点击。
+     */
+    private static void addCheckRow(Activity activity, Dialog dialog, String text,
+                                    boolean checked, boolean enabled, String note,
+                                    Consumer<Boolean> onChange) {
         LinearLayout host = dialog.findViewById(R.id.ll_card_items);
         host.setVisibility(View.VISIBLE);
         LinearLayout row = new LinearLayout(activity);
@@ -232,9 +267,10 @@ public final class AppDialog {
         dot.setIncludeFontPadding(false);
         dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         dot.setTextColor(ContextCompat.getColor(activity, R.color.white));
-        dot.setBackgroundResource(checked
+        dot.setBackgroundResource(checked && enabled
                 ? R.drawable.bg_select_circle_on : R.drawable.bg_dialog_check_off);
-        dot.setText(checked ? "✓" : "");
+        dot.setText(checked && enabled ? "✓" : "");
+        if (!enabled) dot.setAlpha(0.35f);
         LinearLayout.LayoutParams dotParams =
                 new LinearLayout.LayoutParams(dp(activity, 22), dp(activity, 22));
         row.addView(dot, dotParams);
@@ -243,20 +279,34 @@ public final class AppDialog {
         label.setText(text);
         label.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 activity.getResources().getDimension(R.dimen.text_size_body));
-        label.setTextColor(ContextCompat.getColor(activity, R.color.text_primary));
+        label.setTextColor(ContextCompat.getColor(activity,
+                enabled ? R.color.text_primary : R.color.text_secondary));
         LinearLayout.LayoutParams labelParams =
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         labelParams.leftMargin = dp(activity, 10);
         row.addView(label, labelParams);
 
-        final boolean[] state = {checked};
-        row.setOnClickListener(v -> {
-            state[0] = !state[0];
-            dot.setBackgroundResource(state[0]
-                    ? R.drawable.bg_select_circle_on : R.drawable.bg_dialog_check_off);
-            dot.setText(state[0] ? "✓" : "");
-            if (onChange != null) onChange.accept(state[0]);
-        });
+        if (note != null) {
+            TextView tag = new TextView(activity);
+            tag.setText(note);
+            tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tag.setTextColor(ContextCompat.getColor(activity, R.color.text_hint));
+            LinearLayout.LayoutParams tagParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tagParams.leftMargin = dp(activity, 8);
+            row.addView(tag, tagParams);
+        }
+
+        final boolean[] state = {checked && enabled};
+        if (enabled) {
+            row.setOnClickListener(v -> {
+                state[0] = !state[0];
+                dot.setBackgroundResource(state[0]
+                        ? R.drawable.bg_select_circle_on : R.drawable.bg_dialog_check_off);
+                dot.setText(state[0] ? "✓" : "");
+                if (onChange != null) onChange.accept(state[0]);
+            });
+        }
         host.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }

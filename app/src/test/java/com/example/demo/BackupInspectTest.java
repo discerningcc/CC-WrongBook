@@ -169,4 +169,82 @@ public class BackupInspectTest {
         assertEquals(0, q.encounterCount);
         assertEquals(1700000000000L, q.updateTime);
     }
+
+    /** 包里带进度、用户取消：实际不带进度，其余照旧 */
+    @Test
+    public void cancelProgressOnRichPack() {
+        QuestionStorage.ImportPlan plan = QuestionStorage.resolveImportPlan(
+                true, true, true, new QuestionStorage.ImportSelection(false, true, true));
+        assertEquals(false, plan.progress);
+        assertEquals(true, plan.checkins);
+        assertEquals(true, plan.sessions);
+    }
+
+    /** 包里有日历、用户取消：这次完全不碰本机日历 */
+    @Test
+    public void cancelCheckinsOnRichPack() {
+        QuestionStorage.ImportPlan plan = QuestionStorage.resolveImportPlan(
+                true, true, true, new QuestionStorage.ImportSelection(true, false, true));
+        assertEquals(true, plan.progress);
+        assertEquals(false, plan.checkins);
+        assertEquals(true, plan.sessions);
+    }
+
+    /** 包里有历史、用户取消：不并入会话，撤销也不会删会话 */
+    @Test
+    public void cancelSessionsOnRichPack() {
+        QuestionStorage.ImportPlan plan = QuestionStorage.resolveImportPlan(
+                true, true, true, new QuestionStorage.ImportSelection(true, true, false));
+        assertEquals(true, plan.progress);
+        assertEquals(true, plan.checkins);
+        assertEquals(false, plan.sessions);
+    }
+
+    /** 包里没有的项，勾了也不会生效（界面上本来就是禁用态） */
+    @Test
+    public void missingItemsStayOffEvenIfChecked() {
+        QuestionStorage.ImportPlan plan = QuestionStorage.resolveImportPlan(
+                false, false, false, new QuestionStorage.ImportSelection(true, true, true));
+        assertEquals(false, plan.progress);
+        assertEquals(false, plan.checkins);
+        assertEquals(false, plan.sessions);
+    }
+
+    /** selection 为 null 等价于全勾，保护老调用方 */
+    @Test
+    public void nullSelectionMeansEverythingInPack() {
+        QuestionStorage.ImportPlan plan = QuestionStorage.resolveImportPlan(true, true, true, null);
+        assertEquals(true, plan.progress);
+        assertEquals(true, plan.checkins);
+        assertEquals(true, plan.sessions);
+    }
+
+    /** 弹窗展示用的打卡天数按 checkins.json 顶层键数算 */
+    @Test
+    public void inspectCountsCheckinDays() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ZipOutputStream zos = new ZipOutputStream(bos);
+        zos.putNextEntry(new ZipEntry("backup.json"));
+        zos.write("{\"hasProgress\":true,\"hasCheckins\":true}".getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.putNextEntry(new ZipEntry("questions.json"));
+        zos.write("{\"name\":\"数学\",\"questions\":[]}".getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.putNextEntry(new ZipEntry("checkins.json"));
+        zos.write("{\"2026-11-08\":{},\"2026-11-25\":{}}".getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.close();
+
+        QuestionStorage.BackupInfo info = inspect(bos.toByteArray());
+        assertEquals(true, info.hasCheckins);
+        assertEquals(2, info.checkinCount);
+    }
+
+    @Test
+    public void countJsonEntriesHandlesBrokenText() {
+        assertEquals(0, QuestionStorage.countJsonEntries(null));
+        assertEquals(0, QuestionStorage.countJsonEntries(""));
+        assertEquals(0, QuestionStorage.countJsonEntries("not json"));
+        assertEquals(1, QuestionStorage.countJsonEntries("{\"2026-11-08\":{}}"));
+    }
 }

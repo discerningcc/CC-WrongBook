@@ -742,12 +742,47 @@ public class QuestionStorage {
     }
 
     /** 包内清单：这次导出带了哪些可选数据 */
-    public static class BackupManifest {        public int version = 2;
+    public static class BackupManifest {
+        public int version = 2;
         public boolean hasProgress = true;
         public boolean hasCheckins;
         public boolean hasSessions;
         public long exportedAt;
     }
+
+    /** 导入时选哪些内容；只对包里真有的项生效，包里没有的勾了也导不进来 */
+    public static class ImportSelection {
+        public boolean progress = true;
+        public boolean checkins = true;
+        public boolean sessions = true;
+
+        public ImportSelection() {
+        }
+
+        public ImportSelection(boolean progress, boolean checkins, boolean sessions) {
+            this.progress = progress;
+            this.checkins = checkins;
+            this.sessions = sessions;
+        }
+    }
+
+    /** 包内容与用户选择的交集：这次实际会还原哪些 */
+    public static class ImportPlan {
+        public boolean progress;
+        public boolean checkins;
+        public boolean sessions;
+    }
+
+    /** 纯函数：包里有的项 × 用户勾的项，得到本次实际还原范围；selection 为 null 视为全勾 */
+    public static ImportPlan resolveImportPlan(boolean packProgress, boolean packCheckins,
+                                               boolean packSessions, ImportSelection selection) {
+        ImportPlan plan = new ImportPlan();
+        plan.progress = packProgress && (selection == null || selection.progress);
+        plan.checkins = packCheckins && (selection == null || selection.checkins);
+        plan.sessions = packSessions && (selection == null || selection.sessions);
+        return plan;
+    }
+
 
     /** 导出某个题库为 zip（questions.json + images/），写入用户选择的 Uri */
     public static void exportBankToUri(Context context, String bankId, Uri targetUri) throws Exception {
@@ -878,8 +913,10 @@ public class QuestionStorage {
         public int sessionCount;
         /** 是否走了覆盖还原（界面据此换成功文案） */
         public boolean overwritten;
-        /** 包内是否带了复习进度（false 表示题目按全新导入） */
+        /** 本次实际是否带进了复习进度（false 表示题目按全新状态入库） */
         public boolean hasProgress = true;
+        /** 包里原本是否带复习进度：用来区分「备份没有」和「你选了不带」 */
+        public boolean packHasProgress = true;
     }
 
     /** 备份包摘要：不改本机任何文件，只读一遍 zip 条目与 questions.json */
@@ -900,6 +937,8 @@ public class QuestionStorage {
         public boolean hasSessions;
         /** 包内复习会话条数（仅用于展示） */
         public int sessionCount;
+        /** 包内打卡天数（仅用于展示） */
+        public int checkinCount;
     }
 
     /**
@@ -924,7 +963,7 @@ public class QuestionStorage {
         BackupInfo info = new BackupInfo();
         String json = null;
         String manifestText = null;
-        boolean checkinEntry = false;
+        String checkinsText = null;
         int sessionEntries = 0;
         ZipInputStream zis = new ZipInputStream(is);
         try {
@@ -938,7 +977,7 @@ public class QuestionStorage {
                 } else if (MANIFEST_JSON.equals(name)) {
                     manifestText = readEntryText(zis);
                 } else if (CHECKINS_JSON.equals(name)) {
-                    checkinEntry = true;
+                    checkinsText = readEntryText(zis);
                 } else if (name.startsWith(SESSIONS_PREFIX) && !entry.isDirectory()) {
                     sessionEntries++;
                 } else if (name.startsWith("images/") && !entry.isDirectory()) {
@@ -958,14 +997,14 @@ public class QuestionStorage {
             info.questionCount = bank.questions.size();
             // 老包没有清单：按旧口径「带进度、带日历（有条目才算）、不带会话」
             info.hasProgress = true;
-            info.hasCheckins = checkinEntry;
+            info.hasCheckins = checkinsText != null;
             info.hasSessions = false;
             if (manifestText != null) {
                 try {
                     com.google.gson.JsonObject mo =
                             com.google.gson.JsonParser.parseString(manifestText).getAsJsonObject();
                     info.hasProgress = !mo.has("hasProgress") || mo.get("hasProgress").getAsBoolean();
-                    info.hasCheckins = checkinEntry
+                    info.hasCheckins = checkinsText != null
                             && (!mo.has("hasCheckins") || mo.get("hasCheckins").getAsBoolean());
                     info.hasSessions = sessionEntries > 0
                             && (!mo.has("hasSessions") || mo.get("hasSessions").getAsBoolean());
@@ -974,6 +1013,7 @@ public class QuestionStorage {
                 }
             }
             info.sessionCount = info.hasSessions ? sessionEntries : 0;
+            info.checkinCount = info.hasCheckins ? countJsonEntries(checkinsText) : 0;
 
             // 图片数以 questions.json 实际引用为准（zip 里可能残留没引用的条目）
             java.util.Set<String> distinct = new HashSet<>();
@@ -1018,6 +1058,18 @@ public class QuestionStorage {
         return n;
     }
 
+    /** 打卡 JSON 的天数（顶层对象键数）；解析失败按 0，仅用于弹窗展示 */
+    static int countJsonEntries(String json) {
+        if (json == null || json.trim().isEmpty()) return 0;
+        try {
+            com.google.gson.JsonObject o =
+                    com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            return o.size();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     /** 备份包能覆盖的本机题库：同 id 优先，其次同名（多份时都列出来交给界面选） */
     public static List<BankInfo> findRestoreCandidates(Context context, BackupInfo info) {
         return RestoreMatch.pickCandidates(listBanks(context), info.bankId, info.name);
@@ -1044,6 +1096,16 @@ public class QuestionStorage {
      */
     public static ImportResult importBankWithResult(Context context, Uri uri, ProgressListener listener,
                                                     String overwriteBankId) throws Exception {
+        return importBankWithResult(context, uri, listener, overwriteBankId, null);
+    }
+
+    /**
+     * 同上，selection 指定这次导入哪些内容（只对包里真有的项生效，null 视为全要）。
+     * 未选进度 → 题目重置为 E；未选日历 → 完全不碰本机日历；未选历史 → 不并入会话。
+     */
+    public static ImportResult importBankWithResult(Context context, Uri uri, ProgressListener listener,
+                                                    String overwriteBankId,
+                                                    ImportSelection selection) throws Exception {
         if (overwriteBankId != null) flush(context);   // 旧题库的未落盘改动先写完，读到的才是最新一份
         File tmpDir = new File(context.getCacheDir(), "import_" + System.currentTimeMillis());
         tmpDir.mkdirs();
@@ -1113,13 +1175,14 @@ public class QuestionStorage {
             if (bank == null || bank.questions == null) throw new Exception("题库文件解析失败");
 
             BackupManifest manifest = readManifest(new File(tmpDir, MANIFEST_JSON));
-            boolean hasProgress = manifest == null || manifest.hasProgress;
-            boolean hasCheckins = manifest == null
+            boolean packProgress = manifest == null || manifest.hasProgress;
+            boolean packCheckins = manifest == null
                     ? new File(tmpDir, CHECKINS_JSON).exists()
                     : manifest.hasCheckins && new File(tmpDir, CHECKINS_JSON).exists();
-            boolean hasSessions = manifest == null
+            boolean packSessions = manifest == null
                     ? false : manifest.hasSessions && new File(tmpDir, "sessions").exists();
-            if (!hasProgress) stripProgress(bank);
+            ImportPlan plan = resolveImportPlan(packProgress, packCheckins, packSessions, selection);
+            if (!plan.progress) stripProgress(bank);
             bank.exportedAt = bank.exportedAt > 0 ? bank.exportedAt : System.currentTimeMillis();
 
             QuestionBank oldBank = null;
@@ -1160,7 +1223,7 @@ public class QuestionStorage {
             // 先拍一份导入前的快照，撤销覆盖时整份回滚日历（含本次并入的日期）。
             String checkinsBefore = null;
             int checkinCount = 0;
-            if (hasCheckins) {
+            if (plan.checkins) {
                 try {
                     checkinsBefore = CheckinStorage.exportJson(context);
                     File checkinFile = new File(tmpDir, CHECKINS_JSON);
@@ -1174,7 +1237,7 @@ public class QuestionStorage {
 
             // 复习会话：只收已归档的，ACTIVE 一律跳过；题库 id/名称改成目标题库，同 id 已存在则跳过
             List<String> importedSessionIds = new ArrayList<>();
-            if (hasSessions) {
+            if (plan.sessions) {
                 importedSessionIds = importSessions(context, new File(tmpDir, "sessions"), bank);
             }
 
@@ -1192,7 +1255,8 @@ public class QuestionStorage {
             result.overwritten = oldBank != null;
             result.checkinCount = Math.max(0, checkinCount);
             result.sessionCount = importedSessionIds.size();
-            result.hasProgress = hasProgress;
+            result.hasProgress = plan.progress;
+            result.packHasProgress = packProgress;
             return result;
         } finally {
             deleteRecursive(tmpDir);

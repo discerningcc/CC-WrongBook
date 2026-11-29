@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.StatFs;
-import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -41,6 +40,8 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private static final String KEY_DIALOG_STAGE = "bank_dialog_stage";
     private static final String KEY_DIALOG_BANK = "bank_dialog_bank_id";
     private static final String KEY_DIALOG_TEXT = "bank_dialog_input_text";
+    private static final String KEY_IMPORT_SEL = "import_selection";
+    private static final String KEY_IMPORT_SEL_READY = "import_selection_ready";
 
     /** 页面内弹窗形态：长按动作菜单 / 重命名输入 / 删除确认 / 新建输入；旋转重建后按这几态重弹 */
     private static final int STAGE_NONE = 0;
@@ -72,6 +73,9 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private int restoreStage = STAGE_NONE;
     private String restoreBankId;
     private String restoreInputText;
+    // 这次导入要哪些内容（[0] 进度 / [1] 历史 / [2] 日历）；旋转后按原样重建，不落 prefs
+    private final boolean[] importSel = {true, true, true};
+    private boolean importSelReady;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -108,6 +112,11 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             restoreStage = savedInstanceState.getInt(KEY_DIALOG_STAGE, STAGE_NONE);
             restoreBankId = savedInstanceState.getString(KEY_DIALOG_BANK);
             restoreInputText = savedInstanceState.getString(KEY_DIALOG_TEXT);
+            importSelReady = savedInstanceState.getBoolean(KEY_IMPORT_SEL_READY, false);
+            boolean[] savedSel = savedInstanceState.getBooleanArray(KEY_IMPORT_SEL);
+            if (savedSel != null && savedSel.length == 3) {
+                System.arraycopy(savedSel, 0, importSel, 0, 3);
+            }
         }
     }
 
@@ -141,6 +150,8 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
         outState.putInt(KEY_DIALOG_STAGE, restoreStage);
         outState.putString(KEY_DIALOG_BANK, restoreBankId);
         outState.putString(KEY_DIALOG_TEXT, restoreInputText);
+        outState.putBooleanArray(KEY_IMPORT_SEL, new boolean[]{importSel[0], importSel[1], importSel[2]});
+        outState.putBoolean(KEY_IMPORT_SEL_READY, importSelReady);
     }
 
     private void loadBanks() {
@@ -348,7 +359,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
         if (stage == STAGE_RESTORE) {
             // 备份摘要留在 retained 容器里，旋转后按它重弹候选列表
             if (holder.backupInfo != null && holder.backupUri != null) {
-                showRestoreChoice(holder.backupInfo, holder.backupUri);
+                showImportOptions(holder.backupInfo, holder.backupUri);
             }
             return;
         }
@@ -387,7 +398,12 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     private void onImportResult(int resultCode, Intent data) {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        // 先只读摘要：同名题库要弹「覆盖 / 另存」，不同名直接走原来的导入
+        // 每次新导入都从「按包内容全选」起步，不沿用上一次的选择
+        importSel[0] = true;
+        importSel[1] = true;
+        importSel[2] = true;
+        importSelReady = false;
+        // 先只读摘要：读到包内容后再弹「选内容 + 覆盖 / 另存」
         holder.startInspect(getApplicationContext(), data.getData());
     }
 
@@ -400,57 +416,91 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     // ==================== 覆盖还原 ====================
 
-    /** 备份包读完后：同名题库列出来让用户选，没有同名就直接按老流程导入成新题库 */
-    private void showRestoreChoice(QuestionStorage.BackupInfo info, Uri uri) {
-        List<QuestionStorage.BankInfo> candidates = QuestionStorage.findRestoreCandidates(this, info);
-        if (candidates.isEmpty()) {
-            holder.startImport(getApplicationContext(), uri);
-            return;
+    /** 备份包读完后：三行内容选择（包内没有的置灰）+ 覆盖 / 另存 / 导入 */
+    private void showImportOptions(QuestionStorage.BackupInfo info, Uri uri) {
+        // 旋转重建与「摘要回调」可能各来一次，先收掉还开着的那一层，别叠两个一模一样的弹窗
+        if (currentDialog != null && currentDialog.isShowing()) currentDialog.dismiss();
+        if (!importSelReady) {
+            // 默认全勾，但只对包里真有的项有意义；没有的项在弹窗里本来就是禁用态
+            importSel[0] = info.hasProgress;
+            importSel[1] = info.hasSessions;
+            importSel[2] = info.hasCheckins;
+            importSelReady = true;
         }
+        List<QuestionStorage.BankInfo> candidates = QuestionStorage.findRestoreCandidates(this, info);
+
         StringBuilder message = new StringBuilder("备份「")
                 .append(info.name == null ? "未命名题库" : info.name)
                 .append("」：").append(info.questionCount).append(" 题");
         if (info.imageCount > 0) message.append(" / ").append(info.imageCount).append(" 图");
         if (info.exportedAt > 0) message.append("\n导出于 ").append(formatTime(info.exportedAt));
-        List<String> badges = new ArrayList<>();
-        if (info.hasProgress) badges.add("含进度");
-        if (info.hasCheckins) badges.add("含日历");
-        if (info.hasSessions) badges.add("含历史");
-        if (!badges.isEmpty()) message.append("\n包内含：").append(TextUtils.join(" · ", badges));
+        message.append("\n只导入你勾选的内容，没勾的不会动本机数据。");
 
-        String[] labels = new String[candidates.size() + 1];
-        Runnable[] runs = new Runnable[labels.length];
-        int[] styles = new int[labels.length];
-        for (int i = 0; i < candidates.size(); i++) {
-            final QuestionStorage.BankInfo target = candidates.get(i);
-            labels[i] = "覆盖「" + target.name + "」· 本机 " + target.count + " 题";
-            styles[i] = i == 0 ? AppDialog.STYLE_PRIMARY : AppDialog.STYLE_SECONDARY;
-            runs[i] = () -> confirmOverwrite(info, uri, target);
+        String[] optionTexts = {
+                "带上复习进度（等级、斩题、收藏、抽查次数）",
+                "带上复习历史" + (info.hasSessions ? "（" + info.sessionCount + " 次）" : ""),
+                "带上打卡日历" + (info.hasCheckins ? "（" + info.checkinCount + " 天）" : "")};
+        boolean[] enabled = {info.hasProgress, info.hasSessions, info.hasCheckins};
+
+        String[] labels;
+        Runnable[] runs;
+        int[] styles;
+        if (candidates.isEmpty()) {
+            labels = new String[]{"导入"};
+            runs = new Runnable[]{() -> startImport(uri, null)};
+            styles = new int[]{AppDialog.STYLE_PRIMARY};
+        } else {
+            labels = new String[candidates.size() + 1];
+            runs = new Runnable[labels.length];
+            styles = new int[labels.length];
+            for (int i = 0; i < candidates.size(); i++) {
+                final QuestionStorage.BankInfo target = candidates.get(i);
+                labels[i] = "覆盖「" + target.name + "」· 本机 " + target.count + " 题";
+                styles[i] = i == 0 ? AppDialog.STYLE_PRIMARY : AppDialog.STYLE_SECONDARY;
+                runs[i] = () -> confirmOverwrite(info, uri, target);
+            }
+            labels[candidates.size()] = "另存为新题库";
+            styles[candidates.size()] = AppDialog.STYLE_SECONDARY;
+            runs[candidates.size()] = () -> startImport(uri, null);
         }
-        labels[candidates.size()] = "另存为新题库";
-        styles[candidates.size()] = AppDialog.STYLE_SECONDARY;
-        runs[candidates.size()] = () -> holder.startImport(getApplicationContext(), uri);
 
-        Dialog dialog = AppDialog.actions(this, "检测到同名题库", message.toString(),
+        Dialog dialog = AppDialog.importOptions(this,
+                candidates.isEmpty() ? "导入备份" : "导入「"
+                        + (info.name == null ? "未命名题库" : info.name) + "」",
+                message.toString(), optionTexts, importSel, enabled,
+                (index, checked) -> importSel[index] = checked,
                 labels, runs, styles, () -> holder.clearInspect());
         trackDialog(STAGE_RESTORE, null, dialog);
     }
 
-    /** 覆盖前二次确认：写清题数差、进度会回退，以及 7 天撤销入口 */
+    /** 按当前勾选发起导入；targetId 非空即覆盖该题库 */
+    private void startImport(Uri uri, String targetId) {
+        // 逐字段赋值：importSel 顺序是「进度 / 历史 / 日历」，与 ImportSelection 的成员顺序不同，别用位置构造
+        QuestionStorage.ImportSelection sel = new QuestionStorage.ImportSelection();
+        sel.progress = importSel[0];
+        sel.sessions = importSel[1];
+        sel.checkins = importSel[2];
+        holder.startImport(getApplicationContext(), uri, targetId, sel);
+    }
+
+    /** 覆盖前二次确认：写清题数差、进度会回退（或这次选择不带进度），以及 7 天撤销入口 */
     private void confirmOverwrite(QuestionStorage.BackupInfo info, Uri uri, QuestionStorage.BankInfo target) {
         if (!checkSpace(info)) return;
         StringBuilder message = new StringBuilder("本机「").append(target.name).append("」现在 ")
                 .append(target.count).append(" 题；备份是 ").append(info.questionCount).append(" 题");
         if (info.exportedAt > 0) message.append("（导出于 ").append(formatTime(info.exportedAt)).append("）");
         message.append("。\n");
-        if (info.hasProgress) {
+        boolean withProgress = info.hasProgress && importSel[0];
+        if (withProgress) {
             message.append("覆盖后复习进度回到导出时点，导出之后新增或改动的题目会丢。");
+        } else if (info.hasProgress) {
+            message.append("你选择了不带复习进度，覆盖后该题库的等级、斩题与收藏会被清空，全部回到 E 级。");
         } else {
             message.append("这份备份不含复习进度，覆盖后该题库的等级、斩题与收藏会被清空，全部回到 E 级。");
         }
         message.append("\n7 天内可在本页顶部撤销。");
         AppDialog.confirm(this, "覆盖「" + target.name + "」", message.toString(), "覆盖", true,
-                () -> holder.startImport(getApplicationContext(), uri, target.id));
+                () -> startImport(uri, target.id));
     }
 
     /** 解压新图前先看空间：不够就停在确认之前，别等写了一半才失败 */
@@ -548,7 +598,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     @Override
     public void onImportSuccess(QuestionBank bank, int checkinCount, int sessionCount,
-                               boolean overwritten, boolean hasProgress) {
+                               boolean overwritten, boolean hasProgress, boolean packHasProgress) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
@@ -569,7 +619,9 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
                 message.append("\n同时补回 ").append(sessionCount).append(" 次复习记录");
             }
             if (!hasProgress) {
-                message.append("\n备份不含复习进度，题目已按全新状态（E 级）进入复习。");
+                message.append(packHasProgress
+                        ? "\n已按你的选择跳过复习进度，题目全部为 E 级。"
+                        : "\n备份不含复习进度，题目已按全新状态（E 级）进入复习。");
             }
             if (overwritten) {
                 message.append("\n如需退回覆盖前的版本，7 天内在本页顶部点撤销。");
@@ -591,7 +643,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
             if (info == null || uri == null) return;
-            showRestoreChoice(info, uri);
+            showImportOptions(info, uri);
         });
     }
 

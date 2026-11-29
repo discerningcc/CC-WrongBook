@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 拼接完成后新图的短暂描边，叠在缩略图上（foreground），1 秒后自动清掉 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#00000000" />
+    <corners android:radius="6dp" />
+    <stroke
+        android:width="2dp"
+        android:color="@color/action_primary" />
+</shape>

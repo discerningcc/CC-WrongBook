@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -76,6 +77,10 @@ public class AddQuestionActivity extends AppCompatActivity {
     // 多选态：底部操作条与其按钮；两个添加图片条在多选态下让位
     private View selectBar, addContentBar, addAnswerBar;
     private TextView tvSelectCount, btnSelectCancel, btnSelectSave, btnSelectDelete, btnSelectConcat;
+    // 拼接进行中标记；highlightPath 是刚拼出来、需要短暂描边的那张
+    private boolean stitching;
+    private String highlightPath;
+    private Drawable highlightFg;
     private ArrayList<String> contentPaths = new ArrayList<>();
     private ArrayList<String> answerPaths = new ArrayList<>();
     private Question editQuestion = null;
@@ -317,8 +322,7 @@ public class AddQuestionActivity extends AppCompatActivity {
         btnSelectCancel.setOnClickListener(v -> exitSelectMode());
         btnSelectSave.setOnClickListener(v -> saveSelected());
         btnSelectDelete.setOnClickListener(v -> confirmDeleteSelected());
-        btnSelectConcat.setOnClickListener(v -> Toast.makeText(this, "拼接还没做",
-                Toast.LENGTH_SHORT).show());
+        btnSelectConcat.setOnClickListener(v -> confirmStitch());
 
         etContent.addTextChangedListener(draftWatcher);
         etAnswer.addTextChangedListener(draftWatcher);
@@ -497,7 +501,7 @@ public class AddQuestionActivity extends AppCompatActivity {
 
     /** 多选态下点缩略图：切换勾选，不打开大图 */
     private void toggleSelected(String path) {
-        if (selectGroup < 0 || path == null) return;
+        if (selectGroup < 0 || path == null || stitching) return;
         if (!selectedPaths.remove(path)) selectedPaths.add(path);
         adapterOf(selectGroup).notifyDataSetChanged();
         refreshCounts();
@@ -522,10 +526,12 @@ public class AddQuestionActivity extends AppCompatActivity {
         addAnswerBar.setVisibility(on && selectGroup == GROUP_ANSWER ? View.GONE : View.VISIBLE);
         final int selected = selectedPaths.size();
         tvSelectCount.setText("已选 " + selected + " 张");
-        setBarActionEnabled(btnSelectSave, selected > 0);
-        setBarActionEnabled(btnSelectDelete, selected > 0);
-        // 拼接本期不做，常驻半透明占位，点击只给提示
-        btnSelectConcat.setAlpha(0.5f);
+        setBarActionEnabled(btnSelectSave, selected > 0 && !stitching);
+        setBarActionEnabled(btnSelectDelete, selected > 0 && !stitching);
+        btnSelectCancel.setEnabled(!stitching);
+        btnSelectCancel.setAlpha(stitching ? 0.4f : 1f);
+        btnSelectConcat.setText(stitching ? "正在拼接…" : "拼接");
+        setBarActionEnabled(btnSelectConcat, selected >= 2 && !stitching);
     }
 
     private void setBarActionEnabled(TextView view, boolean enabled) {
@@ -537,6 +543,82 @@ public class AddQuestionActivity extends AppCompatActivity {
     private void saveSelected() {
         if (selectGroup < 0 || selectedPaths.isEmpty()) return;
         ImageLoader.saveImagesToGallery(getApplicationContext(), new ArrayList<>(selectedPaths));
+    }
+
+    /** 底部条「拼接」：先问方向，纵向为默认 */
+    private void confirmStitch() {
+        if (selectGroup < 0 || selectedPaths.size() < 2 || stitching) return;
+        final int count = selectedPaths.size();
+        AppDialog.actions(this, "拼接图片",
+                "把选中的 " + count + " 张按网格顺序拼成 1 张，原图会保留。",
+                new String[]{"纵向拼接", "横向拼接"},
+                new Runnable[]{() -> startStitch(true), () -> startStitch(false)},
+                () -> { });
+    }
+
+    /**
+     * 后台拼图：按网格顺序取图（不是勾选先后），完成后追加到组尾并短暂描边高亮。
+     * 期间锁定底部条，避免并发删除/保存把选中集改掉。
+     */
+    private void startStitch(final boolean vertical) {
+        if (selectGroup < 0 || stitching) return;
+        final int group = selectGroup;
+        final ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
+        if (selectedPaths.size() < 2) return;
+        if (target.size() >= MAX_IMAGES) {
+            Toast.makeText(this, "图片已满 " + MAX_IMAGES + " 张，请先删除再拼接", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final ArrayList<String> ordered = new ArrayList<>();
+        for (String p : target) {
+            if (selectedPaths.contains(p)) ordered.add(p);
+        }
+        if (ordered.size() < 2) return;
+
+        stitching = true;
+        refreshSelectUi();
+        BG.execute(() -> {
+            String result = null;
+            String error = null;
+            try {
+                result = ImageStitcher.stitch(getApplicationContext(), ordered, vertical);
+            } catch (Exception e) {
+                error = e.getMessage() != null ? e.getMessage() : "拼接失败";
+            }
+            final String path = result;
+            final String message = error;
+            MAIN.post(() -> {
+                stitching = false;
+                if (isFinishing()) return;
+                if (path == null) {
+                    refreshCounts();
+                    Toast.makeText(this, message != null ? message : "拼接失败", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                finishStitch(group, path);
+            });
+        });
+    }
+
+    /** 拼图落进当前组：退出多选态、滚到新图、描边 1.2 秒后清除 */
+    private void finishStitch(int group, String path) {
+        final ArrayList<String> list = group == GROUP_CONTENT ? contentPaths : answerPaths;
+        list.add(path);
+        selectGroup = -1;
+        selectedPaths.clear();
+        highlightPath = path;
+        refreshCounts();
+        adapterOf(group).notifyDataSetChanged();
+        final RecyclerView rv = group == GROUP_CONTENT ? rvContent : rvAnswer;
+        rv.post(() -> rv.scrollToPosition(Math.max(0, list.size() - 1)));
+        Toast.makeText(this, "已拼成 1 张，已加入" + (group == GROUP_CONTENT ? "题目图片" : "答案图片"),
+                Toast.LENGTH_SHORT).show();
+        saveDraft();
+        MAIN.postDelayed(() -> {
+            if (isFinishing() || !path.equals(highlightPath)) return;
+            highlightPath = null;
+            adapterOf(group).notifyDataSetChanged();
+        }, 1200);
     }
 
     private void confirmDeleteSelected() {
@@ -933,6 +1015,11 @@ public class AddQuestionActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        // 拼接没完先挡住返回，避免半路退出留下没人认领的拼图
+        if (stitching) {
+            Toast.makeText(this, "正在拼接，请稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
         // 多选态优先退出多选，避免误触返回时把整页草稿当成未保存改动
         if (selectGroup >= 0) {
             exitSelectMode();
@@ -1043,6 +1130,15 @@ public class AddQuestionActivity extends AppCompatActivity {
                 holder.check.setText(checked ? "✓" : "");
             } else {
                 holder.check.setText("");
+            }
+            // 刚拼出来的那张短暂描边，1.2 秒后恢复
+            if (path.equals(highlightPath)) {
+                if (highlightFg == null) {
+                    highlightFg = getDrawable(R.drawable.bg_thumb_highlight);
+                }
+                holder.iv.setForeground(highlightFg);
+            } else {
+                holder.iv.setForeground(null);
             }
 
             holder.itemView.setOnClickListener(v -> {

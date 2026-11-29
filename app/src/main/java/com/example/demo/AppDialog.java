@@ -11,7 +11,6 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -173,7 +172,7 @@ public final class AppDialog {
         }
     }
 
-    /** 勾选行：22dp 圆点 + 14sp 正文色文案，整行可点，点一次翻转并回调 */
+    /** 勾选行：22dp 勾选圈（选中为蓝底白勾）+ 14sp 正文色文案，整行可点，点一次翻转并回调 */
     private static void addCheckRow(Activity activity, Dialog dialog, String text,
                                     boolean checked, Consumer<Boolean> onChange) {
         LinearLayout host = dialog.findViewById(R.id.ll_card_items);
@@ -184,10 +183,17 @@ public final class AppDialog {
         row.setMinimumHeight(dp(activity, 44));
         row.setPadding(0, dp(activity, 8), 0, 0);
 
-        ImageView dot = new ImageView(activity);
+        // 与多选缩略图左上角同一个圈：22dp、蓝底白勾，未选中为空心圈
+        TextView dot = new TextView(activity);
+        dot.setGravity(android.view.Gravity.CENTER);
+        dot.setIncludeFontPadding(false);
+        dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        dot.setTextColor(ContextCompat.getColor(activity, R.color.white));
+        dot.setBackgroundResource(checked
+                ? R.drawable.bg_select_circle_on : R.drawable.bg_dialog_check_off);
+        dot.setText(checked ? "✓" : "");
         LinearLayout.LayoutParams dotParams =
                 new LinearLayout.LayoutParams(dp(activity, 22), dp(activity, 22));
-        dot.setImageResource(checked ? R.drawable.bg_select_circle_on : R.drawable.bg_dialog_check_off);
         row.addView(dot, dotParams);
 
         TextView label = new TextView(activity);
@@ -203,8 +209,9 @@ public final class AppDialog {
         final boolean[] state = {checked};
         row.setOnClickListener(v -> {
             state[0] = !state[0];
-            dot.setImageResource(state[0]
+            dot.setBackgroundResource(state[0]
                     ? R.drawable.bg_select_circle_on : R.drawable.bg_dialog_check_off);
+            dot.setText(state[0] ? "✓" : "");
             if (onChange != null) onChange.accept(state[0]);
         });
         host.addView(row, new LinearLayout.LayoutParams(

@@ -111,6 +111,53 @@ public class SessionStorageTest {
         assertTrue(Pattern.matches("^\\d{1,2}月\\d{1,2}日$|^\\d{4}年\\d{1,2}月\\d{1,2}日$", header));
     }
 
+    // ==================== 导出副本 ====================
+
+    @Test
+    public void exportCopy_activeBecomesAbandonedWithLastAnswerTime() {
+        ReviewSession s = new ReviewSession();
+        s.id = "20261129_150050_375";
+        s.bankId = "bank";
+        s.bankName = "数学";
+        s.startTime = 1_795_935_650_053L;
+        s.status = ReviewSession.STATUS_ACTIVE;
+        s.endTime = 0;
+        s.currentIndex = 1;
+        ReviewSession.Item it = new ReviewSession.Item();
+        it.questionId = "q1";
+        it.result = ReviewSession.RESULT_KNOW;
+        it.answeredAt = 1_795_935_660_000L;
+        s.items.add(it);
+
+        ReviewSession copy = SessionStorage.exportCopy(s);
+        assertEquals(ReviewSession.STATUS_ABANDONED, copy.status);
+        assertEquals(1_795_935_660_000L, copy.endTime);       // 补最后一次作答时间
+        assertEquals(1, copy.currentIndex);                    // 断点位置照搬
+        assertEquals(ReviewSession.STATUS_ACTIVE, s.status);  // 原对象不被改
+        assertEquals(0L, s.endTime);
+        assertTrue(copy.items != s.items);                    // 深拷贝：列表独立
+        copy.items.get(0).result = ReviewSession.RESULT_FORGET;
+        assertEquals(ReviewSession.RESULT_KNOW, s.items.get(0).result);
+    }
+
+    @Test
+    public void exportCopy_noAnswersFallsBackToStartTime() {
+        ReviewSession s = new ReviewSession();
+        s.id = "x";
+        s.startTime = 1_795_935_650_053L;
+        s.status = ReviewSession.STATUS_ACTIVE;
+
+        ReviewSession copy = SessionStorage.exportCopy(s);
+        assertEquals(ReviewSession.STATUS_ABANDONED, copy.status);
+        assertEquals(1_795_935_650_053L, copy.endTime);
+        assertTrue(copy.items.isEmpty());
+    }
+
+    @Test
+    public void exportCopy_nullStaysNull() {
+        assertNull(SessionStorage.exportCopy(null));
+    }
+
     // ==================== 会话文件名 ====================
 
     @Test

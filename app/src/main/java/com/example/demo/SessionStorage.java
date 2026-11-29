@@ -240,6 +240,24 @@ public class SessionStorage {
         return s;
     }
 
+    /**
+     * 导出用的副本：进行中的会话按“中断”进包，不影响本机那条仍在进行的记录。
+     * 副本独立（Gson 深拷贝），endTime 缺失时补最后一次作答时间，壳子没有再退回开始时间。
+     */
+    public static ReviewSession exportCopy(ReviewSession s) {
+        if (s == null) return null;
+        Gson gson = new Gson();
+        ReviewSession copy = gson.fromJson(gson.toJson(s), ReviewSession.class);
+        if (copy == null) return null;
+        copy.status = ReviewSession.STATUS_ABANDONED;
+        if (copy.items == null) copy.items = new ArrayList<>();
+        if (copy.endTime <= 0) {
+            long last = copy.lastAnsweredAt();
+            copy.endTime = last > 0 ? last : s.startTime;
+        }
+        return copy;
+    }
+
     /** 归档会话：补结束时间后落盘 */
     public static void archive(Context context, ReviewSession s, String status) {
         if (s == null) return;

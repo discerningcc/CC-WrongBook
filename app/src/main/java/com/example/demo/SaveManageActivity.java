@@ -192,15 +192,18 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     private void exportBank(QuestionStorage.BankInfo info) {
         int historyCount = 0;
+        int liveCount = 0;
         for (ReviewSession s : SessionStorage.loadAll(this)) {
             if (s == null || s.bankId == null) continue;
-            if (ReviewSession.STATUS_ACTIVE.equals(s.status)) continue;
-            if (info.id.equals(s.bankId)) historyCount++;
+            if (!info.id.equals(s.bankId)) continue;
+            if (ReviewSession.STATUS_ACTIVE.equals(s.status)) liveCount++;
+            else historyCount++;
         }
         int checkinDays = CheckinStorage.loadAll(this).size();
         String[] labels = {
                 "带上复习进度（等级、斩题、收藏、抽查次数）",
-                "带上复习历史（已结束 " + historyCount + " 次）",
+                "带上复习历史（已结束 " + historyCount + " 次"
+                        + (liveCount > 0 ? " + 中断 " + liveCount + " 次" : "") + "）",
                 "带上打卡日历（共 " + checkinDays + " 天）"};
         boolean[] init = new boolean[3];
         QuestionStorage.ExportOptions saved = QuestionStorage.loadExportOptions(this);

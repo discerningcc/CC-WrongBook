@@ -830,8 +830,10 @@ public class QuestionStorage {
         if (opts.sessions) {
             for (ReviewSession s : SessionStorage.loadAll(context)) {
                 if (s == null || s.id == null) continue;
-                if (ReviewSession.STATUS_ACTIVE.equals(s.status)) continue;   // 半截会话跨设备没有意义
-                if (b.id.equals(s.bankId)) sessions.add(s);
+                if (!b.id.equals(s.bankId)) continue;
+                // 进行中的那一轮按“中断”进包：半截足迹照样留档，但不把“进行中”状态搬到别处
+                sessions.add(ReviewSession.STATUS_ACTIVE.equals(s.status)
+                        ? SessionStorage.exportCopy(s) : s);
             }
         }
 

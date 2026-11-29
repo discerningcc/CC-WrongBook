@@ -59,6 +59,9 @@ public class ReviewActivity extends AppCompatActivity {
     private boolean finished;
     /** S 药丸点击后是否展开抽查次数行；旋转重建后据此恢复 */
     private boolean encounterExpanded;
+    /** 当前题是否已点开揭示等级；换题即回到「?」，旋转重建后按 qid 恢复 */
+    private boolean levelRevealed;
+    private String levelRevealedQid;
 
     /** 顶部提示条自动消失的秒数 */
     private static final int BANNER_SECONDS = 8;
@@ -118,6 +121,8 @@ public class ReviewActivity extends AppCompatActivity {
     private static final String KEY_FS_MENU = "fullscreen_menu";
     private static final String KEY_INLINE_MENU_PATH = "inline_menu_path";
     private static final String KEY_ENCOUNTER_EXPANDED = "encounter_expanded";
+    private static final String KEY_LEVEL_REVEALED = "level_revealed";
+    private static final String KEY_LEVEL_REVEALED_QID = "level_revealed_qid";
     private String restoreDialog;
     /** 跨日弹窗已选择「继续上次」；重建后静默恢复，不再重复询问 */
     private boolean crossdayResumed;
@@ -153,6 +158,10 @@ public class ReviewActivity extends AppCompatActivity {
                 && savedInstanceState.getBoolean(KEY_CROSSDAY_RESUMED, false);
         encounterExpanded = savedInstanceState != null
                 && savedInstanceState.getBoolean(KEY_ENCOUNTER_EXPANDED, false);
+        levelRevealed = savedInstanceState != null
+                && savedInstanceState.getBoolean(KEY_LEVEL_REVEALED, false);
+        levelRevealedQid = savedInstanceState != null
+                ? savedInstanceState.getString(KEY_LEVEL_REVEALED_QID) : null;
         // 重新进入复习时自动恢复计时：暂停态只在本次停留（含旋转重建）内保留，退出后重进不再保持暂停
         if (savedInstanceState == null && active != null) {
             active.timerPaused = false;
@@ -193,6 +202,8 @@ public class ReviewActivity extends AppCompatActivity {
         outState.putLong(KEY_DWELL_BASE, dwellBaseMs);
         outState.putBoolean(KEY_CROSSDAY_RESUMED, crossdayResumed);
         outState.putBoolean(KEY_ENCOUNTER_EXPANDED, encounterExpanded);
+        outState.putBoolean(KEY_LEVEL_REVEALED, levelRevealed);
+        outState.putString(KEY_LEVEL_REVEALED_QID, levelRevealedQid);
         if (fullscreenOpen) {
             outState.putStringArrayList(KEY_FS_PATHS, new ArrayList<>(fullscreenPaths));
             outState.putInt(KEY_FS_INDEX, fullscreenIndex);
@@ -468,8 +479,12 @@ public class ReviewActivity extends AppCompatActivity {
         int total = session.originalTotal();
         metaRow.setVisibility(View.VISIBLE);
         String level = q.status == null ? "E" : q.status;
-        tvLevelBadge.setText(level);
-        tvLevelBadge.setBackgroundTintList(ColorStateList.valueOf(levelColor(level)));
+        // 换题即重新遮盖：揭示只在本題内保持，旋转重建时同 id 才能续上
+        if (ReviewLevelMask.differsFromRendered(levelRevealedQid, q.id)) {
+            levelRevealedQid = q.id;
+            levelRevealed = false;
+        }
+        applyLevelBadge(level);
         applyEncounterVisibility(q, level);
         tvProgress.setText("已完成 " + done + " / " + total + " 题");
         refreshFavoriteIcon();
@@ -501,17 +516,43 @@ public class ReviewActivity extends AppCompatActivity {
         beginQuestionDwell(session.currentIndex);
     }
 
-    /** 药丸点击：所有等级均可展开/收起折叠信息行，旋转重建后按 encounterExpanded 恢复 */
+    /** 药丸点击：遮着先揭示（等级 + 信息行一起出）；已揭示则只做展开/收起信息行 */
     private void onLevelBadgeClick() {
         Question q = currentQuestion();
         if (q == null) return;
+        String level = q.status == null ? "E" : q.status;
+        if (ReviewLevelMask.tapReveals(SettingsActivity.isLevelHiddenInReview(this), levelRevealed)) {
+            levelRevealed = true;
+            levelRevealedQid = q.id;
+            encounterExpanded = true;
+            applyLevelBadge(level);
+            applyEncounterVisibility(q, level);
+            return;
+        }
         encounterExpanded = !encounterExpanded;
-        applyEncounterVisibility(q, q.status);
+        applyEncounterVisibility(q, level);
+    }
+
+    /** 等级是否仍被「?」遮着：设置里开了隐藏且本题还没揭示 */
+    private boolean isLevelMasked() {
+        return ReviewLevelMask.masked(SettingsActivity.isLevelHiddenInReview(this), levelRevealed);
+    }
+
+    /** 刷新等级胶囊：遮着时灰色「?」，揭示后回到等级本身与语义色 */
+    private void applyLevelBadge(String level) {
+        if (isLevelMasked()) {
+            tvLevelBadge.setText("?");
+            tvLevelBadge.setBackgroundTintList(
+                    ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_hint)));
+        } else {
+            tvLevelBadge.setText(level);
+            tvLevelBadge.setBackgroundTintList(ColorStateList.valueOf(levelColor(level)));
+        }
     }
 
     /** 按展开态刷新折叠信息行：展开时可见，分四行展示 ID / 累计次数 / 上次结果 / 更新时间 */
     private void applyEncounterVisibility(Question q, String level) {
-        boolean show = encounterExpanded;
+        boolean show = encounterExpanded && !isLevelMasked();
         encounterBlock.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) return;
         tvEncId.setText(q.id == null ? "" : q.id);

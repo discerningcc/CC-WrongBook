@@ -24,6 +24,8 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_IMAGE_FIT_REVIEW = "image_fit_review";
     /** 详情页单图自适应放大（默认关） */
     public static final String KEY_IMAGE_FIT_DETAIL = "image_fit_detail";
+    /** 复习页隐藏题目等级（默认开）：胶囊先显示为「?」，点一下才揭示等级与信息行 */
+    public static final String KEY_HIDE_LEVEL = "hide_level_in_review";
 
     /** 设置项的存储位置，编辑页等别处读同一份 */
     private static final String SP_SETTINGS = "settings";
@@ -56,6 +58,12 @@ public class SettingsActivity extends AppCompatActivity {
     public static boolean isImageFitInDetail(android.content.Context context) {
         return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
                 .getBoolean(KEY_IMAGE_FIT_DETAIL, false);
+    }
+
+    /** 复习页是否隐藏题目等级（默认隐藏） */
+    public static boolean isLevelHiddenInReview(android.content.Context context) {
+        return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getBoolean(KEY_HIDE_LEVEL, true);
     }
 
     private Switch switchCheckin;
@@ -135,8 +143,16 @@ public class SettingsActivity extends AppCompatActivity {
             applySwitchState(switchDetailImage, isChecked, true);
         });
 
-        Switch switchAutoTrim = findViewById(R.id.switch_auto_trim);
-        boolean autoTrim = sp.getBoolean(KEY_AUTO_TRIM, true);
+        Switch switchHideLevel = findViewById(R.id.switch_hide_level);
+        boolean hideLevel = sp.getBoolean(KEY_HIDE_LEVEL, true);
+        switchHideLevel.setChecked(hideLevel);
+        applySwitchState(switchHideLevel, hideLevel, true);
+        switchHideLevel.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            sp.edit().putBoolean(KEY_HIDE_LEVEL, isChecked).apply();
+            applySwitchState(switchHideLevel, isChecked, true);
+        });
+
+        Switch switchAutoTrim = findViewById(R.id.switch_auto_trim);        boolean autoTrim = sp.getBoolean(KEY_AUTO_TRIM, true);
         switchAutoTrim.setChecked(autoTrim);
         applySwitchState(switchAutoTrim, autoTrim, true);
         switchAutoTrim.setOnCheckedChangeListener((buttonView, isChecked) -> {

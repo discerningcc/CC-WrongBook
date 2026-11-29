@@ -25,6 +25,12 @@ public class QuestionActionsTest {
         return q;
     }
 
+    private Question favorited() {
+        Question q = new Question("题干", "答案");
+        q.favorite = true;
+        return q;
+    }
+
     @Test
     public void normalQuestionMenu() {
         assertArrayEquals(new String[]{"修改", "重学", "斩题", "多选", "删除"}, QuestionActions.menuLabels(normal()));
@@ -124,12 +130,74 @@ public class QuestionActionsTest {
         int[] single = {QuestionActions.EDIT, QuestionActions.RESTUDY, QuestionActions.EXCLUDE,
                 QuestionActions.RESTORE, QuestionActions.DELETE, QuestionActions.MULTI};
         int[] batch = {QuestionActions.BATCH_EXCLUDE, QuestionActions.BATCH_RESTORE,
-                QuestionActions.BATCH_DELETE};
+                QuestionActions.BATCH_DELETE, QuestionActions.BATCH_FAVORITE,
+                QuestionActions.BATCH_UNFAVORITE};
         for (int b : batch) {
             for (int s : single) {
                 assertNotEquals(s, b);
             }
         }
-        assertNotEquals(QuestionActions.BATCH_EXCLUDE, QuestionActions.BATCH_RESTORE);
+        for (int i = 0; i < batch.length; i++) {
+            for (int j = i + 1; j < batch.length; j++) {
+                assertNotEquals(batch[i], batch[j]);
+            }
+        }
+    }
+
+    // ==================== 批量收藏 ====================
+
+    /** 收藏只作用于未收藏题：混合选择时已收藏的跳过 */
+    @Test
+    public void batchFavoriteSkipsAlreadyFavorited() {
+        List<Question> selected = Arrays.asList(favorited(), normal(), normal());
+        assertEquals(2, QuestionActions.batchTargets(selected, QuestionActions.BATCH_FAVORITE).size());
+    }
+
+    /** 取消收藏只作用于已收藏题：未收藏的跳过 */
+    @Test
+    public void batchUnfavoriteSkipsNotFavorited() {
+        List<Question> selected = Arrays.asList(favorited(), normal(), favorited());
+        assertEquals(2, QuestionActions.batchTargets(selected, QuestionActions.BATCH_UNFAVORITE).size());
+    }
+
+    /** 混合选择时按钮走「收藏」方向，已收藏的不重复处理 */
+    @Test
+    public void favoriteKindPrefersAddOnMixed() {
+        List<Question> selected = Arrays.asList(favorited(), normal());
+        assertEquals(QuestionActions.BATCH_FAVORITE, QuestionActions.favoriteKindFor(selected));
+    }
+
+    /** 全部已收藏时按钮翻成「取消收藏」 */
+    @Test
+    public void favoriteKindSwitchesToUndoWhenAllFavorited() {
+        List<Question> selected = Arrays.asList(favorited(), favorited());
+        assertEquals(QuestionActions.BATCH_UNFAVORITE, QuestionActions.favoriteKindFor(selected));
+    }
+
+    /** 没有选中时按「收藏 0」展示，不出现「取消收藏 0」 */
+    @Test
+    public void favoriteKindDefaultsToAddWhenEmptyOrNull() {
+        assertEquals(QuestionActions.BATCH_FAVORITE, QuestionActions.favoriteKindFor(null));
+        assertEquals(QuestionActions.BATCH_FAVORITE, QuestionActions.favoriteKindFor(new ArrayList<>()));
+        List<Question> withNull = new ArrayList<>();
+        withNull.add(null);
+        assertEquals(QuestionActions.BATCH_FAVORITE, QuestionActions.favoriteKindFor(withNull));
+    }
+
+    @Test
+    public void favoriteBarLabelAndToastCarryCount() {
+        assertEquals("收藏 3", QuestionActions.favoriteBarLabel(QuestionActions.BATCH_FAVORITE, 3));
+        assertEquals("取消收藏 2", QuestionActions.favoriteBarLabel(QuestionActions.BATCH_UNFAVORITE, 2));
+        assertEquals("已收藏 3 道题", QuestionActions.favoriteToast(QuestionActions.BATCH_FAVORITE, 3));
+        assertEquals("已取消收藏 2 道题", QuestionActions.favoriteToast(QuestionActions.BATCH_UNFAVORITE, 2));
+    }
+
+    @Test
+    public void favoriteTargetsTolerateNullAndEmpty() {
+        assertTrue(QuestionActions.batchTargets(null, QuestionActions.BATCH_FAVORITE).isEmpty());
+        assertTrue(QuestionActions.batchTargets(null, QuestionActions.BATCH_UNFAVORITE).isEmpty());
+        List<Question> withNull = new ArrayList<>();
+        withNull.add(null);
+        assertTrue(QuestionActions.batchTargets(withNull, QuestionActions.BATCH_FAVORITE).isEmpty());
     }
 }

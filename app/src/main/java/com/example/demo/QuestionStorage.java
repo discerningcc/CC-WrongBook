@@ -282,6 +282,26 @@ public class QuestionStorage {
     }
 
     /**
+     * 批量设置收藏：只改 favorite，不碰等级、复习计划与斩题标记。
+     * 目标状态与现状一致的题跳过，全部无变化时不写盘。
+     * @return 实际发生变化的题数
+     */
+    public static int setFavoriteMany(Context context, List<Question> targets, boolean favorite) {
+        ensureBankExists(context);
+        int changed = 0;
+        if (targets != null) {
+            for (Question q : targets) {
+                if (q != null && q.favorite != favorite) {
+                    q.favorite = favorite;
+                    changed++;
+                }
+            }
+        }
+        if (changed > 0) write(context);
+        return changed;
+    }
+
+    /**
      * 批量删除：先把选中题一次从内存移除并落盘，再逐题清理独占图片。
      * 图片清理放在落盘之后，且沿用单题的保护规则（共享图/草稿图不会被删）。
      * @return 实际从题库移除的题数

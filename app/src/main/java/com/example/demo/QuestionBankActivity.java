@@ -93,7 +93,10 @@ public class QuestionBankActivity extends AppCompatActivity {
     private TextView tvMultiCount;
     private TextView btnMultiExclude;
     private TextView btnMultiRestore;
+    private TextView btnMultiFavorite;
     private TextView btnMultiDelete;
+    /** 底部条收藏按钮当前代表的方向（收藏 / 取消收藏），随选中集合实时重算 */
+    private int favoriteKindShown = QuestionActions.BATCH_FAVORITE;
     /** 是否处于多选态；长按菜单「多选」进入，返回键或「取消」退出 */
     private boolean multiMode;
     /** 上一次刷新时多选态开关值：用于识别「刚退出」并重绑卡片，把勾选圈收回去 */
@@ -152,11 +155,13 @@ public class QuestionBankActivity extends AppCompatActivity {
         tvMultiCount = findViewById(R.id.tv_multi_count);
         btnMultiExclude = findViewById(R.id.btn_multi_exclude);
         btnMultiRestore = findViewById(R.id.btn_multi_restore);
+        btnMultiFavorite = findViewById(R.id.btn_multi_favorite);
         btnMultiDelete = findViewById(R.id.btn_multi_delete);
         btnMultiCancel.setOnClickListener(v -> exitMultiMode());
         btnMultiSelectAll.setOnClickListener(v -> toggleSelectAll());
         btnMultiExclude.setOnClickListener(v -> runBatch(QuestionActions.BATCH_EXCLUDE));
         btnMultiRestore.setOnClickListener(v -> runBatch(QuestionActions.BATCH_RESTORE));
+        btnMultiFavorite.setOnClickListener(v -> runBatch(favoriteKindShown));
         btnMultiDelete.setOnClickListener(v -> runBatch(QuestionActions.BATCH_DELETE));
         bindMultiBackCallback();
 
@@ -662,10 +667,15 @@ public class QuestionBankActivity extends AppCompatActivity {
         int total = shown.size();
         int toExclude = 0;
         int toRestore = 0;
+        int favorited = 0;
         for (Question q : selected) {
             if (q.excluded) toRestore++;
             else toExclude++;
+            if (q.favorite) favorited++;
         }
+        favoriteKindShown = QuestionActions.favoriteKindFor(selected);
+        int toFavorite = selected.size() - favorited;
+        int favoriteCount = favoriteKindShown == QuestionActions.BATCH_UNFAVORITE ? favorited : toFavorite;
 
         tvMultiCount.setText("已选 " + selected.size() + " / " + total);
         boolean allSelected = total > 0 && selected.size() == total;
@@ -673,9 +683,11 @@ public class QuestionBankActivity extends AppCompatActivity {
         btnMultiSelectAll.setVisibility(total > 0 ? View.VISIBLE : View.INVISIBLE);
         btnMultiExclude.setText("斩 " + toExclude);
         btnMultiRestore.setText("恢复 " + toRestore);
+        btnMultiFavorite.setText(QuestionActions.favoriteBarLabel(favoriteKindShown, favoriteCount));
         btnMultiDelete.setText("删除 " + selected.size());
         setBarEnabled(btnMultiExclude, toExclude > 0);
         setBarEnabled(btnMultiRestore, toRestore > 0);
+        setBarEnabled(btnMultiFavorite, favoriteCount > 0);
         setBarEnabled(btnMultiDelete, selected.size() > 0);
     }
 
@@ -685,6 +697,13 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void runBatch(int kind) {
+        // 收藏 / 取消收藏可逆、与单题点星一致，不弹二次确认，直接执行
+        if (kind == QuestionActions.BATCH_FAVORITE || kind == QuestionActions.BATCH_UNFAVORITE) {
+            List<Question> targets = batchTargets(kind);
+            if (targets.isEmpty()) return;
+            executeBatch(kind, targets);
+            return;
+        }
         showBatchConfirm(kind);
     }
 
@@ -720,6 +739,12 @@ public class QuestionBankActivity extends AppCompatActivity {
         } else if (kind == QuestionActions.BATCH_RESTORE) {
             done = QuestionStorage.restoreMany(this, targets);
             message = "已恢复 " + done + " 题";
+        } else if (kind == QuestionActions.BATCH_FAVORITE) {
+            done = QuestionStorage.setFavoriteMany(this, targets, true);
+            message = QuestionActions.favoriteToast(kind, done);
+        } else if (kind == QuestionActions.BATCH_UNFAVORITE) {
+            done = QuestionStorage.setFavoriteMany(this, targets, false);
+            message = QuestionActions.favoriteToast(kind, done);
         } else {
             done = QuestionStorage.excludeMany(this, targets);
             message = "已斩 " + done + " 题";

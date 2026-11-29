@@ -133,7 +133,7 @@
             android:visibility="gone"
             android:text="没有符合条件的题目"/>
 
-        <!-- 多选态底部操作条：取消 / 全选 / 已选数 / 斩题 / 删除 -->
+        <!-- 多选态底部操作条：取消 / 全选 / 已选数 / 斩题 / 恢复 / 收藏 / 删除 -->
         <LinearLayout
             android:id="@+id/multi_bar"
             android:layout_width="match_parent"
@@ -198,6 +198,17 @@
                 android:text="恢复 0"
                 android:textSize="@dimen/text_size_caption"
                 android:textColor="@color/action_primary" />
+
+            <TextView
+                android:id="@+id/btn_multi_favorite"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="收藏 0"
+                android:textSize="@dimen/text_size_caption"
+                android:textColor="@color/action_primary"/>
 
             <TextView
                 android:id="@+id/btn_multi_delete"

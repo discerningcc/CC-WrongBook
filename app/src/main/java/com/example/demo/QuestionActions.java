@@ -108,6 +108,8 @@ public final class QuestionActions {
     public static final int BATCH_EXCLUDE = 10;
     public static final int BATCH_RESTORE = 11;
     public static final int BATCH_DELETE = 12;
+    public static final int BATCH_FAVORITE = 13;
+    public static final int BATCH_UNFAVORITE = 14;
 
     /** 批量动作的弹窗标题：数量写进标题，确认前不用再数一遍 */
     public static String batchTitle(int kind, int count) {
@@ -152,7 +154,8 @@ public final class QuestionActions {
     }
 
     /**
-     * 批量动作实际生效的目标：斩只打未斩题，恢复只打已斩题，删除全收。
+     * 批量动作实际生效的目标：斩只打未斩题，恢复只打已斩题，收藏只打未收藏题，
+     * 取消收藏只打已收藏题，删除全收。
      * 抽成纯函数，页面只负责取快照，单测可直接验口径。
      */
     public static List<Question> batchTargets(List<Question> selected, int kind) {
@@ -162,14 +165,45 @@ public final class QuestionActions {
             if (q == null) continue;
             if (kind == BATCH_EXCLUDE && q.excluded) continue;
             if (kind == BATCH_RESTORE && !q.excluded) continue;
+            if (kind == BATCH_FAVORITE && q.favorite) continue;
+            if (kind == BATCH_UNFAVORITE && !q.favorite) continue;
             targets.add(q);
         }
         return targets;
     }
 
+    /**
+     * 收藏按钮的方向：选中集合里只要还有未收藏的题，就提供「收藏」；
+     * 全部已收藏时改提供「取消收藏」；没有选中时按「收藏 0」展示。
+     */
+    public static int favoriteKindFor(List<Question> selected) {
+        boolean hasFavorite = false;
+        boolean hasPlain = false;
+        if (selected != null) {
+            for (Question q : selected) {
+                if (q == null) continue;
+                if (q.favorite) hasFavorite = true;
+                else hasPlain = true;
+            }
+        }
+        if (hasPlain) return BATCH_FAVORITE;
+        return hasFavorite ? BATCH_UNFAVORITE : BATCH_FAVORITE;
+    }
+
+    /** 底部条收藏按钮文案：不带单位，与「斩 3」「恢复 2」「删除 5」同格式 */
+    public static String favoriteBarLabel(int kind, int count) {
+        return (kind == BATCH_UNFAVORITE ? "取消收藏 " : "收藏 ") + count;
+    }
+
+    /** 收藏类批量动作的执行结果提示 */
+    public static String favoriteToast(int kind, int count) {
+        return (kind == BATCH_UNFAVORITE ? "已取消收藏 " : "已收藏 ") + count + " 道题";
+    }
+
     /** 批量确认弹窗：count 为 0 或类型非法时返回 null，调用方不必再判 */
     public static Dialog confirmBatch(Activity activity, int kind, int count, Runnable onDone) {
-        if (activity == null || count <= 0) return null;        if (kind != BATCH_EXCLUDE && kind != BATCH_RESTORE && kind != BATCH_DELETE) return null;
+        if (activity == null || count <= 0) return null;
+        if (kind != BATCH_EXCLUDE && kind != BATCH_RESTORE && kind != BATCH_DELETE) return null;
         return AppDialog.confirm(activity, batchTitle(kind, count), batchMessage(kind, count),
                 batchButton(kind, count), kind == BATCH_DELETE, onDone);
     }

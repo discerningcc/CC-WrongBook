@@ -39,6 +39,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private TextView bannerView;
     private LinearLayout weekdayHeader;
     private LinearLayout grid;
+    private TextView btnToday;
 
     private int year;
     private int month; // 0-based
@@ -61,10 +62,12 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         weekdayHeader = findViewById(R.id.weekday_header);
         grid = findViewById(R.id.calendar_grid);
         scroll = findViewById(R.id.checkin_scroll);
+        btnToday = findViewById(R.id.btn_checkin_today);
 
         findViewById(R.id.btn_checkin_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_prev_month).setOnClickListener(v -> shiftMonth(-1));
         findViewById(R.id.btn_next_month).setOnClickListener(v -> shiftMonth(1));
+        btnToday.setOnClickListener(v -> jumpToToday());
 
         Calendar now = Calendar.getInstance();
         year = now.get(Calendar.YEAR);
@@ -152,6 +155,15 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         render();
     }
 
+    /** 翻到其它月份后点「今天」：一键回到今天所在月份，并回到月视图顶部 */
+    private void jumpToToday() {
+        Calendar now = Calendar.getInstance();
+        year = now.get(Calendar.YEAR);
+        month = now.get(Calendar.MONTH);
+        render();
+        scroll.post(() -> scroll.scrollTo(0, 0));
+    }
+
     private void render() {
         Calendar now = Calendar.getInstance();
         int streak = CheckinStorage.streakDays(records.keySet(), now.getTimeInMillis());
@@ -168,6 +180,9 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         }
 
         monthTitle.setText(year + "年" + (month + 1) + "月");
+        // 已在本月就没有「回今天」的意义；用 INVISIBLE 保住 56dp 占位，标题不偏
+        boolean atCurrentMonth = year == now.get(Calendar.YEAR) && month == now.get(Calendar.MONTH);
+        btnToday.setVisibility(atCurrentMonth ? View.INVISIBLE : View.VISIBLE);
         buildWeekdayHeader();
         buildGrid(now, gate == CheckinGate.READY);
     }

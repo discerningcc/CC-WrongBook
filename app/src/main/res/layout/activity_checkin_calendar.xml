@@ -15,9 +15,19 @@
             style="@style/TopBarTitle"
             android:text="打卡日历" />
 
-        <View
+        <!-- 右上角「今天」：仅在浏览其它月份时显示，隐藏时仍占 56dp 保持标题居中 -->
+        <TextView
+            android:id="@+id/btn_checkin_today"
             android:layout_width="56dp"
-            android:layout_height="1dp" />
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="invisible"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:text="今天"
+            android:textSize="@dimen/text_size_caption"
+            android:textColor="@color/action_primary" />
     </LinearLayout>
 
     <ScrollView

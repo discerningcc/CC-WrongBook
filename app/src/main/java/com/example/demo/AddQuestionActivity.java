@@ -119,6 +119,28 @@ public class AddQuestionActivity extends AppCompatActivity {
     /** 多选态下已勾选的图片路径 */
     private final ArrayList<String> selectedPaths = new ArrayList<>();
 
+    /** 表头里图片计数左侧的撤销按钮（两组各一个，只挂操作影响的那一组） */
+    private TextView btnUndoContent, btnUndoAnswer;
+    /** 延迟提交的上一笔破坏性图片操作，直到下一个写操作才落定 */
+    private PendingUndo pendingUndo;
+
+    /**
+     * 一笔可撤销的图片操作。参照复习页「上一题」的延迟提交：
+     * 破坏性操作只改内存与草稿，文件押到 {@link #commitPending()} 才删；
+     * before 是操作前的整组快照，撤销时整组回滚，最多退一步。
+     */
+    private static class PendingUndo {
+        int group;
+        ArrayList<String> before = new ArrayList<>();
+        /** 撤销后要在多选态里重放的勾选顺序 */
+        ArrayList<String> selection = new ArrayList<>();
+        /** 落定时才释放的私有文件（基线图/题库引用由删除方法自己跳过） */
+        ArrayList<String> removed = new ArrayList<>();
+        /** 拼接产物：撤销时从列表退掉并立即删文件；落定时列表里仍引用它，删除方法会跳过 */
+        String stitched;
+        boolean stitch;
+    }
+
     private final ExecutorService BG = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "add-question-bg");
         t.setDaemon(true);
@@ -296,6 +318,10 @@ public class AddQuestionActivity extends AppCompatActivity {
         rvAnswer = findViewById(R.id.rv_answer_images);
         tvContentCount = findViewById(R.id.tv_content_count);
         tvAnswerCount = findViewById(R.id.tv_answer_count);
+        btnUndoContent = findViewById(R.id.btn_undo_content);
+        btnUndoAnswer = findViewById(R.id.btn_undo_answer);
+        btnUndoContent.setOnClickListener(v -> undoPending());
+        btnUndoAnswer.setOnClickListener(v -> undoPending());
         btnSaveContinue = findViewById(R.id.btn_save_continue);
 
         spanCount = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 4 : 3;
@@ -419,6 +445,8 @@ public class AddQuestionActivity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        // 旋转重建也视为落定：重建后不再提供撤销
+        commitPending();
         outState.putStringArrayList(KEY_CONTENT_IMGS, contentPaths);
         outState.putStringArrayList(KEY_ANSWER_IMGS, answerPaths);
         outState.putBoolean(KEY_DISCARD_OPEN, discardConfirmOpen);
@@ -470,6 +498,82 @@ public class AddQuestionActivity extends AppCompatActivity {
         syncGridHeight(rvContent, contentPaths.size());
         syncGridHeight(rvAnswer, answerPaths.size());
         refreshSelectUi();
+        refreshUndoUi();
+    }
+
+    // ==================== 撤销（延迟提交，参照复习页「上一题」） ====================
+
+    /** 记一笔待撤销操作；旧的那笔先落定，保证最多只退一步 */
+    private void pushPending(int group, ArrayList<String> before, ArrayList<String> selection,
+                             ArrayList<String> removed, String stitched, boolean stitch) {
+        commitPending();
+        PendingUndo p = new PendingUndo();
+        p.group = group;
+        p.before.addAll(before);
+        p.selection.addAll(selection);
+        p.removed.addAll(removed);
+        p.stitched = stitched;
+        p.stitch = stitch;
+        pendingUndo = p;
+        refreshUndoUi();
+    }
+
+    /**
+     * 落定上一笔：此后不可撤销，此时才真正释放私有文件。
+     * 基线图、仍被草稿/题库引用的图由 deletePrivateImageIfUnused 自己跳过。
+     */
+    private void commitPending() {
+        PendingUndo p = pendingUndo;
+        if (p == null) return;
+        pendingUndo = null;
+        refreshUndoUi();
+        ArrayList<String> baseline = p.group == GROUP_CONTENT ? initContentImgs : initAnswerImgs;
+        for (String path : p.removed) {
+            if (baseline == null || !baseline.contains(path)) {
+                QuestionStorage.deletePrivateImageIfUnused(this, path);
+            }
+        }
+        if (p.stitched != null) QuestionStorage.deletePrivateImageIfUnused(this, p.stitched);
+    }
+
+    /** 撤销：整组回滚到操作前快照，回多选态并重放原来的勾选顺序 */
+    private void undoPending() {
+        PendingUndo p = pendingUndo;
+        if (p == null) return;
+        pendingUndo = null;
+        ArrayList<String> list = p.group == GROUP_CONTENT ? contentPaths : answerPaths;
+        list.clear();
+        list.addAll(p.before);
+        highlightPath = null;
+        selectGroup = -1;
+        selectedPaths.clear();
+        // 先把回滚后的列表落进草稿，拼图产物此时已无引用，随后即可删文件
+        saveDraft();
+        if (p.stitched != null) QuestionStorage.deletePrivateImageIfUnused(this, p.stitched);
+        if (!p.selection.isEmpty()) {
+            ArrayList<String> restored = new ArrayList<>();
+            for (String path : p.selection) {
+                if (list.contains(path)) restored.add(path);
+            }
+            if (!restored.isEmpty()) {
+                selectGroup = p.group;
+                selectedPaths.addAll(restored);
+            }
+        }
+        adapterContent.notifyDataSetChanged();
+        adapterAnswer.notifyDataSetChanged();
+        refreshCounts();
+    }
+
+    /** 撤销按钮只挂在操作影响的那一组，文案随操作类型切换 */
+    private void refreshUndoUi() {
+        if (btnUndoContent == null || btnUndoAnswer == null) return;
+        int group = pendingUndo == null ? -1 : pendingUndo.group;
+        String label = pendingUndo != null && pendingUndo.stitch ? "撤销拼接" : "撤销删除";
+        btnUndoContent.setText(label);
+        btnUndoAnswer.setText(label);
+        btnUndoContent.setVisibility(group == GROUP_CONTENT ? View.VISIBLE : View.GONE);
+        btnUndoAnswer.setVisibility(group == GROUP_ANSWER ? View.VISIBLE : View.GONE);
     }
 
     // ==================== 多选（长按菜单进入） ====================
@@ -615,13 +719,17 @@ public class AddQuestionActivity extends AppCompatActivity {
 
     /**
      * 拼图落进当前组：退出多选态、滚到新图、描边 1.2 秒后清除。
-     * deleteSource 为 true 时把参与拼接的原图从组内摘掉，并按批量删除同一口径释放私有文件
-     * （基线图/仍被题库引用的一律跳过，相册里的那份不动）。
+     * deleteSource 为 true 时把参与拼接的原图从组内摘掉，但文件不立刻删——
+     * 连同拼图产物一起记进撤销，直到下一个写操作落定才按删除口径释放私有文件。
      */
     private void finishStitch(int group, String path, ArrayList<String> sources, boolean deleteSource) {
         final ArrayList<String> list = group == GROUP_CONTENT ? contentPaths : answerPaths;
+        final ArrayList<String> before = new ArrayList<>(list);
         list.add(path);
         if (deleteSource && sources != null) list.removeAll(sources);
+        // 撤销拼接 = 退掉拼图 + 还原参与的原图（无论是否勾了删除原图）
+        pushPending(group, before, new ArrayList<>(),
+                deleteSource && sources != null ? sources : new ArrayList<>(), path, true);
         selectGroup = -1;
         selectedPaths.clear();
         highlightPath = path;
@@ -629,17 +737,8 @@ public class AddQuestionActivity extends AppCompatActivity {
         adapterOf(group).notifyDataSetChanged();
         final RecyclerView rv = group == GROUP_CONTENT ? rvContent : rvAnswer;
         rv.post(() -> rv.scrollToPosition(Math.max(0, list.size() - 1)));
-        Toast.makeText(this, deleteSource && sources != null
-                        ? "已拼成 1 张，已删除 " + sources.size() + " 张原图"
-                        : "已拼成 1 张，已加入" + (group == GROUP_CONTENT ? "题目图片" : "答案图片"),
-                Toast.LENGTH_SHORT).show();
+        // 成功提示交给表头的「撤销拼接」按钮，避免两个反馈打架
         saveDraft();
-        if (deleteSource && sources != null) {
-            ArrayList<String> baseline = group == GROUP_CONTENT ? initContentImgs : initAnswerImgs;
-            for (String p : sources) {
-                if (!baseline.contains(p)) QuestionStorage.deletePrivateImageIfUnused(this, p);
-            }
-        }
         MAIN.postDelayed(() -> {
             if (isFinishing() || !path.equals(highlightPath)) return;
             highlightPath = null;
@@ -657,25 +756,22 @@ public class AddQuestionActivity extends AppCompatActivity {
 
     /**
      * 批量删除：一次性从组内摘掉并退出多选态。
-     * 基线图（进入页面时已存在的）只从组内移除，文件留到保存时统一比对清理；
-     * 本次新加进来的图立即释放，避免私有目录堆无用图。
+     * 文件不在这里释放，整组快照连同被删顺序一起记进撤销，落定后统一按删除口径清理。
      */
     private void deleteSelected(int group) {
         if (selectGroup != group) return;
         ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
-        ArrayList<String> baseline = group == GROUP_CONTENT ? initContentImgs : initAnswerImgs;
         ArrayList<String> removed = new ArrayList<>(selectedPaths);
+        ArrayList<String> before = new ArrayList<>(target);
 
         for (String p : removed) target.remove(p);
+        // 撤销后回多选态并重放这次的勾选顺序（序号仍是原来的 1、2、3）
+        pushPending(group, before, removed, removed, null, false);
         selectedPaths.clear();
         selectGroup = -1;
         adapterOf(group).notifyDataSetChanged();
         refreshCounts();
         saveDraft();
-
-        for (String p : removed) {
-            if (!baseline.contains(p)) QuestionStorage.deletePrivateImageIfUnused(this, p);
-        }
         if (fullscreenOpen) ImageLoader.removeCurrentViewerImage();
     }
 
@@ -760,6 +856,8 @@ public class AddQuestionActivity extends AppCompatActivity {
             deleteQuietly(cleanupPath);
             return;
         }
+        // 加图是写操作：上一笔撤销到这里落定
+        commitPending();
         BG.execute(() -> {
             String path;
             try {
@@ -803,19 +901,18 @@ public class AddQuestionActivity extends AppCompatActivity {
     }
 
     private void doDelete(int group, String path) {
-        boolean wasBaseline = initContentImgs.contains(path) || initAnswerImgs.contains(path);
         ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
         int idx = target.indexOf(path);
-        if (idx >= 0) {
-            target.remove(idx);
-            adapterOf(group).notifyItemRemoved(idx);
-        }
+        if (idx < 0) return;
+        ArrayList<String> before = new ArrayList<>(target);
+        final ArrayList<String> removed = new ArrayList<>();
+        removed.add(path);
+        target.remove(idx);
+        adapterOf(group).notifyItemRemoved(idx);
+        // 文件押后到落定才删，撤销时整组回滚即可；单张删除不重进多选态，仅回位
+        pushPending(group, before, new ArrayList<>(), removed, null, false);
         refreshCounts();
         saveDraft();
-        // 本次新加后又删掉的图，立即清理私有文件；基线图的移除留到保存时统一比对
-        if (!wasBaseline) {
-            QuestionStorage.deletePrivateImageIfUnused(this, path);
-        }
         // 若从大图内触发删除，同步把看图当前页移除；组内清空由组件关闭看图
         if (fullscreenOpen) ImageLoader.removeCurrentViewerImage();
     }
@@ -842,6 +939,8 @@ public class AddQuestionActivity extends AppCompatActivity {
     private void onEditFinished(int group, int resultCode, Intent data) {
         if (resultCode != RESULT_OK || data == null) return;
         if (!ImageEditActivity.resultChanged(data)) return;
+        // 编辑是写操作：上一笔撤销在这里落定
+        commitPending();
         String oldPath = data.getStringExtra(ImageEditActivity.EXTRA_RESULT_SOURCE);
         String newPath = ImageEditActivity.resultPath(data);
         if (oldPath == null || newPath == null) return;
@@ -965,6 +1064,8 @@ public class AddQuestionActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        // 离开页面即视为这一笔写操作落定，撤销不再保留
+        commitPending();
         QuestionStorage.flush(this);   // 退出页面前把新增/修改的题目写完
         saveDraft();                   // 兜底落一次草稿
     }
@@ -979,6 +1080,9 @@ public class AddQuestionActivity extends AppCompatActivity {
             Toast.makeText(this, "请至少填写题目或答案，或添加一张图片", Toast.LENGTH_SHORT).show();
             return;
         }
+
+        // 保存题目是写操作：上一笔撤销在这里落定
+        commitPending();
 
         // 本次被移除的图片：保存成功后清理未被其他题目引用的私有文件
         List<String> removed = new ArrayList<>();
@@ -1055,6 +1159,8 @@ public class AddQuestionActivity extends AppCompatActivity {
             showDiscardConfirm();
             return;
         }
+        // 真正离开页面，这一笔写操作落定
+        commitPending();
         super.onBackPressed();
     }
 
@@ -1062,6 +1168,7 @@ public class AddQuestionActivity extends AppCompatActivity {
         discardConfirmOpen = true;
         Dialog dialog = AppDialog.confirm(this, "放弃当前编辑", "内容尚未保存，确定放弃吗？", "放弃", true, () -> {
             discarding = true;
+            commitPending();
             // 本次新选、未保存进题库的图片随草稿一并删除，避免残留孤儿文件；基线既有图不在此列
             List<String> unsaved = new ArrayList<>();
             for (String p : combinedPaths()) {

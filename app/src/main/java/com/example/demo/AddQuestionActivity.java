@@ -61,6 +61,13 @@ public class AddQuestionActivity extends AppCompatActivity {
     private static final String KEY_SCROLL_Y = "add_scroll_ratio";
     private static final String KEY_SELECT_GROUP = "select_group";
     private static final String KEY_SELECT_PATHS = "select_paths";
+    private static final String KEY_UNDO = "undo_present";
+    private static final String KEY_UNDO_GROUP = "undo_group";
+    private static final String KEY_UNDO_BEFORE = "undo_before";
+    private static final String KEY_UNDO_SELECTION = "undo_selection";
+    private static final String KEY_UNDO_REMOVED = "undo_removed";
+    private static final String KEY_UNDO_STITCHED = "undo_stitched";
+    private static final String KEY_UNDO_STITCH = "undo_stitch";
     /** 每组图片上限 */
     private static final int MAX_IMAGES = 9;
     /** 图片分组：0 题干图，1 答案图 */
@@ -404,6 +411,12 @@ public class AddQuestionActivity extends AppCompatActivity {
             sanitizeSelection();
         }
 
+        // 旋转重建不落定撤销：待撤销的一笔随实例一起恢复，此时文件也还没删
+        if (savedInstanceState != null) {
+            restorePending(savedInstanceState);
+            retainCurrent();
+        }
+
         snapshotBaseline();
         if (draftRestored) resetBaselineToEmpty();
         refreshCounts();
@@ -445,8 +458,8 @@ public class AddQuestionActivity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        // 旋转重建也视为落定：重建后不再提供撤销
-        commitPending();
+        // 旋转重建不落定撤销：待撤销的一笔随实例带走，重建后按钮与撤销能力照旧
+        savePending(outState);
         outState.putStringArrayList(KEY_CONTENT_IMGS, contentPaths);
         outState.putStringArrayList(KEY_ANSWER_IMGS, answerPaths);
         outState.putBoolean(KEY_DISCARD_OPEN, discardConfirmOpen);
@@ -515,6 +528,7 @@ public class AddQuestionActivity extends AppCompatActivity {
         p.stitched = stitched;
         p.stitch = stitch;
         pendingUndo = p;
+        retainCurrent();   // 这笔待删图要留到落定，否则旋转/重建前的孤儿清理会把它扫掉
         refreshUndoUi();
     }
 
@@ -527,6 +541,8 @@ public class AddQuestionActivity extends AppCompatActivity {
         if (p == null) return;
         pendingUndo = null;
         refreshUndoUi();
+        // 先把这些待删图从草稿保留集里摘掉，否则下面的删除会被自己挡住
+        retainCurrent();
         ArrayList<String> baseline = p.group == GROUP_CONTENT ? initContentImgs : initAnswerImgs;
         for (String path : p.removed) {
             if (baseline == null || !baseline.contains(path)) {
@@ -541,6 +557,7 @@ public class AddQuestionActivity extends AppCompatActivity {
         PendingUndo p = pendingUndo;
         if (p == null) return;
         pendingUndo = null;
+        retainCurrent();
         ArrayList<String> list = p.group == GROUP_CONTENT ? contentPaths : answerPaths;
         list.clear();
         list.addAll(p.before);
@@ -574,6 +591,48 @@ public class AddQuestionActivity extends AppCompatActivity {
         btnUndoAnswer.setText(label);
         btnUndoContent.setVisibility(group == GROUP_CONTENT ? View.VISIBLE : View.GONE);
         btnUndoAnswer.setVisibility(group == GROUP_ANSWER ? View.VISIBLE : View.GONE);
+    }
+
+    /** 待撤销的一笔随实例保存，旋转重建后原样恢复 */
+    private void savePending(Bundle out) {
+        PendingUndo p = pendingUndo;
+        if (p == null) return;
+        out.putBoolean(KEY_UNDO, true);
+        out.putInt(KEY_UNDO_GROUP, p.group);
+        out.putStringArrayList(KEY_UNDO_BEFORE, p.before);
+        out.putStringArrayList(KEY_UNDO_SELECTION, p.selection);
+        out.putStringArrayList(KEY_UNDO_REMOVED, p.removed);
+        out.putString(KEY_UNDO_STITCHED, p.stitched);
+        out.putBoolean(KEY_UNDO_STITCH, p.stitch);
+    }
+
+    private void restorePending(Bundle in) {
+        if (!in.getBoolean(KEY_UNDO, false)) return;
+        PendingUndo p = new PendingUndo();
+        p.group = in.getInt(KEY_UNDO_GROUP, GROUP_CONTENT);
+        ArrayList<String> before = in.getStringArrayList(KEY_UNDO_BEFORE);
+        ArrayList<String> selection = in.getStringArrayList(KEY_UNDO_SELECTION);
+        ArrayList<String> removed = in.getStringArrayList(KEY_UNDO_REMOVED);
+        if (before != null) p.before.addAll(before);
+        if (selection != null) p.selection.addAll(selection);
+        if (removed != null) p.removed.addAll(removed);
+        p.stitched = in.getString(KEY_UNDO_STITCHED);
+        p.stitch = in.getBoolean(KEY_UNDO_STITCH, false);
+        pendingUndo = p;
+    }
+
+    /**
+     * 草稿保留集 = 当前两组图 + 待撤销那笔里尚未落定的已删图。
+     * 这些文件此刻还要能被撤销找回，所以不能交给孤儿清理处理。
+     */
+    private void retainCurrent() {
+        if (editQuestion != null) {
+            if (pendingUndo == null) QuestionStorage.clearDraftRetained();
+            return;
+        }
+        List<String> keep = combinedPaths();
+        if (pendingUndo != null) keep.addAll(pendingUndo.removed);
+        QuestionStorage.retainDraftImages(keep);
     }
 
     // ==================== 多选（长按菜单进入） ====================
@@ -1006,7 +1065,10 @@ public class AddQuestionActivity extends AppCompatActivity {
         boolean empty = content.trim().isEmpty() && answer.trim().isEmpty()
                 && contentPaths.isEmpty() && answerPaths.isEmpty();
         if (empty) {
-            clearDraft();
+            File f = draftFile();
+            if (f.exists()) f.delete();
+            // 列表虽然空了，但待撤销那笔的已删图还要留着，交给 retainCurrent 统一决定
+            retainCurrent();
             return;
         }
         final Draft draft = new Draft();
@@ -1021,7 +1083,7 @@ public class AddQuestionActivity extends AppCompatActivity {
                 Log.w(TAG, "save draft failed", e);
             }
         });
-        QuestionStorage.retainDraftImages(combinedPaths());
+        retainCurrent();
     }
 
     /** 进入新增态时回填草稿；草稿图登记到保留集合，避免被孤儿清理误删。返回是否回填了非空草稿。 */
@@ -1041,7 +1103,7 @@ public class AddQuestionActivity extends AppCompatActivity {
             Log.w(TAG, "parse draft failed", e);
             return false;
         }
-        QuestionStorage.retainDraftImages(combinedPaths());
+        retainCurrent();
         return !etContent.getText().toString().trim().isEmpty()
                 || !etAnswer.getText().toString().trim().isEmpty()
                 || !contentPaths.isEmpty() || !answerPaths.isEmpty();

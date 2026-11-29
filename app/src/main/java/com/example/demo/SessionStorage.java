@@ -154,6 +154,15 @@ public class SessionStorage {
         return findLatest(context, bankId, ReviewSession.STATUS_ACTIVE);
     }
 
+    /** 按会话 id 精确取一条（不限状态）：复习完成页旋转重建后靠它把终局会话接回来 */
+    public static ReviewSession getById(Context context, String sessionId) {
+        if (sessionId == null) return null;
+        for (ReviewSession s : loadAll(context)) {
+            if (sessionId.equals(s.id)) return s;
+        }
+        return null;
+    }
+
     /** 指定题库下最近一次会话（不限状态），bankId 传 null 表示全部题库 */
     public static ReviewSession getLatest(Context context, String bankId) {
         return findLatest(context, bankId, null);

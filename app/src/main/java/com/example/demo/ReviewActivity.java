@@ -131,9 +131,17 @@ public class ReviewActivity extends AppCompatActivity {
     private static final String KEY_ENCOUNTER_EXPANDED = "encounter_expanded";
     private static final String KEY_LEVEL_REVEALED = "level_revealed";
     private static final String KEY_LEVEL_REVEALED_QID = "level_revealed_qid";
+    private static final String KEY_FINISHED = "round_finished";
+    private static final String KEY_FINISHED_SESSION_ID = "round_finished_session_id";
+    private static final String KEY_FINISHED_TEXT = "round_finished_text";
+    private static final String KEY_FINISH_PROMPT = "round_finish_prompt_open";
     private String restoreDialog;
     /** 跨日弹窗已选择「继续上次」；重建后静默恢复，不再重复询问 */
     private boolean crossdayResumed;
+    /** 本轮已完成后的汇总文案；旋转重建后原样重绘，不从会话重算，避免文案口径漂移 */
+    private String finishStatsText;
+    /** 「复习完成」弹窗当前是否开着；任一按钮或点外部关掉时清空 */
+    private boolean finishPromptOpen;
 
     private static class PendingAnswer {
         int index;                  // 对应 items 下标
@@ -179,20 +187,38 @@ public class ReviewActivity extends AppCompatActivity {
             // 答案展开态同样只在本次停留内保留：退出后重进一律收起，不把「已看答案」带到下一题和下一次
             active.answerShown = false;
         }
-        if (active == null) {
-            startNewSession(false);
-        } else if (!SessionStorage.isSameDay(active.startTime, System.currentTimeMillis())) {
-            // 跨自然日：交给用户决定继续还是重新开始；重建后弹窗仍打开则由 restoreSavedDialog 重显，
-            // 已选「继续上次」则静默恢复，都不重复弹
-            if (!DIALOG_CROSSDAY.equals(restoreDialog) && !crossdayResumed) {
-                showCrossDayPrompt(active);
-            } else if (crossdayResumed) {
-                resumeSession(active, false);
+        // 完成态优先：finished 会话在磁盘上是 FINISHED，getActive 看不到它，
+        // 必须先按 id 接回来，否则重建会被当成「没有会话」而重新开一轮
+        boolean restoredFinished = false;
+        if (savedInstanceState != null && savedInstanceState.getBoolean(KEY_FINISHED, false)) {
+            String finishId = savedInstanceState.getString(KEY_FINISHED_SESSION_ID);
+            if (finishId != null) {
+                session = SessionStorage.getById(this, finishId);
+                if (session != null) {
+                    finished = true;
+                    finishStatsText = savedInstanceState.getString(KEY_FINISHED_TEXT);
+                    renderFinishedScreen();
+                    restoredFinished = true;
+                    if (savedInstanceState.getBoolean(KEY_FINISH_PROMPT, false)) promptFinish();
+                }
             }
-        } else {
-            // savedInstanceState 不为空 = 这次 onCreate 是系统重建（横竖屏切换、分屏切换等），
-            // 用户并没有"重新进来"，不该再弹一次「已恢复上次进度」的提示条
-            resumeSession(active, savedInstanceState == null);
+        }
+        if (!restoredFinished) {
+            if (active == null) {
+                startNewSession(false);
+            } else if (!SessionStorage.isSameDay(active.startTime, System.currentTimeMillis())) {
+                // 跨自然日：交给用户决定继续还是重新开始；重建后弹窗仍打开则由 restoreSavedDialog 重显，
+                // 已选「继续上次」则静默恢复，都不重复弹
+                if (!DIALOG_CROSSDAY.equals(restoreDialog) && !crossdayResumed) {
+                    showCrossDayPrompt(active);
+                } else if (crossdayResumed) {
+                    resumeSession(active, false);
+                }
+            } else {
+                // savedInstanceState 不为空 = 这次 onCreate 是系统重建（横竖屏切换、分屏切换等），
+                // 用户并没有"重新进来"，不该再弹一次「已恢复上次进度」的提示条
+                resumeSession(active, savedInstanceState == null);
+            }
         }
         restoreSavedDialog(savedInstanceState);
         restoreBannerAndMenu(savedInstanceState);
@@ -215,6 +241,13 @@ public class ReviewActivity extends AppCompatActivity {
         outState.putBoolean(KEY_ENCOUNTER_EXPANDED, encounterExpanded);
         outState.putBoolean(KEY_LEVEL_REVEALED, levelRevealed);
         outState.putString(KEY_LEVEL_REVEALED_QID, levelRevealedQid);
+        // 完成态单独记一份：磁盘上这条会话已是 FINISHED，光靠 getActive 恢复不回来
+        if (finished) {
+            outState.putBoolean(KEY_FINISHED, true);
+            outState.putString(KEY_FINISHED_SESSION_ID, session == null ? null : session.id);
+            outState.putString(KEY_FINISHED_TEXT, finishStatsText);
+            outState.putBoolean(KEY_FINISH_PROMPT, finishPromptOpen);
+        }
         ScrollMemory.save(outState, KEY_SCROLL_Y, questionArea);
         outState.putString(KEY_SCROLL_QID, currentQ == null ? null : currentQ.id);
         if (fullscreenOpen) {
@@ -1320,7 +1353,6 @@ public class ReviewActivity extends AppCompatActivity {
         commitPending(false);   // 末尾统一 persistSession，避免同一处写两遍
         finished = true;
 
-        int total = 0, know = 0, vague = 0, forget = 0, skip = 0, excluded = 0;
         if (session != null) {
             session.status = ReviewSession.STATUS_FINISHED;
             session.endTime = System.currentTimeMillis();
@@ -1328,7 +1360,17 @@ public class ReviewActivity extends AppCompatActivity {
             session.answerShown = false;
             session.totalElapsedMs = totalNow();
             persistSession();
+        }
 
+        finishStatsText = buildFinishStats();
+        renderFinishedScreen();
+        promptFinish();
+    }
+
+    /** 完成汇总文案：题数 + 四档统计 + 打卡提醒，完成态重绘与重弹弹窗共用一份 */
+    private String buildFinishStats() {
+        int total = 0, know = 0, vague = 0, forget = 0, skip = 0, excluded = 0;
+        if (session != null) {
             total = session.originalTotal();
             int[] u = session.uniqueStats();
             know = u[0];
@@ -1337,13 +1379,18 @@ public class ReviewActivity extends AppCompatActivity {
             skip = u[3];
             excluded = u[4];
         }
-
         String stats = "共 " + total + " 题\n记得 " + know + " · 模糊 " + vague + " · 不会 " + forget
                 + (skip > 0 ? " · 跳过 " + skip : "")
                 + (excluded > 0 ? " · 斩题 " + excluded : "");
-        stats += checkinReminderIfEligible();
+        return stats + checkinReminderIfEligible();
+    }
 
-        tvQuestion.setText("本次复习已完成\n\n" + stats);
+    /**
+     * 把界面切成终局屏。只负责画面，不弹弹窗：
+     * 首次完成由 finishSession 调，旋转重建由 onCreate 按留存文案原样重绘。
+     */
+    private void renderFinishedScreen() {
+        tvQuestion.setText("本次复习已完成\n\n" + (finishStatsText == null ? "" : finishStatsText));
         tvAnswer.setText("");
         answerLayout.setVisibility(View.GONE);
         syncAnswerButton();
@@ -1361,20 +1408,28 @@ public class ReviewActivity extends AppCompatActivity {
             tvTimer.setVisibility(View.GONE);
             if (ivTimerState != null) ivTimerState.setVisibility(View.GONE);
         }
+    }
 
+    /** 完成弹窗：有跳过题时多给一个「重做跳过」入口；弹窗一关就清掉留存标记，避免旋转后复活 */
+    private void promptFinish() {
+        if (session == null || finishStatsText == null) return;
+        int skip = session.uniqueStats()[3];
+        Dialog dialog;
         if (skip > 0) {
-            showPrompt("复习完成", stats,
+            dialog = showPrompt("复习完成", finishStatsText,
                     "重做跳过的 " + skip + " 题", this::redoSkpped,
                     "查看本次记录", this::openHistory,
                     "返回首页", this::finish,
                     null);
         } else {
-            showPrompt("复习完成", stats,
+            dialog = showPrompt("复习完成", finishStatsText,
                     "查看本次记录", this::openHistory,
                     "返回首页", this::finish,
                     null, null,
                     null);
         }
+        finishPromptOpen = true;
+        dialog.setOnDismissListener(d -> finishPromptOpen = false);
     }
 
     /** 把本次跳过的题目重新拉回队列，复用同一条会话 */

@@ -51,6 +51,8 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private static final int STAGE_NEW = 4;
     private static final int STAGE_RESTORE = 5;
     private static final int STAGE_EXPORT = 6;
+    private static final int STAGE_OVERWRITE = 7;
+    private static final int STAGE_UNDO = 8;
 
     private final ActivityResultLauncher<Intent> importLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -366,6 +368,18 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             }
             return;
         }
+        if (stage == STAGE_UNDO) {
+            if (QuestionStorage.getPendingRestore(this) != null) confirmUndoRestore();
+            return;
+        }
+        if (stage == STAGE_OVERWRITE) {
+            // 备份摘要与目标题库都在，重弹时会重新判一次空间（空间不够就还停在提示框）
+            if (holder.backupInfo != null && holder.backupUri != null) {
+                QuestionStorage.BankInfo target = findBank(bankId);
+                if (target != null) confirmOverwrite(holder.backupInfo, holder.backupUri, target);
+            }
+            return;
+        }
         QuestionStorage.BankInfo info = findBank(bankId);
         if (info == null) return;
         switch (stage) {
@@ -488,7 +502,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     /** 覆盖前二次确认：写清题数差、进度会回退（或这次选择不带进度），以及 7 天撤销入口 */
     private void confirmOverwrite(QuestionStorage.BackupInfo info, Uri uri, QuestionStorage.BankInfo target) {
-        if (!checkSpace(info)) return;
+        if (!checkSpace(info, target.id)) return;
         StringBuilder message = new StringBuilder("本机「").append(target.name).append("」现在 ")
                 .append(target.count).append(" 题；备份是 ").append(info.questionCount).append(" 题");
         if (info.exportedAt > 0) message.append("（导出于 ").append(formatTime(info.exportedAt)).append("）");
@@ -506,8 +520,9 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             message.append("\n").append(checkinReplaceText(info));
         }
         message.append("\n7 天内可在本页顶部撤销。");
-        AppDialog.confirm(this, "覆盖「" + target.name + "」", message.toString(), "覆盖", true,
+        Dialog dialog = AppDialog.confirm(this, "覆盖「" + target.name + "」", message.toString(), "覆盖", true,
                 () -> startImport(uri, target.id));
+        trackDialog(STAGE_OVERWRITE, target.id, dialog);
     }
 
     /** 覆盖会整份替换本机日历：写清天数变化与「会丢哪几天」 */
@@ -530,16 +545,17 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     }
 
     /** 解压新图前先看空间：不够就停在确认之前，别等写了一半才失败 */
-    private boolean checkSpace(QuestionStorage.BackupInfo info) {
+    private boolean checkSpace(QuestionStorage.BackupInfo info, String targetBankId) {
         // imageBytes<=0 只出现在「包里没有图片条目」或「图片都是空文件」这两种情况，
         // 那时没有图要解压，无需预留，直接放行；不按题数估，避免误拦纯文字/小图包
         if (info.imageBytes <= 0) return true;
         long need = info.imageBytes + 50L * 1024 * 1024;
         long free = freeBytes();
         if (free <= 0 || free >= need) return true;
-        AppDialog.info(this, "空间不足",
+        Dialog dialog = AppDialog.info(this, "空间不足",
                 "覆盖需要先解压约 " + formatMb(info.imageBytes) + " 图片，当前可用 " + formatMb(free)
                         + "。清理出空间后再试。");
+        trackDialog(STAGE_OVERWRITE, targetBankId, dialog);
         return false;
     }
 
@@ -580,8 +596,9 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
         if (point.importedSessions > 0) {
             message.append("\n本次并入的 ").append(point.importedSessions).append(" 次复习记录会删除。");
         }
-        AppDialog.confirm(this, "撤销覆盖", message.toString(), "撤销", true,
+        Dialog dialog = AppDialog.confirm(this, "撤销覆盖", message.toString(), "撤销", true,
                 () -> holder.startUndo(getApplicationContext()));
+        trackDialog(STAGE_UNDO, null, dialog);
     }
 
     // ==================== TaskHolderFragment.Host 回调（主线程） ====================

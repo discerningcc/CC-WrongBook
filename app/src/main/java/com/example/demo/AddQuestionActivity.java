@@ -28,6 +28,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
+import androidx.fragment.app.FragmentManager;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
@@ -44,7 +45,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class AddQuestionActivity extends AppCompatActivity {
+public class AddQuestionActivity extends AppCompatActivity implements StitchTaskFragment.Host {
     private static final String TAG = "AddQuestionActivity";
     private static final String KEY_CONTENT_IMGS = "content_images";
     private static final String KEY_ANSWER_IMGS = "answer_images";
@@ -69,6 +70,9 @@ public class AddQuestionActivity extends AppCompatActivity {
     private static final String KEY_UNDO_REMOVED = "undo_removed";
     private static final String KEY_UNDO_STITCHED = "undo_stitched";
     private static final String KEY_UNDO_STITCH = "undo_stitch";
+    private static final String KEY_STITCH_DIALOG = "stitch_dialog_open";
+    private static final String KEY_DELETE_SELECTED_DIALOG = "delete_selected_dialog_open";
+    private static final String TAG_STITCH_TASK = "stitch_task";
     /** 每组图片上限 */
     private static final int MAX_IMAGES = 9;
     /** 图片分组：0 题干图，1 答案图 */
@@ -87,6 +91,11 @@ public class AddQuestionActivity extends AppCompatActivity {
     private TextView tvSelectCount, btnSelectCancel, btnSelectSave, btnSelectDelete, btnSelectConcat;
     // 拼接进行中标记；highlightPath 是刚拼出来、需要短暂描边的那张
     private boolean stitching;
+    /** 多选态里两个临时弹窗是否开着，供旋转重建后重弹 */
+    private boolean stitchDialogOpen;
+    private boolean deleteSelectedDialogOpen;
+    /** 拼接任务托管容器：跨重建续跑，结果回来后交还本页 */
+    private StitchTaskFragment stitchHolder;
     private String highlightPath;
     private Drawable highlightFg;
     private ArrayList<String> contentPaths = new ArrayList<>();
@@ -434,8 +443,23 @@ public class AddQuestionActivity extends AppCompatActivity {
                 : "添加题目 · 加入「" + bankName + "」");
 
         restoreTransientState(savedInstanceState);
+        bindStitchTask();
         // 旋转重建后把表单滚回原处；等这次布局量完再滚，否则会被夹回顶部
         ScrollMemory.scrollTo(addScroll, ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y));
+    }
+
+    /**
+     * 接上拼接任务容器：重建时任务还在跑就恢复「正在拼接…」锁定态，
+     * 已经算完就把结果直接落进组里（含撤销登记），不再出现「结果被吞掉」。
+     */
+    private void bindStitchTask() {
+        FragmentManager fm = getSupportFragmentManager();
+        stitchHolder = (StitchTaskFragment) fm.findFragmentByTag(TAG_STITCH_TASK);
+        if (stitchHolder == null) {
+            stitchHolder = new StitchTaskFragment();
+            fm.beginTransaction().add(stitchHolder, TAG_STITCH_TASK).commitNowAllowingStateLoss();
+        }
+        stitchHolder.bind(this, this);
     }
 
     /** 旋转重建后恢复临时弹窗与大图预览；仅系统重建（savedInstanceState 非空）时执行 */
@@ -457,6 +481,17 @@ public class AddQuestionActivity extends AppCompatActivity {
                         x -> confirmDelete(g, x), x -> openEditor(g, x), x -> enterSelectMode(g, x));
             });
         }
+        // 多选态里的两个临时弹窗：多选与勾选都已恢复，直接把弹窗补回来
+        if (savedInstanceState.getBoolean(KEY_STITCH_DIALOG, false)) {
+            findViewById(android.R.id.content).post(() -> {
+                if (!isFinishing()) confirmStitch();
+            });
+        }
+        if (savedInstanceState.getBoolean(KEY_DELETE_SELECTED_DIALOG, false)) {
+            findViewById(android.R.id.content).post(() -> {
+                if (!isFinishing()) confirmDeleteSelected();
+            });
+        }
     }
 
     @Override
@@ -475,6 +510,8 @@ public class AddQuestionActivity extends AppCompatActivity {
         outState.putString(KEY_PENDING_CAMERA, pendingCameraPath);
         outState.putInt(KEY_SELECT_GROUP, selectGroup);
         outState.putStringArrayList(KEY_SELECT_PATHS, selectedPaths);
+        outState.putBoolean(KEY_STITCH_DIALOG, stitchDialogOpen);
+        outState.putBoolean(KEY_DELETE_SELECTED_DIALOG, deleteSelectedDialogOpen);
         ScrollMemory.save(outState, KEY_SCROLL_Y, addScroll);
         if (fullscreenOpen) {
             outState.putFloatArray(KEY_FS_SUPP, ImageLoader.captureSuppMatrix());
@@ -720,7 +757,7 @@ public class AddQuestionActivity extends AppCompatActivity {
         if (selectGroup < 0 || selectedPaths.size() < 2 || stitching) return;
         final int count = selectedPaths.size();
         final boolean[] deleteSource = {SettingsActivity.isStitchDeleteSource(this)};
-        AppDialog.actionsWithCheck(this, "拼接图片",
+        Dialog dialog = AppDialog.actionsWithCheck(this, "拼接图片",
                 "把选中的 " + count + " 张按 1→" + count + " 的顺序拼成 1 张。",
                 "拼接后删除原图", deleteSource[0],
                 checked -> {
@@ -732,15 +769,18 @@ public class AddQuestionActivity extends AppCompatActivity {
                         () -> startStitch(false, deleteSource[0])},
                 () -> {
                 });
+        stitchDialogOpen = true;
+        dialog.setOnDismissListener(d -> stitchDialogOpen = false);
     }
 
     /**
      * 后台拼图：按勾选序号取图（缩略图左上角的 1、2、3…），完成后追加到组尾并短暂描边高亮。
      * deleteSource 为 true 时顺带摘掉参与拼接的原图，因此满 9 张也不必先删一张。
      * 期间锁定底部条，避免并发删除/保存把选中集改掉。
+     * 任务本身交给 {@link StitchTaskFragment} 托管：横竖屏重建不中断，结果回来后交给本页落地。
      */
     private void startStitch(final boolean vertical, final boolean deleteSource) {
-        if (selectGroup < 0 || stitching) return;
+        if (selectGroup < 0 || stitching || stitchHolder == null) return;
         final int group = selectGroup;
         final ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
         if (selectedPaths.size() < 2) return;
@@ -757,27 +797,29 @@ public class AddQuestionActivity extends AppCompatActivity {
 
         stitching = true;
         refreshSelectUi();
-        BG.execute(() -> {
-            String result = null;
-            String error = null;
-            try {
-                result = ImageStitcher.stitch(getApplicationContext(), ordered, vertical);
-            } catch (Exception e) {
-                error = e.getMessage() != null ? e.getMessage() : "拼接失败";
-            }
-            final String path = result;
-            final String message = error;
-            MAIN.post(() -> {
-                stitching = false;
-                if (isFinishing()) return;
-                if (path == null) {
-                    refreshCounts();
-                    Toast.makeText(this, message != null ? message : "拼接失败", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                finishStitch(group, path, ordered, deleteSource);
-            });
-        });
+        stitchHolder.start(this, group, vertical, deleteSource, ordered);
+    }
+
+    // ==================== StitchTaskFragment.Host ====================
+
+    /** 任务在跑（含旋转重建后接回）：把底部条锁回「正在拼接…」 */
+    @Override
+    public void onStitchStarted() {
+        stitching = true;
+        refreshCounts();
+    }
+
+    /** 任务结束：成功则落进组里并登记撤销，失败给一次提示 */
+    @Override
+    public void onStitchFinished(int group, String path, ArrayList<String> sources,
+                                 boolean deleteSource, String error) {
+        stitching = false;
+        if (path == null) {
+            refreshCounts();
+            Toast.makeText(this, error != null ? error : "拼接失败", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        finishStitch(group, path, sources, deleteSource);
     }
 
     /**
@@ -810,11 +852,16 @@ public class AddQuestionActivity extends AppCompatActivity {
     }
 
     private void confirmDeleteSelected() {
-        if (selectGroup < 0 || selectedPaths.isEmpty()) return;
+        if (selectGroup < 0 || selectedPaths.isEmpty()) {
+            deleteSelectedDialogOpen = false;
+            return;
+        }
         final int group = selectGroup;
         final int count = selectedPaths.size();
-        AppDialog.confirm(this, "删除图片", "确定删除选中的 " + count + " 张图片吗？", "删除", true,
+        Dialog dialog = AppDialog.confirm(this, "删除图片", "确定删除选中的 " + count + " 张图片吗？", "删除", true,
                 () -> deleteSelected(group));
+        deleteSelectedDialogOpen = true;
+        dialog.setOnDismissListener(d -> deleteSelectedDialogOpen = false);
     }
 
     /**
@@ -1132,6 +1179,13 @@ public class AddQuestionActivity extends AppCompatActivity {
         super.onPause();
         QuestionStorage.flush(this);   // 退出页面前把新增/修改的题目写完
         saveDraft();                   // 兜底落一次草稿
+    }
+
+    @Override
+    protected void onDestroy() {
+        // 真的退出页面（不是旋转重建）：拼接任务没人接手，产物作废，别留孤儿图
+        if (isFinishing() && stitchHolder != null) stitchHolder.abandon();
+        super.onDestroy();
     }
 
     private void save(boolean andContinue) {

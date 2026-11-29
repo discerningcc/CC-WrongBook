@@ -6,6 +6,8 @@ import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.RectF;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 import android.widget.ImageView;
@@ -16,6 +18,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -69,6 +72,10 @@ public class ImageEditActivity extends AppCompatActivity {
     private float[] cropSnapshot;
     private boolean cropping;
     private boolean busy;
+    /** 当前在前台的编辑页：保存任务跨重建完成时，把结果交给重建后的实例，而不是已销毁的旧实例 */
+    private static WeakReference<ImageEditActivity> CURRENT = new WeakReference<>(null);
+    /** 交结果用的主线程队列：重建间隙里新实例还没挂上前台引用时，稍等几次再交 */
+    private static final Handler DELIVER = new Handler(Looper.getMainLooper());
     /** 返回回调：离开前先禁用自己，交还系统默认收尾 */
     private OnBackPressedCallback backCallback;
 
@@ -145,6 +152,7 @@ public class ImageEditActivity extends AppCompatActivity {
 
         switchBars();
         pruneCache();
+        CURRENT = new WeakReference<>(this);
         loadSource();
     }
 
@@ -411,14 +419,7 @@ public class ImageEditActivity extends AppCompatActivity {
                     Log.w(TAG, "编辑结果落地失败", e);
                 }
                 final String path = out;
-                runOnUiThread(() -> {
-                    setBusy(false);
-                    if (path == null) {
-                        Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    deliver(path, true);
-                });
+                runOnUiThread(() -> deliverToLiveInstance(path));
             });
             return;
         }
@@ -434,15 +435,47 @@ public class ImageEditActivity extends AppCompatActivity {
                 Log.w(TAG, "编辑内存不足", e);
             }
             final String path = out;
-            runOnUiThread(() -> {
-                setBusy(false);
-                if (path == null) {
-                    Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                deliver(path, true);
-            });
+            runOnUiThread(() -> deliverToLiveInstance(path));
         });
+    }
+
+    /**
+     * 保存算完的落地：本实例还在就正常交结果；
+     * 已经在配置变更中被销毁，就把结果交给重建后的同一张图的编辑页，别让用户白点一次完成。
+     */
+    private void deliverToLiveInstance(String path) {
+        deliverToLiveInstance(path, 0);
+    }
+
+    private void deliverToLiveInstance(String path, int attempt) {
+        if (!isDestroyed() && !isFinishing()) {
+            setBusy(false);
+            if (path == null) {
+                Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            deliver(path, true);
+            return;
+        }
+        ImageEditActivity cur = CURRENT.get();
+        if (cur != null && cur != this && !cur.isDestroyed() && !cur.isFinishing()
+                && cur.sourcePath != null && cur.sourcePath.equals(sourcePath)) {
+            cur.deliverToLiveInstance(path, 0);
+            return;
+        }
+        // 重建间隙：新实例可能还没执行到 onResume，稍等再试几次，别把刚算好的结果直接丢掉
+        if (attempt < 6) {
+            DELIVER.postDelayed(() -> deliverToLiveInstance(path, attempt + 1), 100);
+            return;
+        }
+        // 没有任何页面接手（用户已经离开编辑页）：产物作废，别留孤儿图
+        if (path != null) {
+            try {
+                QuestionStorage.deletePrivateImageIfUnused(getApplicationContext(), path);
+            } catch (Exception e) {
+                Log.w(TAG, "清理中断保存的产物失败", e);
+            }
+        }
     }
 
     private void onCancel() {
@@ -507,6 +540,12 @@ public class ImageEditActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        CURRENT = new WeakReference<>(this);
+    }
+
+    @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putString(KEY_SOURCE_PATH, sourcePath);
@@ -520,6 +559,8 @@ public class ImageEditActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        // 只在真的退出时摘掉前台引用：配置变更重建的间隙里，旧实例还得把结果转给新实例
+        if (isFinishing() && CURRENT.get() == this) CURRENT = new WeakReference<>(null);
         // 真正退出（完成或取消）才清理中间文件；配置变化重建时要留着给下一份实例读
         if (isFinishing()) deleteQuietly(pendingPath);
         if (!busy && source != null) {

@@ -34,6 +34,10 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private static final String KEY_MONTH = "checkin_month";
     /** 打开中的某天详情弹窗（存 dateKey）；旋转重建后据此重弹 */
     private static final String KEY_DETAIL_DATE = "checkin_detail_date";
+    /** 打开中的「清空打卡记录」确认框；旋转重建后重弹一次 */
+    private static final String KEY_CLEAR_DIALOG = "checkin_clear_dialog";
+    /** 打开中的「删除这天的打卡」确认框（存 dateKey）；旋转重建后重弹一次 */
+    private static final String KEY_DELETE_DATE = "checkin_delete_date";
     private static final String KEY_SCROLL_Y = "checkin_scroll_y";
     private static final String[] WEEKDAYS = {"日", "一", "二", "三", "四", "五", "六"};
 
@@ -79,6 +83,12 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private Dialog detailDialog;
     private String detailDateKey;
     private String restoreDetailDate;
+    // 清空全部 / 删除这天的二次确认：同样只在旋转时记录，重建后按原样重弹
+    private Dialog clearDialog;
+    private boolean restoreClearDialog;
+    private Dialog deleteDialog;
+    private String deleteDateKey;
+    private String restoreDeleteDate;
     private float pendingScrollRatio;
 
     @Override
@@ -116,6 +126,8 @@ public class CheckinCalendarActivity extends AppCompatActivity {
             year = savedInstanceState.getInt(KEY_YEAR, year);
             month = savedInstanceState.getInt(KEY_MONTH, month);
             restoreDetailDate = savedInstanceState.getString(KEY_DETAIL_DATE);
+            restoreClearDialog = savedInstanceState.getBoolean(KEY_CLEAR_DIALOG, false);
+            restoreDeleteDate = savedInstanceState.getString(KEY_DELETE_DATE);
             pendingScrollRatio = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
         }
     }
@@ -128,6 +140,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         render();
         restoreScroll();
         scheduleRestoreDetail();
+        scheduleRestoreConfirm();
     }
 
     @Override
@@ -142,6 +155,19 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         }
         detailDialog = null;
         detailDateKey = null;
+
+        // 清空全部确认框
+        boolean clearing = clearDialog != null && clearDialog.isShowing();
+        restoreClearDialog = clearing && isChangingConfigurations();
+        if (clearing) clearDialog.dismiss();
+        clearDialog = null;
+
+        // 删除这天的二次确认
+        boolean deleting = deleteDialog != null && deleteDialog.isShowing();
+        restoreDeleteDate = (deleting && isChangingConfigurations()) ? deleteDateKey : null;
+        if (deleting) deleteDialog.dismiss();
+        deleteDialog = null;
+        deleteDateKey = null;
     }
 
     @Override
@@ -150,6 +176,8 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         outState.putInt(KEY_YEAR, year);
         outState.putInt(KEY_MONTH, month);
         outState.putString(KEY_DETAIL_DATE, restoreDetailDate);
+        outState.putBoolean(KEY_CLEAR_DIALOG, restoreClearDialog);
+        outState.putString(KEY_DELETE_DATE, restoreDeleteDate);
         ScrollMemory.save(outState, KEY_SCROLL_Y, scroll);
     }
 
@@ -167,6 +195,31 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         final String dateKey = restoreDetailDate;
         restoreDetailDate = null;
         grid.post(() -> restoreDetail(dateKey));
+    }
+
+    /** 等月视图铺好再重弹二次确认框：清空全部 / 删除这天 */
+    private void scheduleRestoreConfirm() {
+        final boolean clear = restoreClearDialog;
+        final String deleteKey = restoreDeleteDate;
+        restoreClearDialog = false;
+        restoreDeleteDate = null;
+        if (clear) grid.post(this::restoreClearConfirm);
+        if (deleteKey != null) grid.post(() -> restoreDeleteConfirm(deleteKey));
+    }
+
+    /** 开关仍开着、日历里也还有记录才重弹；否则安静放弃，别弹一个已经失效的框 */
+    private void restoreClearConfirm() {
+        if (isFinishing() || isDestroyed()) return;
+        if (!deleteAllowed() || records.isEmpty()) return;
+        showClearAllConfirm();
+    }
+
+    /** 这天还在、开关也开着就重弹删除确认；已被删掉则放弃 */
+    private void restoreDeleteConfirm(String dateKey) {
+        if (isFinishing() || isDestroyed() || dateKey == null) return;
+        if (!deleteAllowed()) return;
+        CheckinRecord rec = records.get(dateKey);
+        if (rec != null) confirmDelete(rec);
     }
 
     /** 这一天还有记录就补回来，已被删就安静放弃，别弹半截 */
@@ -511,7 +564,8 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     /** 删除这天的二次确认：写清日期与完成量，说明只动日历这一行 */
     private void confirmDelete(CheckinRecord rec) {
         String dateText = dateTextOf(rec);
-        AppDialog.confirm(this, "删除这天的打卡？",
+        deleteDateKey = rec.dateKey;
+        deleteDialog = AppDialog.confirm(this, "删除这天的打卡？",
                 "将删除 " + dateText + " 这条打卡：" + goalTextOf(rec) + "。"
                         + "\n题库、复习进度、复习记录都不受影响，日历与连续打卡天数会重新计算。",
                 "删除", true, () -> {
@@ -523,6 +577,10 @@ public class CheckinCalendarActivity extends AppCompatActivity {
                     gateCache = todayGate();
                     render();
                 });
+        deleteDialog.setOnDismissListener(d -> {
+            deleteDialog = null;
+            deleteDateKey = null;
+        });
     }
 
     /** 顶栏垃圾桶：清空本机全部打卡，二次确认写明天数与日期 */
@@ -539,13 +597,14 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         if (keys.contains(CheckinStorage.todayKey())) {
             msg.append("\n今天这条也会删掉，之后仍可重新打卡。");
         }
-        AppDialog.confirm(this, "清空打卡记录？", msg.toString(), "清空", true, () -> {
+        clearDialog = AppDialog.confirm(this, "清空打卡记录？", msg.toString(), "清空", true, () -> {
             int removed = CheckinStorage.clearAll(this);
             Toast.makeText(this, "已清空 " + removed + " 天打卡记录", Toast.LENGTH_SHORT).show();
             reloadRecords();
             gateCache = todayGate();
             render();
         });
+        clearDialog.setOnDismissListener(d -> clearDialog = null);
     }
 
     private static String dateTextOf(CheckinRecord rec) {

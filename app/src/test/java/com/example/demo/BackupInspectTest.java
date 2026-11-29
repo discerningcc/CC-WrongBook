@@ -10,6 +10,7 @@ import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 /**
  * inspectBackup 的口径校验：导出的包是 deflate + data descriptor，
@@ -166,6 +167,56 @@ public class BackupInspectTest {
         // 名称两端空白要去掉，避免出现「文件名 」这种尾巴
         assertEquals("读取「a.zip」失败：无法读取这个文件",
                 QuestionStorage.describeInspectFailure(" a.zip ", null));
+    }
+
+    /** 0 字节包：不能把 zip file is empty 原文抛给用户，要说清「包是空的」 */
+    @Test
+    public void emptyZipFileSaysBackupIsEmpty() throws Exception {
+        java.io.File f = java.io.File.createTempFile("empty", ".zip");
+        try {
+            assertEquals(0, f.length());
+            try {
+                QuestionStorage.inspectBackupFile(f);
+                fail("0 字节应该在打开 zip 时就被拦下");
+            } catch (Exception e) {
+                assertEquals("备份包为空（选中了 0 字节或没有内容的文件）", e.getMessage());
+            }
+        } finally {
+            f.delete();
+        }
+    }
+
+    /** 不是 zip 的文件：也要落到中文口径，不露出底层英文异常 */
+    @Test
+    public void notAZipFileSaysCorrupt() throws Exception {
+        java.io.File f = java.io.File.createTempFile("junk", ".zip");
+        java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+        fos.write("this is not a zip".getBytes("UTF-8"));
+        fos.close();
+        try {
+            try {
+                QuestionStorage.inspectBackupFile(f);
+                fail("非 zip 应该被拦下");
+            } catch (Exception e) {
+                assertTrue(e.getMessage(), e.getMessage().startsWith("备份包"));
+                assertEquals(false, e.getMessage().contains("zip file"));
+            }
+        } finally {
+            f.delete();
+        }
+    }
+
+    /** 常见底层英文消息到中文口径的映射 */
+    @Test
+    public void zipErrorTextMapsCommonMessages() {
+        assertEquals("备份包为空（选中了 0 字节或没有内容的文件）",
+                QuestionStorage.zipErrorText(new java.util.zip.ZipException("zip file is empty")));
+        assertEquals("备份包不完整（可能没有导出完）",
+                QuestionStorage.zipErrorText(new java.util.zip.ZipException("central directory is missing")));
+        assertEquals("备份包已损坏或不是题库的 zip 文件",
+                QuestionStorage.zipErrorText(new java.util.zip.ZipException("invalid entry size (expected 10)")));
+        assertEquals("备份包读取失败，文件可能已损坏",
+                QuestionStorage.zipErrorText(new java.io.IOException((String) null)));
     }
 
     /** 不带进度导出：等级回 E、斩题/收藏/抽查次数清零、更新时间落到导出时刻 */

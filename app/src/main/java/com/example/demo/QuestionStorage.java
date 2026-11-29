@@ -1009,7 +1009,13 @@ public class QuestionStorage {
 
     /** 从已落地的 zip 读摘要：条目不落地、不解压图片，尺寸取中央目录记录 */
     static BackupInfo inspectBackupFile(File file) throws Exception {
-        ZipFile zip = new ZipFile(file);
+        ZipFile zip;
+        try {
+            zip = new ZipFile(file);
+        } catch (IOException e) {
+            // 0 字节、截断、根本不是 zip：别把 zip file is empty 这种原文抛给用户
+            throw new Exception(zipErrorText(e));
+        }
         try {
             String json = null;
             String manifestText = null;
@@ -1038,6 +1044,8 @@ public class QuestionStorage {
             }
             return buildBackupInfo(json, manifestText, checkinsText,
                     sessionEntries, imageEntries, bytes);
+        } catch (IOException e) {
+            throw new Exception(zipErrorText(e));
         } finally {
             try {
                 zip.close();
@@ -1077,12 +1085,35 @@ public class QuestionStorage {
             }
             return buildBackupInfo(json, manifestText, checkinsText,
                     sessionEntries, imageEntries, bytes);
+        } catch (IOException e) {
+            throw new Exception(zipErrorText(e));
         } finally {
             try {
                 zis.close();
             } catch (IOException ignored) {
             }
         }
+    }
+
+    /**
+     * 把 zip 底层的英文异常翻成用户能懂的口径：这是「包坏了」还是「包里没有题目」，
+     * 用户看到中文才知道下一步该重新导出还是换个文件。
+     */
+    static String zipErrorText(Exception e) {
+        String m = e == null ? null : e.getMessage();
+        String lower = m == null ? "" : m.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("empty") || lower.contains("no entries")) {
+            return "备份包为空（选中了 0 字节或没有内容的文件）";
+        }
+        if (lower.contains("central directory") || lower.contains("end header")
+                || lower.contains("unexpected end") || lower.contains("truncated")) {
+            return "备份包不完整（可能没有导出完）";
+        }
+        if (lower.contains("gzip") || lower.contains("zip") || lower.contains("crc")
+                || lower.contains("inflate") || lower.contains("invalid entry")) {
+            return "备份包已损坏或不是题库的 zip 文件";
+        }
+        return "备份包读取失败，文件可能已损坏";
     }
 
     /** 摘要组装：流式与 ZipFile 两条读法共用同一套口径 */
@@ -1460,6 +1491,8 @@ public class QuestionStorage {
                     } catch (IOException ignored) {
                     }
                 }
+            } catch (IOException e) {
+                throw new Exception(zipErrorText(e));
             } finally {
                 if (srcZip.exists()) srcZip.delete();
             }

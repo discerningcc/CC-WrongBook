@@ -334,4 +334,18 @@ public class CheckinStorageTest {
         assertEquals("1 天", CheckinStorage.dayListText(
                 java.util.Arrays.asList("2026-11-25"), 0));
     }
+
+    @Test
+    public void daySpanText_usesEarliestAndLatest() {
+        // 顺序打乱也能取到最早/最晚
+        assertEquals("2026-10-01 至 2026-11-25",
+                CheckinStorage.daySpanText(java.util.Arrays.asList(
+                        "2026-11-25", "2026-10-01", "2026-10-30")));
+        // 只有一天时只给这一天
+        assertEquals("2026-11-25",
+                CheckinStorage.daySpanText(java.util.Arrays.asList("2026-11-25")));
+        // 空/null 返回空串
+        assertEquals("", CheckinStorage.daySpanText(null));
+        assertEquals("", CheckinStorage.daySpanText(new java.util.ArrayList<String>()));
+    }
 }

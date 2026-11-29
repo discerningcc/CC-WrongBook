@@ -534,7 +534,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         }
         if (keys.isEmpty()) return;
         StringBuilder msg = new StringBuilder("将删除本机全部 " + keys.size() + " 天打卡：")
-                .append(CheckinStorage.dayListText(keys, 3)).append("。")
+                .append(CheckinStorage.daySpanText(keys)).append("。")
                 .append("\n题库、复习进度、复习记录都不受影响；日历与连续打卡天数会归零。");
         if (keys.contains(CheckinStorage.todayKey())) {
             msg.append("\n今天这条也会删掉，之后仍可重新打卡。");

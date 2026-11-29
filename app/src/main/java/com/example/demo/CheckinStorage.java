@@ -199,6 +199,23 @@ public class CheckinStorage {
         return sb.toString();
     }
 
+    /**
+     * 日期跨度：取最早与最晚，写成「2026-09-27 至 2026-11-25」；
+     * 只有一天时只给这一天。与天数一起用，避免把几十个日期全铺进弹窗。纯函数。
+     */
+    public static String daySpanText(List<String> keys) {
+        if (keys == null || keys.isEmpty()) return "";
+        String min = null;
+        String max = null;
+        for (String k : keys) {
+            if (k == null) continue;
+            if (min == null || k.compareTo(min) < 0) min = k;
+            if (max == null || k.compareTo(max) > 0) max = k;
+        }
+        if (min == null) return "";
+        return min.equals(max) ? min : min + " 至 " + max;
+    }
+
     // ==================== 备份导出 / 导入 ====================
 
     /** 导出包内 checkins.json 的原始文本；无记录返回空串。 */

@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.method.ScrollingMovementMethod;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -433,6 +434,8 @@ public final class AppDialog {
             tvMessage.setVisibility(View.GONE);
         } else {
             tvMessage.setText(message);
+            // 文案超长时（例如一长串日期）正文最多 8 行、可上下滑动，弹窗不会被挤出屏幕
+            tvMessage.setMovementMethod(ScrollingMovementMethod.getInstance());
         }
         EditText input = view.findViewById(R.id.et_card_input);
         if (hint != null) input.setHint(hint);

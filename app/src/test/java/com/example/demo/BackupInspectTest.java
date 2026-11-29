@@ -9,7 +9,6 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
 
 /**
  * inspectBackup 的口径校验：导出的包是 deflate + data descriptor，
@@ -61,11 +60,33 @@ public class BackupInspectTest {
     }
 
     @Test
-    public void missingImageEntriesFallsBackToUnknown() throws Exception {
+    public void missingImageEntriesNeedsNoReserve() throws Exception {
         String json = "{\"name\":\"x\",\"questions\":[{\"contentImages\":[\"images/c.jpg\"]}]}";
         QuestionStorage.BackupInfo info = inspect(zipWith(json, 0, 0));
 
         assertEquals(1, info.imageCount);
-        assertTrue(info.imageBytes < 0);
+        // zip 里没有这张图，导入时也没有东西要解压
+        assertEquals(0, info.imageBytes);
+    }
+
+    /**
+     * 包里有图条目但内容为空：读完这条数据后尺寸是 0，不是「读不到」。
+     * 这种情况没有任何图要解压，checkSpace 放行是对的，不能拿题数去估。
+     */
+    @Test
+    public void emptyImageEntryNeedsNoReserve() throws Exception {
+        String json = "{\"name\":\"y\",\"questions\":[{\"contentImages\":[\"images/a.jpg\"]}]}";
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ZipOutputStream zos = new ZipOutputStream(bos);
+        zos.putNextEntry(new ZipEntry("questions.json"));
+        zos.write(json.getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.putNextEntry(new ZipEntry("images/a.jpg"));
+        zos.closeEntry();   // 写一条 0 字节的图片条目
+        zos.close();
+
+        QuestionStorage.BackupInfo info = inspect(bos.toByteArray());
+        assertEquals(1, info.imageCount);
+        assertEquals(0, info.imageBytes);
     }
 }

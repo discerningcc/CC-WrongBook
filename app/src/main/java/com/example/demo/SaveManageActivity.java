@@ -404,7 +404,9 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     /** 解压新图前先看空间：不够就停在确认之前，别等写了一半才失败 */
     private boolean checkSpace(QuestionStorage.BackupInfo info) {
-        if (info.imageBytes <= 0) return true;   // 包内没记录大小，读不到就不拦
+        // imageBytes<=0 只出现在「包里没有图片条目」或「图片都是空文件」这两种情况，
+        // 那时没有图要解压，无需预留，直接放行；不按题数估，避免误拦纯文字/小图包
+        if (info.imageBytes <= 0) return true;
         long need = info.imageBytes + 50L * 1024 * 1024;
         long free = freeBytes();
         if (free <= 0 || free >= need) return true;

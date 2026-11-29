@@ -817,21 +817,17 @@ public class QuestionStorage {
             ZipEntry entry;
             long bytes = 0;
             int imageEntries = 0;
-            boolean sizeUnknown = false;
             while ((entry = zis.getNextEntry()) != null) {
                 String name = entry.getName();
-                boolean isImage = name.startsWith("images/") && !entry.isDirectory();
                 if (EXPORT_JSON.equals(name)) {
                     json = readEntryText(zis);
-                }
-                // 导出的包是 deflate + data descriptor，条目的真实尺寸要读完这条数据才拿得到，
-                // 所以在 closeEntry 之后取，否则永远是 -1，「空间够不够」的判断就会失效
-                zis.closeEntry();
-                if (isImage) {
+                } else if (name.startsWith("images/") && !entry.isDirectory()) {
+                    // 导出的包是 deflate + data descriptor，条目尺寸要读完这条数据才作数；
+                    // 自己边读边数，空图片也能得到准确的 0，不会退化成「读不到」
                     imageEntries++;
-                    if (entry.getSize() > 0) bytes += entry.getSize();
-                    else sizeUnknown = true;
+                    bytes += drainEntry(zis);
                 }
+                zis.closeEntry();
             }
             if (json == null) throw new Exception("不是有效的题库文件（缺少 questions.json）");
             QuestionBank bank = new Gson().fromJson(json, QuestionBank.class);
@@ -849,8 +845,8 @@ public class QuestionStorage {
                 addDistinct(distinct, q.answerImages);
             }
             info.imageCount = distinct.size();
-            info.imageBytes = sizeUnknown ? -1 : bytes;
-            if (imageEntries == 0 && info.imageCount > 0) info.imageBytes = -1;
+            // 有图条目就是它们的实际总长；条目缺失（json 引用了但包里没有）则没有东西可解压，记 0
+            info.imageBytes = imageEntries > 0 ? bytes : 0;
             return info;
         } finally {
             try {
@@ -873,6 +869,15 @@ public class QuestionStorage {
         int len;
         while ((len = zis.read(buf)) != -1) bos.write(buf, 0, len);
         return new String(bos.toByteArray(), "UTF-8");
+    }
+
+    /** 读完当前条目的全部数据，返回其解压后的字节数（空条目就是 0） */
+    private static long drainEntry(ZipInputStream zis) throws IOException {
+        byte[] buf = new byte[8192];
+        long n = 0;
+        int len;
+        while ((len = zis.read(buf)) != -1) n += len;
+        return n;
     }
 
     /** 备份包能覆盖的本机题库：同 id 优先，其次同名（多份时都列出来交给界面选） */

@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.StatFs;
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -48,6 +49,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private static final int STAGE_DELETE = 3;
     private static final int STAGE_NEW = 4;
     private static final int STAGE_RESTORE = 5;
+    private static final int STAGE_EXPORT = 6;
 
     private final ActivityResultLauncher<Intent> importLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -177,6 +179,41 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     }
 
     private void exportBank(QuestionStorage.BankInfo info) {
+        int historyCount = 0;
+        for (ReviewSession s : SessionStorage.loadAll(this)) {
+            if (s == null || s.bankId == null) continue;
+            if (ReviewSession.STATUS_ACTIVE.equals(s.status)) continue;
+            if (info.id.equals(s.bankId)) historyCount++;
+        }
+        int checkinDays = CheckinStorage.loadAll(this).size();
+        String[] labels = {
+                "带上复习进度（等级、斩题、收藏、抽查次数）",
+                "带上复习历史（已结束 " + historyCount + " 次）",
+                "带上打卡日历（共 " + checkinDays + " 天）"};
+        boolean[] init = new boolean[3];
+        QuestionStorage.ExportOptions saved = QuestionStorage.loadExportOptions(this);
+        init[0] = saved.progress;
+        init[1] = saved.sessions;
+        init[2] = saved.checkins;
+
+        Dialog dialog = AppDialog.checks(this, "导出「" + info.name + "」",
+                "题目与图片总会带上；下面三项可选，导入时按包内记录还原：",
+                labels, init,
+                (index, checked) -> {
+                    QuestionStorage.ExportOptions o = QuestionStorage.loadExportOptions(this);
+                    if (index == 0) o.progress = checked;
+                    else if (index == 1) o.sessions = checked;
+                    else o.checkins = checked;
+                    QuestionStorage.saveExportOptions(this, o);
+                },
+                "导出",
+                () -> launchExport(info),
+                () -> { });
+        trackDialog(STAGE_EXPORT, info.id, dialog);
+    }
+
+    /** 选项已定：拉起系统保存对话框，真正写包在用户选好路径后 */
+    private void launchExport(QuestionStorage.BankInfo info) {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("application/zip");
@@ -327,6 +364,9 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             case STAGE_DELETE:
                 showDeleteDialog(info);
                 break;
+            case STAGE_EXPORT:
+                exportBank(info);
+                break;
             default:
                 break;
         }
@@ -354,7 +394,8 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private void onExportResult(int resultCode, Intent data) {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         if (pendingExportBankId == null) return;
-        holder.startExport(getApplicationContext(), pendingExportBankId, data.getData());
+        QuestionStorage.ExportOptions opts = QuestionStorage.loadExportOptions(this);
+        holder.startExport(getApplicationContext(), pendingExportBankId, data.getData(), opts);
     }
 
     // ==================== 覆盖还原 ====================
@@ -371,6 +412,11 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
                 .append("」：").append(info.questionCount).append(" 题");
         if (info.imageCount > 0) message.append(" / ").append(info.imageCount).append(" 图");
         if (info.exportedAt > 0) message.append("\n导出于 ").append(formatTime(info.exportedAt));
+        List<String> badges = new ArrayList<>();
+        if (info.hasProgress) badges.add("含进度");
+        if (info.hasCheckins) badges.add("含日历");
+        if (info.hasSessions) badges.add("含历史");
+        if (!badges.isEmpty()) message.append("\n包内含：").append(TextUtils.join(" · ", badges));
 
         String[] labels = new String[candidates.size() + 1];
         Runnable[] runs = new Runnable[labels.length];
@@ -396,7 +442,12 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
         StringBuilder message = new StringBuilder("本机「").append(target.name).append("」现在 ")
                 .append(target.count).append(" 题；备份是 ").append(info.questionCount).append(" 题");
         if (info.exportedAt > 0) message.append("（导出于 ").append(formatTime(info.exportedAt)).append("）");
-        message.append("。\n覆盖后复习进度回到导出时点，导出之后新增或改动的题目会丢。");
+        message.append("。\n");
+        if (info.hasProgress) {
+            message.append("覆盖后复习进度回到导出时点，导出之后新增或改动的题目会丢。");
+        } else {
+            message.append("这份备份不含复习进度，覆盖后该题库的等级、斩题与收藏会被清空，全部回到 E 级。");
+        }
         message.append("\n7 天内可在本页顶部撤销。");
         AppDialog.confirm(this, "覆盖「" + target.name + "」", message.toString(), "覆盖", true,
                 () -> holder.startImport(getApplicationContext(), uri, target.id));
@@ -445,9 +496,16 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             refreshRestoreBanner();
             return;
         }
-        AppDialog.confirm(this, "撤销覆盖",
-                "把「" + point.bankName + "」恢复到覆盖前的 " + point.questionCount + " 题？\n本次导入新增的图片会一并删除。",
-                "撤销", true, () -> holder.startUndo(getApplicationContext()));
+        StringBuilder message = new StringBuilder("把「").append(point.bankName).append("」恢复到覆盖前的 ")
+                .append(point.questionCount).append(" 题？\n本次导入新增的图片会一并删除。");
+        if (point.rollbackCheckins) {
+            message.append("\n打卡记录会整份回退到覆盖前。");
+        }
+        if (point.importedSessions > 0) {
+            message.append("\n本次并入的 ").append(point.importedSessions).append(" 次复习记录会删除。");
+        }
+        AppDialog.confirm(this, "撤销覆盖", message.toString(), "撤销", true,
+                () -> holder.startUndo(getApplicationContext()));
     }
 
     // ==================== TaskHolderFragment.Host 回调（主线程） ====================
@@ -489,7 +547,8 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     }
 
     @Override
-    public void onImportSuccess(QuestionBank bank, int checkinCount, boolean overwritten) {
+    public void onImportSuccess(QuestionBank bank, int checkinCount, int sessionCount,
+                               boolean overwritten, boolean hasProgress) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
@@ -499,17 +558,23 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             if (overwritten) {
                 message.append("「").append(bank.name).append("」已恢复为备份内容（")
                         .append(bank.questions.size()).append(" 题）");
-                if (checkinCount > 0) {
-                    message.append("\n同时补回 ").append(checkinCount).append(" 条打卡记录");
-                }
+            } else {
+                message.append("题库「").append(bank.name).append("」已导入（")
+                        .append(bank.questions.size()).append(" 题）");
+            }
+            if (checkinCount > 0) {
+                message.append("\n同时补回 ").append(checkinCount).append(" 条打卡记录");
+            }
+            if (sessionCount > 0) {
+                message.append("\n同时补回 ").append(sessionCount).append(" 次复习记录");
+            }
+            if (!hasProgress) {
+                message.append("\n备份不含复习进度，题目已按全新状态（E 级）进入复习。");
+            }
+            if (overwritten) {
                 message.append("\n如需退回覆盖前的版本，7 天内在本页顶部点撤销。");
                 AppDialog.info(this, "已覆盖", message.toString());
                 return;
-            }
-            message.append("题库「").append(bank.name).append("」已导入（")
-                    .append(bank.questions.size()).append(" 题）");
-            if (checkinCount > 0) {
-                message.append("\n同时补回 ").append(checkinCount).append(" 条打卡记录");
             }
             message.append("，是否现在切换？");
             AppDialog.confirm(this, "导入成功", message.toString(), "切换", false, () -> {

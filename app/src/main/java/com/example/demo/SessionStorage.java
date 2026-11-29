@@ -374,6 +374,11 @@ public class SessionStorage {
         return id.replaceAll("[^A-Za-z0-9_\\-]", "_");
     }
 
+    /** 导出到备份包时用的文件名片段（与磁盘文件名同口径） */
+    public static String safeFileId(String id) {
+        return id == null ? "" : safeId(id);
+    }
+
     private static Context appOf(Context context) {
         Context app = context.getApplicationContext();
         return app != null ? app : context;

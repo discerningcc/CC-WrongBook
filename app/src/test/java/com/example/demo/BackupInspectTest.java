@@ -72,8 +72,7 @@ public class BackupInspectTest {
     /**
      * 包里有图条目但内容为空：读完这条数据后尺寸是 0，不是「读不到」。
      * 这种情况没有任何图要解压，checkSpace 放行是对的，不能拿题数去估。
-     */
-    @Test
+     */    @Test
     public void emptyImageEntryNeedsNoReserve() throws Exception {
         String json = "{\"name\":\"y\",\"questions\":[{\"contentImages\":[\"images/a.jpg\"]}]}";
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -88,5 +87,86 @@ public class BackupInspectTest {
         QuestionStorage.BackupInfo info = inspect(bos.toByteArray());
         assertEquals(1, info.imageCount);
         assertEquals(0, info.imageBytes);
+    }
+
+    /** 带清单的新包：三项标记按清单 + 实际条目判定，会话条数按 sessions/ 条目数 */
+    @Test
+    public void manifestDrivesOptionalFlags() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ZipOutputStream zos = new ZipOutputStream(bos);
+        zos.putNextEntry(new ZipEntry("backup.json"));
+        zos.write("{\"version\":2,\"hasProgress\":false,\"hasCheckins\":true,\"hasSessions\":true}"
+                .getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.putNextEntry(new ZipEntry("questions.json"));
+        zos.write("{\"name\":\"数学\",\"questions\":[{\"status\":\"S\"}]}".getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.putNextEntry(new ZipEntry("checkins.json"));
+        zos.write("{\"2026-11-29\":{}}".getBytes("UTF-8"));
+        zos.closeEntry();
+        for (String id : new String[]{"s1", "s2"}) {
+            zos.putNextEntry(new ZipEntry("sessions/" + id + ".json"));
+            zos.write("{\"id\":\"x\"}".getBytes("UTF-8"));
+            zos.closeEntry();
+        }
+        zos.close();
+
+        QuestionStorage.BackupInfo info = inspect(bos.toByteArray());
+        assertEquals(false, info.hasProgress);
+        assertEquals(true, info.hasCheckins);
+        assertEquals(true, info.hasSessions);
+        assertEquals(2, info.sessionCount);
+    }
+
+    /** 老包没有清单：按旧口径「带进度」，日历只看条目是否存在，会话一律不带 */
+    @Test
+    public void legacyPackDefaultsToFullProgress() throws Exception {
+        String json = "{\"name\":\"旧包\",\"questions\":[{\"status\":\"A\"}]}";
+        QuestionStorage.BackupInfo info = inspect(zipWith(json, 0, 0));
+        assertEquals(true, info.hasProgress);
+        assertEquals(false, info.hasCheckins);
+        assertEquals(false, info.hasSessions);
+        assertEquals(0, info.sessionCount);
+    }
+
+    /** 清单说有会话但包里一条 sessions/ 都没有：按实际条目算没有 */
+    @Test
+    public void manifestSessionsWithoutEntriesIsFalse() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        ZipOutputStream zos = new ZipOutputStream(bos);
+        zos.putNextEntry(new ZipEntry("backup.json"));
+        zos.write("{\"hasProgress\":true,\"hasSessions\":true}".getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.putNextEntry(new ZipEntry("questions.json"));
+        zos.write("{\"name\":\"空\",\"questions\":[]}".getBytes("UTF-8"));
+        zos.closeEntry();
+        zos.close();
+
+        QuestionStorage.BackupInfo info = inspect(bos.toByteArray());
+        assertEquals(false, info.hasSessions);
+        assertEquals(0, info.sessionCount);
+    }
+
+    /** 不带进度导出：等级回 E、斩题/收藏/抽查次数清零、更新时间落到导出时刻 */
+    @Test
+    public void stripProgressResetsQuestionState() {
+        QuestionBank bank = new QuestionBank();
+        bank.exportedAt = 1700000000000L;
+        bank.questions = new java.util.ArrayList<>();
+        Question q = new Question("题", "答");
+        q.status = "S";
+        q.excluded = true;
+        q.favorite = true;
+        q.encounterCount = 7;
+        q.updateTime = 1600000000000L;
+        bank.questions.add(q);
+
+        QuestionStorage.stripProgress(bank);
+
+        assertEquals("E", q.status);
+        assertEquals(false, q.excluded);
+        assertEquals(false, q.favorite);
+        assertEquals(0, q.encounterCount);
+        assertEquals(1700000000000L, q.updateTime);
     }
 }

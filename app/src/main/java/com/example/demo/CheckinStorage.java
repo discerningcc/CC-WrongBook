@@ -181,6 +181,32 @@ public class CheckinStorage {
     }
 
     /**
+     * 整份替换打卡记录：撤销覆盖时把日历回滚到导入前的快照（含本次并入的日期）。
+     * 快照本身合法就按原文本写回，字节与导入前一致；空串表示导入前没有记录，直接删掉文件。
+     */
+    public static void replaceAllJson(Context context, String json) {
+        String snapshot = json == null ? "" : json.trim();
+        if (snapshot.isEmpty()) {
+            File f = fileOf(context);
+            if (f.exists() && !f.delete()) f.deleteOnExit();
+            return;
+        }
+        try {
+            Type type = new TypeToken<Map<String, CheckinRecord>>() {}.getType();
+            Map<String, CheckinRecord> parsed = new Gson().fromJson(snapshot, type);
+            if (parsed == null || parsed.isEmpty()) {
+                File f = fileOf(context);
+                if (f.exists() && !f.delete()) f.deleteOnExit();
+                return;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "skip corrupt checkin snapshot", e);
+            return;
+        }
+        writeAtomic(context, snapshot);
+    }
+
+    /**
      * 纯函数：把 incoming 中合法且本地缺失的记录按日期键并入 local，返回并入条数。
      * 本地已有日期不覆盖；非法键/记录跳过。不触碰 Context 与文件系统，可宿主机单测。
      */

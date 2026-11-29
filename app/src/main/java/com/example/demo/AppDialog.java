@@ -16,6 +16,7 @@ import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
 
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -129,6 +130,48 @@ public final class AppDialog {
         Dialog dialog = build(activity, title, message, null);
         addCheckRow(activity, dialog, optionText, optionChecked, onOptionChange);
         fillActions(activity, dialog, labels, runs, null, onCancel);
+        dialog.show();
+        return dialog;
+    }
+
+    /**
+     * 多勾选行弹窗：正文下方纵排若干可勾选行（文案与初始状态由调用方给），
+     * 勾选变化按「行下标 + 新状态」回调；底部并排「取消 + confirmText」。
+     */
+    public static Dialog checks(Activity activity, String title, String message,
+                                String[] optionTexts, boolean[] initial,
+                                BiConsumer<Integer, Boolean> onToggle,
+                                String confirmText, Runnable onConfirm, Runnable onCancel) {
+        Dialog dialog = build(activity, title, message, null);
+        for (int i = 0; i < optionTexts.length; i++) {
+            final int index = i;
+            addCheckRow(activity, dialog, optionTexts[i],
+                    initial != null && i < initial.length && initial[i],
+                    checked -> {
+                        if (onToggle != null) onToggle.accept(index, checked);
+                    });
+        }
+        LinearLayout actions = dialog.findViewById(R.id.ll_card_actions);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.addView(button(activity, STYLE_SECONDARY, "取消"));
+        actions.addView(button(activity, STYLE_PRIMARY, confirmText));
+        View cancel = actions.getChildAt(0);
+        View ok = actions.getChildAt(1);
+        cancel.setLayoutParams(rowParams(activity));
+        LinearLayout.LayoutParams okParams = rowParams(activity);
+        okParams.leftMargin = dp(activity, 10);
+        ok.setLayoutParams(okParams);
+        cancel.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (onCancel != null) onCancel.run();
+        });
+        ok.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (onConfirm != null) onConfirm.run();
+        });
+        dialog.setOnCancelListener(d -> {
+            if (onCancel != null) onCancel.run();
+        });
         dialog.show();
         return dialog;
     }

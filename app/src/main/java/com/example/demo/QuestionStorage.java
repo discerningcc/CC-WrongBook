@@ -72,6 +72,10 @@ public class QuestionStorage {
     private static final String IMAGES_DIR = "images";
     private static final String EXPORT_JSON = "questions.json";
     private static final String CHECKINS_JSON = "checkins.json";
+    /** 包内清单：声明这次导出带了哪些可选数据，老包没有它按「全带」处理 */
+    private static final String MANIFEST_JSON = "backup.json";
+    /** 复习会话在包内的前缀，一条会话一个文件 */
+    private static final String SESSIONS_PREFIX = "sessions/";
     /** 覆盖还原的恢复点目录（在 saves/ 下），与题库 json 同级但不参与列表扫描 */
     private static final String RESTORE_DIR = ".restore";
     private static final String RESTORE_FILE = "restore.json";
@@ -702,15 +706,64 @@ public class QuestionStorage {
         void onProgress(int done, int total);
     }
 
-    /** 导出某个题库为 zip（questions.json + images/），写入用户选择的 Uri */
-    public static void exportBankToUri(Context context, String bankId, Uri targetUri) throws Exception {
-        exportBankToUri(context, bankId, targetUri, null);
+    /** 导出可选内容：复习进度（每题等级/斩题/收藏/次数）、打卡日历、复习会话历史 */
+    public static class ExportOptions {
+        public boolean progress = true;
+        public boolean checkins = true;
+        public boolean sessions = false;
+
+        public ExportOptions() {
+        }
+
+        public ExportOptions(boolean progress, boolean checkins, boolean sessions) {
+            this.progress = progress;
+            this.checkins = checkins;
+            this.sessions = sessions;
+        }
     }
 
-    /** 导出某个题库为 zip，带进度回调 */
+    /** 上次导出时勾的选择；没记录过就按默认「带进度、带日历、不带会话」 */
+    public static ExportOptions loadExportOptions(Context context) {
+        SharedPreferences sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return new ExportOptions(
+                sp.getBoolean("export_with_progress", true),
+                sp.getBoolean("export_with_checkins", true),
+                sp.getBoolean("export_with_sessions", false));
+    }
+
+    /** 记住这次勾的选择，下次导出沿用 */
+    public static void saveExportOptions(Context context, ExportOptions opts) {
+        if (opts == null) return;
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("export_with_progress", opts.progress)
+                .putBoolean("export_with_checkins", opts.checkins)
+                .putBoolean("export_with_sessions", opts.sessions)
+                .apply();
+    }
+
+    /** 包内清单：这次导出带了哪些可选数据 */
+    public static class BackupManifest {        public int version = 2;
+        public boolean hasProgress = true;
+        public boolean hasCheckins;
+        public boolean hasSessions;
+        public long exportedAt;
+    }
+
+    /** 导出某个题库为 zip（questions.json + images/），写入用户选择的 Uri */
+    public static void exportBankToUri(Context context, String bankId, Uri targetUri) throws Exception {
+        exportBankToUri(context, bankId, targetUri, null, new ExportOptions());
+    }
+
+    /** 导出某个题库为 zip，带进度回调（默认带进度与日历、不带会话） */
     public static void exportBankToUri(Context context, String bankId, Uri targetUri, ProgressListener listener) throws Exception {
+        exportBankToUri(context, bankId, targetUri, listener, new ExportOptions());
+    }
+
+    public static void exportBankToUri(Context context, String bankId, Uri targetUri,
+                                       ProgressListener listener, ExportOptions options) throws Exception {
         QuestionBank b = readBankFile(bankFile(context, bankId));
         if (b == null) throw new Exception("题库不存在，导出失败");
+        ExportOptions opts = options == null ? new ExportOptions() : options;
 
         QuestionBank exportBank = new QuestionBank();
         exportBank.id = b.id;
@@ -725,6 +778,10 @@ public class QuestionStorage {
         for (Question q : b.questions) {
             exportBank.questions.add(cloneWithRelativeImages(q, imageMap));
         }
+        if (!opts.progress) {
+            stripProgress(exportBank);
+            exportBank.updatedAt = exportBank.exportedAt;
+        }
 
         // 统计实际存在的图片数（用于进度）
         int total = 0;
@@ -733,20 +790,48 @@ public class QuestionStorage {
         }
         if (listener != null) listener.onProgress(0, total);
 
+        String checkinsJson = opts.checkins ? CheckinStorage.exportJson(context) : "";
+        List<ReviewSession> sessions = new ArrayList<>();
+        if (opts.sessions) {
+            for (ReviewSession s : SessionStorage.loadAll(context)) {
+                if (s == null || s.id == null) continue;
+                if (ReviewSession.STATUS_ACTIVE.equals(s.status)) continue;   // 半截会话跨设备没有意义
+                if (b.id.equals(s.bankId)) sessions.add(s);
+            }
+        }
+
+        BackupManifest manifest = new BackupManifest();
+        manifest.exportedAt = exportBank.exportedAt;
+        manifest.hasProgress = opts.progress;
+        manifest.hasCheckins = opts.checkins && checkinsJson != null && !checkinsJson.isEmpty();
+        manifest.hasSessions = !sessions.isEmpty();
+
         OutputStream os = context.getContentResolver().openOutputStream(targetUri);
         if (os == null) throw new Exception("无法打开目标文件");
         ZipOutputStream zos = new ZipOutputStream(os);
         try {
+            zos.putNextEntry(new ZipEntry(MANIFEST_JSON));
+            zos.write(new Gson().toJson(manifest).getBytes("UTF-8"));
+            zos.closeEntry();
+
             zos.putNextEntry(new ZipEntry(EXPORT_JSON));
             zos.write(new Gson().toJson(exportBank).getBytes("UTF-8"));
             zos.closeEntry();
 
             // 打卡记录随包备份；无记录时不写条目
-            String checkinsJson = CheckinStorage.exportJson(context);
-            if (checkinsJson != null && !checkinsJson.isEmpty()) {
+            if (manifest.hasCheckins) {
                 zos.putNextEntry(new ZipEntry(CHECKINS_JSON));
                 zos.write(checkinsJson.getBytes("UTF-8"));
                 zos.closeEntry();
+            }
+
+            if (manifest.hasSessions) {
+                Gson gson = new Gson();
+                for (ReviewSession s : sessions) {
+                    zos.putNextEntry(new ZipEntry(SESSIONS_PREFIX + SessionStorage.safeFileId(s.id) + ".json"));
+                    zos.write(gson.toJson(s).getBytes("UTF-8"));
+                    zos.closeEntry();
+                }
             }
 
             int done = 0;
@@ -771,12 +856,30 @@ public class QuestionStorage {
         }
     }
 
+    /** 只带题目时不带进度：等级回到 E、斩题/收藏/抽查次数清零 */
+    static void stripProgress(QuestionBank bank) {
+        if (bank == null || bank.questions == null) return;
+        long now = bank.exportedAt > 0 ? bank.exportedAt : System.currentTimeMillis();
+        for (Question q : bank.questions) {
+            if (q == null) continue;
+            q.status = "E";
+            q.excluded = false;
+            q.favorite = false;
+            q.encounterCount = 0;
+            q.updateTime = now;
+        }
+    }
+
     /** 导入结果：题库本体 + 本次并入的打卡记录条数。 */
     public static class ImportResult {
         public QuestionBank bank;
         public int checkinCount;
+        /** 本次并入的复习会话条数 */
+        public int sessionCount;
         /** 是否走了覆盖还原（界面据此换成功文案） */
         public boolean overwritten;
+        /** 包内是否带了复习进度（false 表示题目按全新导入） */
+        public boolean hasProgress = true;
     }
 
     /** 备份包摘要：不改本机任何文件，只读一遍 zip 条目与 questions.json */
@@ -789,6 +892,14 @@ public class QuestionStorage {
         /** 解压后图片总字节；zip 未记录大小时为 -1（空间检查据此跳过） */
         public long imageBytes;
         public boolean overwrite;
+        /** 包内是否带复习进度；老包没有清单时按「带」处理 */
+        public boolean hasProgress = true;
+        /** 包内是否带打卡日历 */
+        public boolean hasCheckins;
+        /** 包内是否带复习会话 */
+        public boolean hasSessions;
+        /** 包内复习会话条数（仅用于展示） */
+        public int sessionCount;
     }
 
     /**
@@ -812,6 +923,9 @@ public class QuestionStorage {
     static BackupInfo inspectBackupStream(InputStream is) throws Exception {
         BackupInfo info = new BackupInfo();
         String json = null;
+        String manifestText = null;
+        boolean checkinEntry = false;
+        int sessionEntries = 0;
         ZipInputStream zis = new ZipInputStream(is);
         try {
             ZipEntry entry;
@@ -821,6 +935,12 @@ public class QuestionStorage {
                 String name = entry.getName();
                 if (EXPORT_JSON.equals(name)) {
                     json = readEntryText(zis);
+                } else if (MANIFEST_JSON.equals(name)) {
+                    manifestText = readEntryText(zis);
+                } else if (CHECKINS_JSON.equals(name)) {
+                    checkinEntry = true;
+                } else if (name.startsWith(SESSIONS_PREFIX) && !entry.isDirectory()) {
+                    sessionEntries++;
                 } else if (name.startsWith("images/") && !entry.isDirectory()) {
                     // 导出的包是 deflate + data descriptor，条目尺寸要读完这条数据才作数；
                     // 自己边读边数，空图片也能得到准确的 0，不会退化成「读不到」
@@ -836,6 +956,24 @@ public class QuestionStorage {
             info.name = bank.name;
             info.exportedAt = bank.exportedAt;
             info.questionCount = bank.questions.size();
+            // 老包没有清单：按旧口径「带进度、带日历（有条目才算）、不带会话」
+            info.hasProgress = true;
+            info.hasCheckins = checkinEntry;
+            info.hasSessions = false;
+            if (manifestText != null) {
+                try {
+                    com.google.gson.JsonObject mo =
+                            com.google.gson.JsonParser.parseString(manifestText).getAsJsonObject();
+                    info.hasProgress = !mo.has("hasProgress") || mo.get("hasProgress").getAsBoolean();
+                    info.hasCheckins = checkinEntry
+                            && (!mo.has("hasCheckins") || mo.get("hasCheckins").getAsBoolean());
+                    info.hasSessions = sessionEntries > 0
+                            && (!mo.has("hasSessions") || mo.get("hasSessions").getAsBoolean());
+                } catch (Exception ignored) {
+                    // 清单坏了就按老包口径，不影响导入
+                }
+            }
+            info.sessionCount = info.hasSessions ? sessionEntries : 0;
 
             // 图片数以 questions.json 实际引用为准（zip 里可能残留没引用的条目）
             java.util.Set<String> distinct = new HashSet<>();
@@ -974,6 +1112,16 @@ public class QuestionStorage {
             QuestionBank bank = new Gson().fromJson(readFile(jsonFile), QuestionBank.class);
             if (bank == null || bank.questions == null) throw new Exception("题库文件解析失败");
 
+            BackupManifest manifest = readManifest(new File(tmpDir, MANIFEST_JSON));
+            boolean hasProgress = manifest == null || manifest.hasProgress;
+            boolean hasCheckins = manifest == null
+                    ? new File(tmpDir, CHECKINS_JSON).exists()
+                    : manifest.hasCheckins && new File(tmpDir, CHECKINS_JSON).exists();
+            boolean hasSessions = manifest == null
+                    ? false : manifest.hasSessions && new File(tmpDir, "sessions").exists();
+            if (!hasProgress) stripProgress(bank);
+            bank.exportedAt = bank.exportedAt > 0 ? bank.exportedAt : System.currentTimeMillis();
+
             QuestionBank oldBank = null;
             if (overwriteBankId != null) {
                 oldBank = readBankFile(bankFile(context, overwriteBankId));
@@ -1009,20 +1157,31 @@ public class QuestionStorage {
 
             // 打卡记录合并延后到题库解析与图片重写成功之后：本地日期键优先；
             // 缺失或损坏均不阻断题库导入；返回本次并入条数供界面反馈。
+            // 先拍一份导入前的快照，撤销覆盖时整份回滚日历（含本次并入的日期）。
+            String checkinsBefore = null;
             int checkinCount = 0;
-            try {
-                File checkinFile = new File(tmpDir, CHECKINS_JSON);
-                if (checkinFile.exists()) {
-                    checkinCount = CheckinStorage.mergeImportJson(context, readFile(checkinFile));
+            if (hasCheckins) {
+                try {
+                    checkinsBefore = CheckinStorage.exportJson(context);
+                    File checkinFile = new File(tmpDir, CHECKINS_JSON);
+                    if (checkinFile.exists()) {
+                        checkinCount = CheckinStorage.mergeImportJson(context, readFile(checkinFile));
+                    }
+                } catch (Exception ignored) {
+                    Log.w(TAG, "skip importing checkins.json", ignored);
                 }
-            } catch (Exception ignored) {
-                Log.w(TAG, "skip importing checkins.json", ignored);
+            }
+
+            // 复习会话：只收已归档的，ACTIVE 一律跳过；题库 id/名称改成目标题库，同 id 已存在则跳过
+            List<String> importedSessionIds = new ArrayList<>();
+            if (hasSessions) {
+                importedSessionIds = importSessions(context, new File(tmpDir, "sessions"), bank);
             }
 
             writeBankNow(context, bank);
             if (oldBank != null) {
                 // 覆盖成功后才写恢复点：万一写库失败，旧题库与旧图都还在，不需要撤销入口
-                writeRestoreStash(context, oldBank);
+                writeRestoreStash(context, oldBank, checkinsBefore, importedSessionIds);
                 synchronized (WRITE_LOCK) {
                     pendingWrites.remove(bank.id);
                 }
@@ -1032,10 +1191,53 @@ public class QuestionStorage {
             result.bank = bank;
             result.overwritten = oldBank != null;
             result.checkinCount = Math.max(0, checkinCount);
+            result.sessionCount = importedSessionIds.size();
+            result.hasProgress = hasProgress;
             return result;
         } finally {
             deleteRecursive(tmpDir);
         }
+    }
+
+    /** 读取包内清单；没有或解析失败返回 null（调用方按老包口径处理） */
+    private static BackupManifest readManifest(File file) {
+        if (file == null || !file.exists()) return null;
+        try {
+            com.google.gson.JsonObject o =
+                    com.google.gson.JsonParser.parseString(readFile(file)).getAsJsonObject();
+            BackupManifest m = new BackupManifest();
+            if (!o.has("version")) m.version = 1;
+            m.hasProgress = !o.has("hasProgress") || o.get("hasProgress").getAsBoolean();
+            m.hasCheckins = o.has("hasCheckins") && o.get("hasCheckins").getAsBoolean();
+            m.hasSessions = o.has("hasSessions") && o.get("hasSessions").getAsBoolean();
+            return m;
+        } catch (Exception e) {
+            Log.w(TAG, "skip corrupt backup.json", e);
+            return null;
+        }
+    }
+
+    /** 把包内 sessions/ 里的已归档会话并入本机，返回实际写入的会话 id 列表 */
+    private static List<String> importSessions(Context context, File dir, QuestionBank bank) {
+        List<String> ids = new ArrayList<>();
+        File[] files = dir.listFiles((d, n) -> n.endsWith(".json"));
+        if (files == null) return ids;
+        Gson gson = new Gson();
+        for (File f : files) {
+            try {
+                ReviewSession s = gson.fromJson(readFile(f), ReviewSession.class);
+                if (s == null || s.id == null) continue;
+                if (ReviewSession.STATUS_ACTIVE.equals(s.status)) continue;   // 半截会话不跨设备
+                if (SessionStorage.exists(context, s.id)) continue;            // 同一份记录不重复导入
+                s.bankId = bank.id;
+                s.bankName = bank.name;
+                SessionStorage.save(context, s);
+                ids.add(s.id);
+            } catch (Exception e) {
+                Log.w(TAG, "skip corrupt session in backup: " + f.getName(), e);
+            }
+        }
+        return ids;
     }
 
     // ==================== 覆盖还原的恢复点 ====================
@@ -1048,6 +1250,10 @@ public class QuestionStorage {
         public long coveredAt;
         public long expireAt;
         public int remainingDays;
+        /** 这次覆盖并入过打卡记录：撤销会整份回滚日历 */
+        public boolean rollbackCheckins;
+        /** 这次覆盖并入过复习会话：撤销会删掉这些记录 */
+        public int importedSessions;
     }
 
     /** 恢复点落盘结构：旧题库整份 + 旧图清单（7 天内清扫跳过这些图） */
@@ -1059,6 +1265,10 @@ public class QuestionStorage {
         public int questionCount;
         public List<String> retiredImages = new ArrayList<>();
         public QuestionBank bank;
+        /** 导入前的日历快照；null 表示这次导入没带日历，撤销不动日历 */
+        public String checkinsBefore;
+        /** 本次导入的会话 id，撤销时逐条删掉 */
+        public List<String> importedSessionIds = new ArrayList<>();
     }
 
     private static File restoreDir(Context context) {
@@ -1069,7 +1279,8 @@ public class QuestionStorage {
         return new File(restoreDir(context), RESTORE_FILE);
     }
 
-    private static void writeRestoreStash(Context context, QuestionBank oldBank) {
+    private static void writeRestoreStash(Context context, QuestionBank oldBank,
+                                          String checkinsBefore, List<String> sessionIds) {
         RestoreStash stash = new RestoreStash();
         stash.coveredAt = System.currentTimeMillis();
         stash.expireAt = stash.coveredAt + RESTORE_TTL_MS;
@@ -1078,6 +1289,8 @@ public class QuestionStorage {
         stash.questionCount = oldBank.questions == null ? 0 : oldBank.questions.size();
         stash.retiredImages = imagePathsOf(oldBank);
         stash.bank = oldBank;
+        stash.checkinsBefore = checkinsBefore;
+        if (sessionIds != null) stash.importedSessionIds = new ArrayList<>(sessionIds);
 
         File dir = restoreDir(context);
         deleteRecursive(dir);
@@ -1123,6 +1336,8 @@ public class QuestionStorage {
         p.coveredAt = stash.coveredAt;
         p.expireAt = stash.expireAt;
         p.remainingDays = RestoreMatch.remainingDays(stash.expireAt, now);
+        p.rollbackCheckins = stash.checkinsBefore != null;
+        p.importedSessions = stash.importedSessionIds == null ? 0 : stash.importedSessionIds.size();
         return p;
     }
 
@@ -1147,6 +1362,20 @@ public class QuestionStorage {
             pendingWrites.remove(restored.id);
         }
         if (restored.id.equals(readCurrentBankId(context))) cacheBank = restored;
+
+        // 本轮导入并入的日历整份回滚；并入的复习会话逐条删掉
+        if (stash.checkinsBefore != null) {
+            CheckinStorage.replaceAllJson(context, stash.checkinsBefore);
+        }
+        if (stash.importedSessionIds != null) {
+            for (String id : stash.importedSessionIds) {
+                try {
+                    SessionStorage.remove(context, id);
+                } catch (Exception e) {
+                    Log.w(TAG, "undo: drop imported session failed: " + id, e);
+                }
+            }
+        }
         deleteRecursive(restoreDir(context));
     }
 

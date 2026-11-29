@@ -554,7 +554,7 @@ public class AddQuestionActivity extends AppCompatActivity {
         final int count = selectedPaths.size();
         final boolean[] deleteSource = {SettingsActivity.isStitchDeleteSource(this)};
         AppDialog.actionsWithCheck(this, "拼接图片",
-                "把选中的 " + count + " 张按网格顺序拼成 1 张。",
+                "把选中的 " + count + " 张按 1→" + count + " 的顺序拼成 1 张。",
                 "拼接后删除原图", deleteSource[0],
                 checked -> {
                     deleteSource[0] = checked;
@@ -568,7 +568,7 @@ public class AddQuestionActivity extends AppCompatActivity {
     }
 
     /**
-     * 后台拼图：按网格顺序取图（不是勾选先后），完成后追加到组尾并短暂描边高亮。
+     * 后台拼图：按勾选序号取图（缩略图左上角的 1、2、3…），完成后追加到组尾并短暂描边高亮。
      * deleteSource 为 true 时顺带摘掉参与拼接的原图，因此满 9 张也不必先删一张。
      * 期间锁定底部条，避免并发删除/保存把选中集改掉。
      */
@@ -578,8 +578,8 @@ public class AddQuestionActivity extends AppCompatActivity {
         final ArrayList<String> target = group == GROUP_CONTENT ? contentPaths : answerPaths;
         if (selectedPaths.size() < 2) return;
         final ArrayList<String> ordered = new ArrayList<>();
-        for (String p : target) {
-            if (selectedPaths.contains(p)) ordered.add(p);
+        for (String p : selectedPaths) {
+            if (target.contains(p)) ordered.add(p);
         }
         if (ordered.size() < 2) return;
         final int finalCount = target.size() - (deleteSource ? ordered.size() : 0) + 1;
@@ -1153,7 +1153,10 @@ public class AddQuestionActivity extends AppCompatActivity {
                 holder.check.setBackgroundResource(checked
                         ? R.drawable.bg_select_circle_on
                         : R.drawable.bg_select_circle_off);
-                holder.check.setText(checked ? "✓" : "");
+                // 圈里显示勾选序号（1~9），与拼接顺序同源；未选中留空
+                holder.check.setText(checked
+                        ? String.valueOf(selectedPaths.indexOf(path) + 1)
+                        : "");
             } else {
                 holder.check.setText("");
             }

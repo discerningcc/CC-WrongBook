@@ -1,5 +1,6 @@
 package com.example.demo;
 
+import android.app.Dialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.TypedValue;
@@ -30,12 +31,18 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private static final int EXPAND_DAYS = 7;
     private static final String KEY_EXPANDED_DAYS = "expanded_days";
     private static final String KEY_EXPANDED_SESSIONS = "expanded_sessions";
+    private static final String KEY_PENDING_DELETE = "pending_delete_session_id";
 
     private LinearLayout container;
     /** 已展开的日期分组（dayStart 字符串）；旋转重建后据此恢复 */
     private final Set<String> expandedDays = new HashSet<>();
     /** 已展开的会话卡片（会话 id）；旋转重建后据此恢复 */
     private final Set<String> expandedSessions = new HashSet<>();
+
+    // 长按删除确认弹窗：记下所属会话，旋转（仅配置变更）后在重建时重弹
+    private Dialog deleteDialog;
+    private String deleteSessionId;
+    private String restoreDeleteId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -48,8 +55,23 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             List<String> sessions = savedInstanceState.getStringArrayList(KEY_EXPANDED_SESSIONS);
             if (days != null) expandedDays.addAll(days);
             if (sessions != null) expandedSessions.addAll(sessions);
+            restoreDeleteId = savedInstanceState.getString(KEY_PENDING_DELETE);
         }
         loadData();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // 只有旋转这类配置变更才记下重弹目标；切到别的页面就安静收起
+        boolean showing = deleteDialog != null && deleteDialog.isShowing();
+        restoreDeleteId = (showing && isChangingConfigurations()) ? deleteSessionId : null;
+        if (showing) {
+            // Dialog 随 Activity 窗口一起销毁，这里主动收掉，避免重弹时叠两层
+            deleteDialog.dismiss();
+        }
+        deleteDialog = null;
+        deleteSessionId = null;
     }
 
     @Override
@@ -57,12 +79,33 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         outState.putStringArrayList(KEY_EXPANDED_DAYS, new ArrayList<>(expandedDays));
         outState.putStringArrayList(KEY_EXPANDED_SESSIONS, new ArrayList<>(expandedSessions));
+        outState.putString(KEY_PENDING_DELETE, restoreDeleteId);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         loadData();
+        scheduleRestoreDeleteDialog();
+    }
+
+    /** 等列表铺好再重弹，避免垫着一层空列表闪一下 */
+    private void scheduleRestoreDeleteDialog() {
+        if (restoreDeleteId == null) return;
+        final String sessionId = restoreDeleteId;
+        restoreDeleteId = null;
+        container.post(() -> restoreDeleteDialog(sessionId));
+    }
+
+    /** 会话还在就补回来，已被删就安静放弃，别弹半截 */
+    private void restoreDeleteDialog(String sessionId) {
+        if (isFinishing() || isDestroyed() || sessionId == null) return;
+        for (ReviewSession s : SessionStorage.loadAll(this)) {
+            if (sessionId.equals(s.id)) {
+                showDeleteConfirm(s);
+                return;
+            }
+        }
     }
 
     private void loadData() {
@@ -228,15 +271,28 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         });
 
         card.setOnLongClickListener(v -> {
-            AppDialog.confirm(this, "删除这条记录", "只删除复习足迹，不会删除题目。", "删除", true, () -> {
-                SessionStorage.remove(this, s.id);
-                loadData();
-            });
+            showDeleteConfirm(s);
             return true;
         });
 
         parent.addView(card);
         return card;
+    }
+
+    /** 删除确认：记下所属会话，弹窗自己关掉时状态一并清空 */
+    private void showDeleteConfirm(ReviewSession s) {
+        Dialog dialog = AppDialog.confirm(this, "删除这条记录", "只删除复习足迹，不会删除题目。", "删除", true, () -> {
+            SessionStorage.remove(this, s.id);
+            loadData();
+        });
+        deleteDialog = dialog;
+        deleteSessionId = s.id;
+        dialog.setOnDismissListener(d -> {
+            if (deleteDialog == d) {
+                deleteDialog = null;
+                deleteSessionId = null;
+            }
+        });
     }
 
     private void fillQuestionRows(LinearLayout parent, ReviewSession s) {

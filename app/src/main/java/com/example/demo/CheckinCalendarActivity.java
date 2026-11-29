@@ -483,21 +483,48 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     }
 
     private void showDetail(CheckinRecord rec) {
-        SimpleDateFormat dateFmt = new SimpleDateFormat("yyyy年M月d日", Locale.CHINA);
-        String dateText = dateFmt.format(new java.util.Date(rec.dayStart));
-        String goalText = rec.budget > 0
-                ? "完成 " + rec.done + " / 目标 " + rec.budget + " 道"
-                : "不限量 · 完成 " + rec.done + " 道";
-        String timeText = SessionStorage.formatTime(rec.checkedAt);
-        String bankText = rec.bankName == null || rec.bankName.isEmpty() ? "—" : rec.bankName;
-
+        String dateText = dateTextOf(rec);
         detailDateKey = rec.dateKey;
-        detailDialog = AppDialog.info(this, dateText,
-                goalText + "\n打卡时间：" + timeText + "\n题库：" + bankText);
+        detailDialog = AppDialog.confirm(this, dateText, detailMessage(rec),
+                "关闭", "删除这条打卡", true, () -> confirmDelete(rec), null);
         detailDialog.setOnDismissListener(d -> {
             detailDialog = null;
             detailDateKey = null;
         });
+    }
+
+    /** 删除这天的二次确认：写清日期与完成量，说明只动日历这一行 */
+    private void confirmDelete(CheckinRecord rec) {
+        String dateText = dateTextOf(rec);
+        AppDialog.confirm(this, "删除这天的打卡？",
+                "将删除 " + dateText + " 这条打卡：" + goalTextOf(rec) + "。"
+                        + "\n题库、复习进度、复习记录都不受影响，日历与连续打卡天数会重新计算。",
+                "删除", true, () -> {
+                    boolean removed = CheckinStorage.removeDate(this, rec.dateKey);
+                    if (removed) {
+                        Toast.makeText(this, "已删除 " + dateText + " 这条打卡", Toast.LENGTH_SHORT).show();
+                    }
+                    reloadRecords();
+                    gateCache = todayGate();
+                    render();
+                });
+    }
+
+    private static String dateTextOf(CheckinRecord rec) {
+        SimpleDateFormat dateFmt = new SimpleDateFormat("yyyy年M月d日", Locale.CHINA);
+        return dateFmt.format(new java.util.Date(rec.dayStart));
+    }
+
+    private static String goalTextOf(CheckinRecord rec) {
+        return rec.budget > 0
+                ? "完成 " + rec.done + " / 目标 " + rec.budget + " 道"
+                : "不限量 · 完成 " + rec.done + " 道";
+    }
+
+    private static String detailMessage(CheckinRecord rec) {
+        String bankText = rec.bankName == null || rec.bankName.isEmpty() ? "—" : rec.bankName;
+        return goalTextOf(rec) + "\n打卡时间：" + SessionStorage.formatTime(rec.checkedAt)
+                + "\n题库：" + bankText;
     }
 
     private static String dateKeyOf(int y, int m, int d) {

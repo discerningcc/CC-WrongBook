@@ -165,6 +165,23 @@ public class CheckinStorage {
     }
 
     /**
+     * 删除某一天的打卡；只动这一天，题库、复习进度、会话记录都不碰。
+     * 删掉最后一天时连文件一起去，不留空文件。返回是否真的删掉了。
+     */
+    public static boolean removeDate(Context context, String dateKey) {
+        if (dateKey == null || dateKey.isEmpty()) return false;
+        Map<String, CheckinRecord> map = loadMap(context);
+        if (map.remove(dateKey) == null) return false;
+        if (map.isEmpty()) {
+            File f = fileOf(context);
+            if (f.exists() && !f.delete()) f.deleteOnExit();
+        } else {
+            writeAtomic(context, new Gson().toJson(map));
+        }
+        return true;
+    }
+
+    /**
      * 日期键拼成一行说明：全列出「2026-11-25、2026-11-08」；
      * 超过 max 条时只列前几条再补「等 N 天」。纯函数，便于单测。
      */

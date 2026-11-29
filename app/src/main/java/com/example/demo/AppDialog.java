@@ -76,10 +76,19 @@ public final class AppDialog {
     /** 双按钮确认，onCancel 在点「取消」或点外部/返回时触发，可为 null */
     public static Dialog confirm(Activity activity, String title, String message,
                                  String confirmText, boolean danger, Runnable onConfirm, Runnable onCancel) {
+        return confirm(activity, title, message, "取消", confirmText, danger, onConfirm, onCancel);
+    }
+
+    /**
+     * 双按钮确认，左侧按钮文案可自定义（如把信息弹窗的关闭键写「关闭」）。
+     * onCancel 在点左键或点外部/返回时触发，可为 null。
+     */
+    public static Dialog confirm(Activity activity, String title, String message, String cancelText,
+                                 String confirmText, boolean danger, Runnable onConfirm, Runnable onCancel) {
         Dialog dialog = build(activity, title, message, null);
         LinearLayout actions = dialog.findViewById(R.id.ll_card_actions);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.addView(button(activity, STYLE_SECONDARY, "取消"));
+        actions.addView(button(activity, STYLE_SECONDARY, cancelText));
         actions.addView(button(activity, danger ? STYLE_DANGER : STYLE_PRIMARY, confirmText));
         wireConfirm(actions, dialog, onConfirm, onCancel);
         dialog.show();

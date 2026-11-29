@@ -12,6 +12,7 @@ import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 
 import java.io.File;
@@ -68,6 +69,8 @@ public class ImageEditActivity extends AppCompatActivity {
     private float[] cropSnapshot;
     private boolean cropping;
     private boolean busy;
+    /** 返回回调：离开前先禁用自己，交还系统默认收尾 */
+    private OnBackPressedCallback backCallback;
 
     private final ExecutorService BG = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "image-edit-bg");
@@ -121,6 +124,7 @@ public class ImageEditActivity extends AppCompatActivity {
         btnCropReset.setOnClickListener(v -> onCropReset());
         btnCropCancel.setOnClickListener(v -> exitCropMode(true));
         btnCropConfirm.setOnClickListener(v -> onCropConfirm());
+        bindBackPressed();
 
         if (savedInstanceState != null) {
             // 重建：角度、选框、是否在裁剪、以及裁剪结果的 cache 都留存过，接着编辑
@@ -456,14 +460,21 @@ public class ImageEditActivity extends AppCompatActivity {
         finish();
     }
 
-    @Override
-    public void onBackPressed() {
-        if (cropping) {
-            // 返回键先退裁剪，不直接丢掉整个编辑
-            exitCropMode(true);
-            return;
-        }
-        super.onBackPressed();
+    /** 返回统一走 OnBackPressedDispatcher，手势与按钮同链 */
+    private void bindBackPressed() {
+        backCallback = new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (cropping) {
+                    // 返回先退裁剪，不直接丢掉整个编辑
+                    exitCropMode(true);
+                    return;
+                }
+                backCallback.setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
     }
 
     // ==================== 状态 ====================

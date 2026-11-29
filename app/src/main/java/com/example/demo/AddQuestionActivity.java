@@ -23,6 +23,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
@@ -125,6 +126,8 @@ public class AddQuestionActivity extends AppCompatActivity {
     private int selectGroup = -1;
     /** 多选态下已勾选的图片路径 */
     private final ArrayList<String> selectedPaths = new ArrayList<>();
+    /** 返回回调：正常离开前先禁用自己，把收尾交还系统默认 */
+    private OnBackPressedCallback backCallback;
 
     /** 表头里图片计数左侧的撤销按钮（两组各一个，只挂操作影响的那一组） */
     private TextView btnUndoContent, btnUndoAnswer;
@@ -335,7 +338,8 @@ public class AddQuestionActivity extends AppCompatActivity {
         rvContent.setLayoutManager(new GridLayoutManager(this, spanCount));
         rvAnswer.setLayoutManager(new GridLayoutManager(this, spanCount));
 
-        findViewById(R.id.btn_back).setOnClickListener(v -> onBackPressed());
+        findViewById(R.id.btn_back).setOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
+        bindBackPressed();
         findViewById(R.id.btn_add_content_img).setOnClickListener(v -> launchGallery(GROUP_CONTENT));
         findViewById(R.id.btn_add_answer_img).setOnClickListener(v -> launchGallery(GROUP_ANSWER));
         findViewById(R.id.btn_camera_content).setOnClickListener(v -> launchCamera(GROUP_CONTENT));
@@ -1203,8 +1207,18 @@ public class AddQuestionActivity extends AppCompatActivity {
         clearDraft();
     }
 
-    @Override
-    public void onBackPressed() {
+    /** 返回统一从 OnBackPressedDispatcher 进来，手势与按钮走同一条链 */
+    private void bindBackPressed() {
+        backCallback = new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleBack();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, backCallback);
+    }
+
+    private void handleBack() {
         // 拼接没完先挡住返回，避免半路退出留下没人认领的拼图
         if (stitching) {
             Toast.makeText(this, "正在拼接，请稍候", Toast.LENGTH_SHORT).show();
@@ -1219,9 +1233,10 @@ public class AddQuestionActivity extends AppCompatActivity {
             showDiscardConfirm();
             return;
         }
-        // 真正离开页面，这一笔写操作落定
+        // 真正离开页面，这一笔写操作落定；关掉自己再派发一次，交还系统默认的收尾
         commitPending();
-        super.onBackPressed();
+        if (backCallback != null) backCallback.setEnabled(false);
+        getOnBackPressedDispatcher().onBackPressed();
     }
 
     private void showDiscardConfirm() {

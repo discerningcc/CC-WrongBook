@@ -148,6 +148,26 @@ public class BackupInspectTest {
         assertEquals(0, info.sessionCount);
     }
 
+    /** 读取失败提示带上选中文件名：选错包时一眼能看出不是这个文件的问题 */
+    @Test
+    public void inspectFailureNamesPickedFile() {
+        assertEquals("读取「未命名文档.zip」失败：不是有效的题库文件（缺少 questions.json）",
+                QuestionStorage.describeInspectFailure("未命名文档.zip",
+                        "不是有效的题库文件（缺少 questions.json）"));
+    }
+
+    /** 取不到文件名、或异常没有文案：提示仍然完整，不留空尾巴 */
+    @Test
+    public void inspectFailureFallsBackWithoutName() {
+        assertEquals("读取备份失败：zip file is empty",
+                QuestionStorage.describeInspectFailure(null, "zip file is empty"));
+        assertEquals("读取备份失败：无法读取这个文件",
+                QuestionStorage.describeInspectFailure("  ", ""));
+        // 名称两端空白要去掉，避免出现「文件名 」这种尾巴
+        assertEquals("读取「a.zip」失败：无法读取这个文件",
+                QuestionStorage.describeInspectFailure(" a.zip ", null));
+    }
+
     /** 不带进度导出：等级回 E、斩题/收藏/抽查次数清零、更新时间落到导出时刻 */
     @Test
     public void stripProgressResetsQuestionState() {

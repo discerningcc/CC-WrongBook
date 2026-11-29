@@ -997,6 +997,16 @@ public class QuestionStorage {
         }
     }
 
+    /**
+     * 读取备份失败的提示文案：带上选中的文件名（SAF 选错包时最容易被当成「包坏了」）。
+     * displayName 拿不到就退回原名，不编造文件。
+     */
+    public static String describeInspectFailure(String displayName, String detail) {
+        String d = (detail == null || detail.trim().isEmpty()) ? "无法读取这个文件" : detail.trim();
+        if (displayName == null || displayName.trim().isEmpty()) return "读取备份失败：" + d;
+        return "读取「" + displayName.trim() + "」失败：" + d;
+    }
+
     /** 从已落地的 zip 读摘要：条目不落地、不解压图片，尺寸取中央目录记录 */
     static BackupInfo inspectBackupFile(File file) throws Exception {
         ZipFile zip = new ZipFile(file);

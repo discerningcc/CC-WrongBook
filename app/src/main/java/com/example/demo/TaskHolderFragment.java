@@ -1,7 +1,9 @@
 package com.example.demo;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
@@ -56,6 +58,8 @@ public class TaskHolderFragment extends Fragment {
     Uri backupUri;
     String undoBankName;
     String errorMessage;
+    /** 本次读取的备份包显示名：只用于失败提示，选错文件时能一眼看出来 */
+    String inspectFileName;
 
     private WeakReference<Host> hostRef = new WeakReference<>(null);
 
@@ -115,6 +119,8 @@ public class TaskHolderFragment extends Fragment {
     void startInspect(Context appContext, Uri uri) {
         taskType = INSPECT;
         state = RUNNING;
+        // 文件名先取好：失败提示要带上它，用户才能判断是不是选错了包
+        inspectFileName = queryDisplayName(appContext, uri);
         progressStep = "1/2 读取文件";
         progressDetail = "正在准备…";
         progressPercent = -1;
@@ -138,10 +144,26 @@ public class TaskHolderFragment extends Fragment {
                 notifyInspectReady();
             } catch (Exception e) {
                 state = FAILED;
-                errorMessage = "读取备份失败：" + e.getMessage();
+                errorMessage = QuestionStorage.describeInspectFailure(inspectFileName, e.getMessage());
                 notifyFailure();
             }
         }).start();
+    }
+
+    /** SAF 选中文件的显示名：查不到就退回 uri 末段，都没有则返回 null（提示里不冒充文件名） */
+    private static String queryDisplayName(Context context, Uri uri) {
+        if (uri == null) return null;
+        try (Cursor c = context.getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String name = c.getString(0);
+                if (name != null && !name.trim().isEmpty()) return name.trim();
+            }
+        } catch (Exception ignored) {
+            // 查询失败就走末段名，提示不至于因此没有名字
+        }
+        String seg = uri.getLastPathSegment();
+        return (seg == null || seg.trim().isEmpty()) ? null : seg.trim();
     }
 
     void startImport(Context appContext, Uri uri) {

@@ -73,6 +73,20 @@
         android:textSize="@dimen/text_size_caption"
         android:textColor="@color/text_hint"/>
 
+    <!-- 上次覆盖还原的恢复点：7 天内可点这里退回 -->
+    <TextView
+        android:id="@+id/tv_restore_banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_home_secondary"
+        android:padding="12dp"
+        android:textSize="@dimen/text_size_body"
+        android:textColor="@color/detail_primary"
+        android:visibility="gone" />
+
     <!-- 题库列表 -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recycler_banks"

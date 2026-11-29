@@ -8,7 +8,7 @@ import androidx.fragment.app.Fragment;
 import java.lang.ref.WeakReference;
 
 /**
- * 导入 / 导出任务的 retained 容器。
+ * 导入 / 导出 / 读取备份 / 撤销还原 任务的 retained 容器。
  * 线程、进度、结果脱离 Activity 实例持有：旋转重建后由新 Activity 重新挂载，
  * 进度框按留存状态重建，已跑完的结果补弹一次；容器不持有 Activity 强引用。
  */
@@ -18,13 +18,19 @@ public class TaskHolderFragment extends Fragment {
         void showProgress(String title, String message);
         void updateProgress(int done, int total, String message);
         void onExportSuccess();
-        void onImportSuccess(QuestionBank bank, int checkinCount);
+        void onImportSuccess(QuestionBank bank, int checkinCount, boolean overwritten);
+        /** 备份包读完了，可以弹「覆盖 / 另存」选择了 */
+        void onInspectReady(QuestionStorage.BackupInfo info, Uri uri);
+        /** 撤销还原完成 */
+        void onUndoSuccess(String bankName);
         void onFailure(String message);
     }
 
     static final int NONE = 0;
     static final int EXPORT = 1;
     static final int IMPORT = 2;
+    static final int INSPECT = 3;
+    static final int UNDO = 4;
 
     static final int IDLE = 0;
     static final int RUNNING = 1;
@@ -38,6 +44,10 @@ public class TaskHolderFragment extends Fragment {
     String progressMessage = "";
     QuestionBank importedBank;
     int importedCheckinCount = 0;
+    boolean importedOverwritten = false;
+    QuestionStorage.BackupInfo backupInfo;
+    Uri backupUri;
+    String undoBankName;
     String errorMessage;
 
     private WeakReference<Host> hostRef = new WeakReference<>(null);
@@ -73,6 +83,8 @@ public class TaskHolderFragment extends Fragment {
         progressMessage = "正在准备…";
         errorMessage = null;
         importedBank = null;
+        backupInfo = null;
+        backupUri = null;
         new Thread(() -> {
             try {
                 QuestionStorage.exportBankToUri(appContext, bankId, uri, (d, t) -> {
@@ -91,7 +103,39 @@ public class TaskHolderFragment extends Fragment {
         }).start();
     }
 
+    /** 先只看一眼备份包：拿到题库名、题量、图量，供「覆盖 / 另存」选择 */
+    void startInspect(Context appContext, Uri uri) {
+        taskType = INSPECT;
+        state = RUNNING;
+        done = 0;
+        total = 0;
+        progressMessage = "正在检查题库文件…";
+        errorMessage = null;
+        backupInfo = null;
+        backupUri = null;
+        Host h = host();
+        if (h != null) h.showProgress("正在读取备份…", progressMessage);
+        new Thread(() -> {
+            try {
+                QuestionStorage.BackupInfo info = QuestionStorage.inspectBackup(appContext, uri);
+                backupInfo = info;
+                backupUri = uri;
+                state = DONE;
+                notifyInspectReady();
+            } catch (Exception e) {
+                state = FAILED;
+                errorMessage = "读取备份失败：" + e.getMessage();
+                notifyFailure();
+            }
+        }).start();
+    }
+
     void startImport(Context appContext, Uri uri) {
+        startImport(appContext, uri, null);
+    }
+
+    /** overwriteBankId 非空即为覆盖还原 */
+    void startImport(Context appContext, Uri uri, String overwriteBankId) {
         taskType = IMPORT;
         state = RUNNING;
         done = 0;
@@ -100,26 +144,64 @@ public class TaskHolderFragment extends Fragment {
         errorMessage = null;
         importedBank = null;
         importedCheckinCount = 0;
+        importedOverwritten = overwriteBankId != null;
+        backupInfo = null;   // 选择已经做出，摘要不再需要
+        backupUri = null;
         Host h = host();
         if (h != null) h.showProgress(titleForTask(), progressMessage);
         new Thread(() -> {
             try {
-                QuestionStorage.ImportResult result = QuestionStorage.importBankWithResult(appContext, uri, (d, t) -> {
-                    done = d;
-                    total = t;
-                    progressMessage = t > 0 ? "正在导入 " + d + " / " + t : "正在解压文件…";
-                    notifyProgress();
-                });
+                QuestionStorage.ImportResult result = QuestionStorage.importBankWithResult(
+                        appContext, uri, (d, t) -> {
+                            done = d;
+                            total = t;
+                            progressMessage = t > 0 ? "正在导入 " + d + " / " + t : "正在解压文件…";
+                            notifyProgress();
+                        }, overwriteBankId);
                 importedBank = result.bank;
                 importedCheckinCount = result.checkinCount;
+                importedOverwritten = result.overwritten;
                 state = DONE;
                 notifyImportSuccess();
             } catch (Exception e) {
                 state = FAILED;
-                errorMessage = "导入失败：" + e.getMessage();
+                errorMessage = (overwriteBankId != null ? "覆盖失败：" : "导入失败：") + e.getMessage();
                 notifyFailure();
             }
         }).start();
+    }
+
+    void startUndo(Context appContext) {
+        taskType = UNDO;
+        state = RUNNING;
+        done = 0;
+        total = 0;
+        progressMessage = "正在恢复题库…";
+        errorMessage = null;
+        undoBankName = null;
+        Host h = host();
+        if (h != null) h.showProgress("正在撤销还原…", progressMessage);
+        new Thread(() -> {
+            try {
+                QuestionStorage.RestorePoint point = QuestionStorage.getPendingRestore(appContext);
+                String name = point == null ? "" : point.bankName;
+                QuestionStorage.undoLastRestore(appContext);
+                undoBankName = name;
+                state = DONE;
+                notifyUndoSuccess();
+            } catch (Exception e) {
+                state = FAILED;
+                errorMessage = "撤销失败：" + e.getMessage();
+                notifyFailure();
+            }
+        }).start();
+    }
+
+    /** 用户放弃「覆盖 / 另存」选择时调用：把留存的备份摘要清掉，旋转后不再重弹 */
+    void clearInspect() {
+        backupInfo = null;
+        backupUri = null;
+        if (state == DONE && taskType == INSPECT) clearResult();
     }
 
     /** Activity 挂载后调用：按留存状态重建进度框，或补弹已完成的结果。 */
@@ -136,11 +218,16 @@ public class TaskHolderFragment extends Fragment {
             if (h != null) {
                 if (taskType == EXPORT) {
                     h.onExportSuccess();
+                } else if (taskType == INSPECT) {
+                    h.onInspectReady(backupInfo, backupUri);
+                } else if (taskType == UNDO) {
+                    h.onUndoSuccess(undoBankName);
                 } else {
-                    h.onImportSuccess(importedBank, importedCheckinCount);
+                    h.onImportSuccess(importedBank, importedCheckinCount, importedOverwritten);
                 }
             }
-            clearResult();
+            if (taskType != INSPECT) clearResult();   // 备份摘要要留到用户做出选择
+            else state = IDLE;
         } else if (state == FAILED) {
             Host h = host();
             if (h != null) {
@@ -151,7 +238,16 @@ public class TaskHolderFragment extends Fragment {
     }
 
     private String titleForTask() {
-        return taskType == IMPORT ? "正在导入题库…" : "正在导出题库…";
+        switch (taskType) {
+            case IMPORT:
+                return "正在导入题库…";
+            case INSPECT:
+                return "正在读取备份…";
+            case UNDO:
+                return "正在撤销还原…";
+            default:
+                return "正在导出题库…";
+        }
     }
 
     private void clearResult() {
@@ -160,6 +256,8 @@ public class TaskHolderFragment extends Fragment {
         errorMessage = null;
         importedBank = null;
         importedCheckinCount = 0;
+        importedOverwritten = false;
+        undoBankName = null;
     }
 
     private void notifyProgress() {
@@ -174,7 +272,17 @@ public class TaskHolderFragment extends Fragment {
 
     private void notifyImportSuccess() {
         Host h = host();
-        if (h != null) h.onImportSuccess(importedBank, importedCheckinCount);
+        if (h != null) h.onImportSuccess(importedBank, importedCheckinCount, importedOverwritten);
+    }
+
+    private void notifyInspectReady() {
+        Host h = host();
+        if (h != null) h.onInspectReady(backupInfo, backupUri);
+    }
+
+    private void notifyUndoSuccess() {
+        Host h = host();
+        if (h != null) h.onUndoSuccess(undoBankName);
     }
 
     private void notifyFailure() {

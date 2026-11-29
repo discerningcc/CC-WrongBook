@@ -5,6 +5,7 @@ import android.app.ProgressDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.StatFs;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -46,6 +47,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private static final int STAGE_RENAME = 2;
     private static final int STAGE_DELETE = 3;
     private static final int STAGE_NEW = 4;
+    private static final int STAGE_RESTORE = 5;
 
     private final ActivityResultLauncher<Intent> importLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -59,6 +61,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private TaskHolderFragment holder;
     private ProgressDialog pd;
     private String pendingExportBankId;
+    private TextView restoreBanner;
 
     // 弹窗留存：记录当前开着哪一种，旋转（仅配置变更）时在重建后按题库 id 重弹
     private Dialog currentDialog;
@@ -77,6 +80,8 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
         recycler.setLayoutManager(new LinearLayoutManager(this));
         adapter = new BankAdapter();
         recycler.setAdapter(adapter);
+        restoreBanner = findViewById(R.id.tv_restore_banner);
+        restoreBanner.setOnClickListener(v -> confirmUndoRestore());
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_new_bank).setOnClickListener(v -> showNewBankDialog());
@@ -115,6 +120,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     protected void onResume() {
         super.onResume();
         loadBanks();
+        refreshRestoreBanner();
         holder.bindHost(this);
         scheduleRestoreDialog();
     }
@@ -302,6 +308,13 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             showNewBankDialog(text);
             return;
         }
+        if (stage == STAGE_RESTORE) {
+            // 备份摘要留在 retained 容器里，旋转后按它重弹候选列表
+            if (holder.backupInfo != null && holder.backupUri != null) {
+                showRestoreChoice(holder.backupInfo, holder.backupUri);
+            }
+            return;
+        }
         QuestionStorage.BankInfo info = findBank(bankId);
         if (info == null) return;
         switch (stage) {
@@ -334,13 +347,105 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     private void onImportResult(int resultCode, Intent data) {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        holder.startImport(getApplicationContext(), data.getData());
+        // 先只读摘要：同名题库要弹「覆盖 / 另存」，不同名直接走原来的导入
+        holder.startInspect(getApplicationContext(), data.getData());
     }
 
     private void onExportResult(int resultCode, Intent data) {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         if (pendingExportBankId == null) return;
         holder.startExport(getApplicationContext(), pendingExportBankId, data.getData());
+    }
+
+    // ==================== 覆盖还原 ====================
+
+    /** 备份包读完后：同名题库列出来让用户选，没有同名就直接按老流程导入成新题库 */
+    private void showRestoreChoice(QuestionStorage.BackupInfo info, Uri uri) {
+        List<QuestionStorage.BankInfo> candidates = QuestionStorage.findRestoreCandidates(this, info);
+        if (candidates.isEmpty()) {
+            holder.startImport(getApplicationContext(), uri);
+            return;
+        }
+        StringBuilder message = new StringBuilder("备份「")
+                .append(info.name == null ? "未命名题库" : info.name)
+                .append("」：").append(info.questionCount).append(" 题");
+        if (info.imageCount > 0) message.append(" / ").append(info.imageCount).append(" 图");
+        if (info.exportedAt > 0) message.append("\n导出于 ").append(formatTime(info.exportedAt));
+
+        String[] labels = new String[candidates.size() + 1];
+        Runnable[] runs = new Runnable[labels.length];
+        int[] styles = new int[labels.length];
+        for (int i = 0; i < candidates.size(); i++) {
+            final QuestionStorage.BankInfo target = candidates.get(i);
+            labels[i] = "覆盖「" + target.name + "」· 本机 " + target.count + " 题";
+            styles[i] = i == 0 ? AppDialog.STYLE_PRIMARY : AppDialog.STYLE_SECONDARY;
+            runs[i] = () -> confirmOverwrite(info, uri, target);
+        }
+        labels[candidates.size()] = "另存为新题库";
+        styles[candidates.size()] = AppDialog.STYLE_SECONDARY;
+        runs[candidates.size()] = () -> holder.startImport(getApplicationContext(), uri);
+
+        Dialog dialog = AppDialog.actions(this, "检测到同名题库", message.toString(),
+                labels, runs, styles, () -> holder.clearInspect());
+        trackDialog(STAGE_RESTORE, null, dialog);
+    }
+
+    /** 覆盖前二次确认：写清题数差、进度会回退，以及 7 天撤销入口 */
+    private void confirmOverwrite(QuestionStorage.BackupInfo info, Uri uri, QuestionStorage.BankInfo target) {
+        if (!checkSpace(info)) return;
+        StringBuilder message = new StringBuilder("本机「").append(target.name).append("」现在 ")
+                .append(target.count).append(" 题；备份是 ").append(info.questionCount).append(" 题");
+        if (info.exportedAt > 0) message.append("（导出于 ").append(formatTime(info.exportedAt)).append("）");
+        message.append("。\n覆盖后复习进度回到导出时点，导出之后新增或改动的题目会丢。");
+        message.append("\n7 天内可在本页顶部撤销。");
+        AppDialog.confirm(this, "覆盖「" + target.name + "」", message.toString(), "覆盖", true,
+                () -> holder.startImport(getApplicationContext(), uri, target.id));
+    }
+
+    /** 解压新图前先看空间：不够就停在确认之前，别等写了一半才失败 */
+    private boolean checkSpace(QuestionStorage.BackupInfo info) {
+        if (info.imageBytes <= 0) return true;   // 包内没记录大小，读不到就不拦
+        long need = info.imageBytes + 50L * 1024 * 1024;
+        long free = freeBytes();
+        if (free <= 0 || free >= need) return true;
+        AppDialog.info(this, "空间不足",
+                "覆盖需要先解压约 " + formatMb(info.imageBytes) + " 图片，当前可用 " + formatMb(free)
+                        + "。清理出空间后再试。");
+        return false;
+    }
+
+    private long freeBytes() {
+        try {
+            StatFs stat = new StatFs(getFilesDir().getAbsolutePath());
+            return stat.getAvailableBytes();
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private String formatMb(long bytes) {
+        return (bytes / (1024 * 1024)) + "MB";
+    }
+
+    private void refreshRestoreBanner() {
+        QuestionStorage.RestorePoint point = QuestionStorage.getPendingRestore(this);
+        if (point == null) {
+            restoreBanner.setVisibility(View.GONE);
+            return;
+        }
+        restoreBanner.setVisibility(View.VISIBLE);
+        restoreBanner.setText("上次覆盖：「" + point.bankName + "」，剩 " + point.remainingDays + " 天 · 撤销");
+    }
+
+    private void confirmUndoRestore() {
+        QuestionStorage.RestorePoint point = QuestionStorage.getPendingRestore(this);
+        if (point == null) {
+            refreshRestoreBanner();
+            return;
+        }
+        AppDialog.confirm(this, "撤销覆盖",
+                "把「" + point.bankName + "」恢复到覆盖前的 " + point.questionCount + " 题？\n本次导入新增的图片会一并删除。",
+                "撤销", true, () -> holder.startUndo(getApplicationContext()));
     }
 
     // ==================== TaskHolderFragment.Host 回调（主线程） ====================
@@ -382,13 +487,24 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     }
 
     @Override
-    public void onImportSuccess(QuestionBank bank, int checkinCount) {
+    public void onImportSuccess(QuestionBank bank, int checkinCount, boolean overwritten) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
             loadBanks();
-            StringBuilder message = new StringBuilder("题库「")
-                    .append(bank.name).append("」已导入（")
+            refreshRestoreBanner();
+            StringBuilder message = new StringBuilder();
+            if (overwritten) {
+                message.append("「").append(bank.name).append("」已恢复为备份内容（")
+                        .append(bank.questions.size()).append(" 题）");
+                if (checkinCount > 0) {
+                    message.append("\n同时补回 ").append(checkinCount).append(" 条打卡记录");
+                }
+                message.append("\n如需退回覆盖前的版本，7 天内在本页顶部点撤销。");
+                AppDialog.info(this, "已覆盖", message.toString());
+                return;
+            }
+            message.append("题库「").append(bank.name).append("」已导入（")
                     .append(bank.questions.size()).append(" 题）");
             if (checkinCount > 0) {
                 message.append("\n同时补回 ").append(checkinCount).append(" 条打卡记录");
@@ -399,6 +515,27 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
                 Toast.makeText(this, "已切换到：" + bank.name, Toast.LENGTH_SHORT).show();
                 finish();
             });
+        });
+    }
+
+    @Override
+    public void onInspectReady(QuestionStorage.BackupInfo info, Uri uri) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            dismissProgress();
+            if (info == null || uri == null) return;
+            showRestoreChoice(info, uri);
+        });
+    }
+
+    @Override
+    public void onUndoSuccess(String bankName) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            dismissProgress();
+            loadBanks();
+            refreshRestoreBanner();
+            Toast.makeText(this, "已撤销，题库回到覆盖前", Toast.LENGTH_SHORT).show();
         });
     }
 

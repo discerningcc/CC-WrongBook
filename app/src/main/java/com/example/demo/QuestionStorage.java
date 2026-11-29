@@ -72,6 +72,11 @@ public class QuestionStorage {
     private static final String IMAGES_DIR = "images";
     private static final String EXPORT_JSON = "questions.json";
     private static final String CHECKINS_JSON = "checkins.json";
+    /** 覆盖还原的恢复点目录（在 saves/ 下），与题库 json 同级但不参与列表扫描 */
+    private static final String RESTORE_DIR = ".restore";
+    private static final String RESTORE_FILE = "restore.json";
+    /** 恢复点有效天数：这期间旧题库的图留着不删，过期才交给孤儿清扫 */
+    private static final long RESTORE_TTL_MS = 7L * 24 * 3600 * 1000;
 
     /** 当前题库缓存（含题目列表） */
     private static QuestionBank cacheBank = null;
@@ -171,6 +176,13 @@ public class QuestionStorage {
         }
         File[] imgs = imagesDir.listFiles();
         if (imgs == null) return;
+        // 覆盖还原的恢复点还活着时，旧题库的图先留着不删，过期后自然进清扫
+        RestoreStash stash = readRestoreStash(context);
+        if (stash != null && RestoreMatch.isRestoreAlive(stash.expireAt, System.currentTimeMillis())) {
+            addKeptPath(kept, stash.retiredImages);
+        } else if (stash != null) {
+            deleteRecursive(restoreDir(context));
+        }
         for (File img : imgs) {
             if (!img.isFile()) continue;
             String canonical;
@@ -675,6 +687,9 @@ public class QuestionStorage {
             pendingWrites.remove(bankId);
         }
         bankFile(context, bankId).delete();
+        // 被删的题库正好是恢复点的对象：恢复点一并作废，别让「撤销」把已删题库拉回来
+        RestoreStash stash = readRestoreStash(context);
+        if (stash != null && bankId.equals(stash.bankId)) deleteRecursive(restoreDir(context));
         if (bankId.equals(readCurrentBankId(context))) {
             setCurrentBankId(context, null);
             cacheBank = null;
@@ -702,6 +717,7 @@ public class QuestionStorage {
         exportBank.name = b.name;
         exportBank.createdAt = b.createdAt;
         exportBank.updatedAt = b.updatedAt;
+        exportBank.exportedAt = System.currentTimeMillis();
         exportBank.questions = new ArrayList<>();
 
         // 绝对路径 → zip 内相对路径（images/文件名）
@@ -759,6 +775,93 @@ public class QuestionStorage {
     public static class ImportResult {
         public QuestionBank bank;
         public int checkinCount;
+        /** 是否走了覆盖还原（界面据此换成功文案） */
+        public boolean overwritten;
+    }
+
+    /** 备份包摘要：不改本机任何文件，只读一遍 zip 条目与 questions.json */
+    public static class BackupInfo {
+        public String bankId;
+        public String name;
+        public long exportedAt;
+        public int questionCount;
+        public int imageCount;
+        /** 解压后图片总字节；zip 未记录大小时为 -1（空间检查据此跳过） */
+        public long imageBytes;
+        public boolean overwrite;
+    }
+
+    /**
+     * 读取备份包摘要，用于「同名题库 → 覆盖 / 另存」这一层选择。
+     * 不落地任何文件：解析失败、缺 questions.json 都在这里拦掉。
+     */
+    public static BackupInfo inspectBackup(Context context, Uri uri) throws Exception {
+        BackupInfo info = new BackupInfo();
+        String json = null;
+        InputStream is = context.getContentResolver().openInputStream(uri);
+        if (is == null) throw new Exception("无法读取所选文件");
+        ZipInputStream zis = new ZipInputStream(is);
+        try {
+            ZipEntry entry;
+            long bytes = 0;
+            int imageEntries = 0;
+            boolean sizeUnknown = false;
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (EXPORT_JSON.equals(name)) {
+                    json = readEntryText(zis);
+                } else if (name.startsWith("images/") && !entry.isDirectory()) {
+                    imageEntries++;
+                    if (entry.getSize() > 0) bytes += entry.getSize();
+                    else sizeUnknown = true;
+                }
+                zis.closeEntry();
+            }
+            if (json == null) throw new Exception("不是有效的题库文件（缺少 questions.json）");
+            QuestionBank bank = new Gson().fromJson(json, QuestionBank.class);
+            if (bank == null || bank.questions == null) throw new Exception("题库文件解析失败");
+            info.bankId = bank.id;
+            info.name = bank.name;
+            info.exportedAt = bank.exportedAt;
+            info.questionCount = bank.questions.size();
+
+            // 图片数以 questions.json 实际引用为准（zip 里可能残留没引用的条目）
+            java.util.Set<String> distinct = new HashSet<>();
+            for (Question q : bank.questions) {
+                if (q == null) continue;
+                addDistinct(distinct, q.contentImages);
+                addDistinct(distinct, q.answerImages);
+            }
+            info.imageCount = distinct.size();
+            info.imageBytes = sizeUnknown ? -1 : bytes;
+            if (imageEntries == 0 && info.imageCount > 0) info.imageBytes = -1;
+            return info;
+        } finally {
+            try {
+                zis.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private static void addDistinct(Set<String> set, Collection<String> paths) {
+        if (paths == null) return;
+        for (String p : paths) {
+            if (p != null && !p.isEmpty()) set.add(p);
+        }
+    }
+
+    private static String readEntryText(ZipInputStream zis) throws IOException {
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int len;
+        while ((len = zis.read(buf)) != -1) bos.write(buf, 0, len);
+        return new String(bos.toByteArray(), "UTF-8");
+    }
+
+    /** 备份包能覆盖的本机题库：同 id 优先，其次同名（多份时都列出来交给界面选） */
+    public static List<BankInfo> findRestoreCandidates(Context context, BackupInfo info) {
+        return RestoreMatch.pickCandidates(listBanks(context), info.bankId, info.name);
     }
 
     /** 导入 zip 题库文件（重名自动加「（2）」），返回导入后的题库 */
@@ -773,6 +876,16 @@ public class QuestionStorage {
 
     /** 导入 zip 题库文件，返回题库本体与并入打卡条数。 */
     public static ImportResult importBankWithResult(Context context, Uri uri, ProgressListener listener) throws Exception {
+        return importBankWithResult(context, uri, listener, null);
+    }
+
+    /**
+     * 导入 zip；overwriteBankId 非空时按「覆盖还原」处理：沿用本机题库的 id、名称与创建时间，
+     * 覆盖前归档该题库的 ACTIVE 会话并写入 7 天恢复点（旧题图片延迟删除）。
+     */
+    public static ImportResult importBankWithResult(Context context, Uri uri, ProgressListener listener,
+                                                    String overwriteBankId) throws Exception {
+        if (overwriteBankId != null) flush(context);   // 旧题库的未落盘改动先写完，读到的才是最新一份
         File tmpDir = new File(context.getCacheDir(), "import_" + System.currentTimeMillis());
         tmpDir.mkdirs();
         try {
@@ -840,11 +953,25 @@ public class QuestionStorage {
             QuestionBank bank = new Gson().fromJson(readFile(jsonFile), QuestionBank.class);
             if (bank == null || bank.questions == null) throw new Exception("题库文件解析失败");
 
-            bank.name = uniqueBankName(context, resolveImportBaseName(context, uri, bank.name));
-            bank.id = UUID.randomUUID().toString();
-            long now = System.currentTimeMillis();
-            bank.createdAt = now;
-            bank.updatedAt = now;
+            QuestionBank oldBank = null;
+            if (overwriteBankId != null) {
+                oldBank = readBankFile(bankFile(context, overwriteBankId));
+                if (oldBank == null) throw new Exception("要覆盖的题库已不存在");
+                bank.id = oldBank.id;
+                bank.name = oldBank.name;
+                bank.createdAt = oldBank.createdAt;
+                long now = System.currentTimeMillis();
+                bank.updatedAt = now;
+                // 会话里记的是题 id + 进度，覆盖后这些题可能已不在，先把这一轮归档掉
+                ReviewSession active = SessionStorage.getActive(context, oldBank.id);
+                if (active != null) SessionStorage.archive(context, active, ReviewSession.STATUS_ABANDONED);
+            } else {
+                bank.name = uniqueBankName(context, resolveImportBaseName(context, uri, bank.name));
+                bank.id = UUID.randomUUID().toString();
+                long now = System.currentTimeMillis();
+                bank.createdAt = now;
+                bank.updatedAt = now;
+            }
 
             // 图片重写：zip 内相对路径 → 本机私有目录绝对路径（加题库 id 前缀防重名）
             File imagesDir = context.getDir(IMAGES_DIR, Context.MODE_PRIVATE);
@@ -872,12 +999,152 @@ public class QuestionStorage {
             }
 
             writeBankNow(context, bank);
+            if (oldBank != null) {
+                // 覆盖成功后才写恢复点：万一写库失败，旧题库与旧图都还在，不需要撤销入口
+                writeRestoreStash(context, oldBank);
+                synchronized (WRITE_LOCK) {
+                    pendingWrites.remove(bank.id);
+                }
+                if (bank.id.equals(readCurrentBankId(context))) cacheBank = bank;
+            }
             ImportResult result = new ImportResult();
             result.bank = bank;
+            result.overwritten = oldBank != null;
             result.checkinCount = Math.max(0, checkinCount);
             return result;
         } finally {
             deleteRecursive(tmpDir);
+        }
+    }
+
+    // ==================== 覆盖还原的恢复点 ====================
+
+    /** 恢复点摘要（界面显示「上次覆盖：数学，剩 6 天」） */
+    public static class RestorePoint {
+        public String bankId;
+        public String bankName;
+        public int questionCount;
+        public long coveredAt;
+        public long expireAt;
+        public int remainingDays;
+    }
+
+    /** 恢复点落盘结构：旧题库整份 + 旧图清单（7 天内清扫跳过这些图） */
+    static class RestoreStash {
+        public long coveredAt;
+        public long expireAt;
+        public String bankId;
+        public String bankName;
+        public int questionCount;
+        public List<String> retiredImages = new ArrayList<>();
+        public QuestionBank bank;
+    }
+
+    private static File restoreDir(Context context) {
+        return new File(savesDir(context), RESTORE_DIR);
+    }
+
+    private static File restoreFile(Context context) {
+        return new File(restoreDir(context), RESTORE_FILE);
+    }
+
+    private static void writeRestoreStash(Context context, QuestionBank oldBank) {
+        RestoreStash stash = new RestoreStash();
+        stash.coveredAt = System.currentTimeMillis();
+        stash.expireAt = stash.coveredAt + RESTORE_TTL_MS;
+        stash.bankId = oldBank.id;
+        stash.bankName = oldBank.name;
+        stash.questionCount = oldBank.questions == null ? 0 : oldBank.questions.size();
+        stash.retiredImages = imagePathsOf(oldBank);
+        stash.bank = oldBank;
+
+        File dir = restoreDir(context);
+        deleteRecursive(dir);
+        dir.mkdirs();
+        File tmp = new File(dir, RESTORE_FILE + ".tmp");
+        try {
+            FileOutputStream fos = new FileOutputStream(tmp);
+            try {
+                fos.write(new Gson().toJson(stash).getBytes("UTF-8"));
+            } finally {
+                fos.close();
+            }
+            if (!tmp.renameTo(restoreFile(context))) throw new IOException("rename failed");
+        } catch (IOException e) {
+            tmp.delete();
+            Log.e(TAG, "write restore stash failed", e);
+        }
+    }
+
+    private static RestoreStash readRestoreStash(Context context) {
+        File f = restoreFile(context);
+        if (!f.exists()) return null;
+        try {
+            return new Gson().fromJson(readFile(f), RestoreStash.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 当前可撤销的恢复点；过期自动清掉（图随即交给孤儿清扫） */
+    public static RestorePoint getPendingRestore(Context context) {
+        RestoreStash stash = readRestoreStash(context);
+        if (stash == null || stash.bank == null) return null;
+        long now = System.currentTimeMillis();
+        if (!RestoreMatch.isRestoreAlive(stash.expireAt, now)) {
+            deleteRecursive(restoreDir(context));
+            return null;
+        }
+        RestorePoint p = new RestorePoint();
+        p.bankId = stash.bankId;
+        p.bankName = stash.bankName;
+        p.questionCount = stash.questionCount;
+        p.coveredAt = stash.coveredAt;
+        p.expireAt = stash.expireAt;
+        p.remainingDays = RestoreMatch.remainingDays(stash.expireAt, now);
+        return p;
+    }
+
+    /** 撤销上一次覆盖还原：删掉本次导入新增的图，把旧题库写回去，然后清掉恢复点 */
+    public static void undoLastRestore(Context context) throws Exception {
+        flush(context);
+        RestoreStash stash = readRestoreStash(context);
+        if (stash == null || stash.bank == null) throw new Exception("没有可撤销的还原");
+        QuestionBank restored = stash.bank;
+        restored.updatedAt = System.currentTimeMillis();
+
+        QuestionBank current = readBankFile(bankFile(context, stash.bankId));
+        List<String> nowPaths = current == null ? new ArrayList<>() : imagePathsOf(current);
+        List<String> keepPaths = imagePathsOf(restored);
+        File imagesDir = context.getDir(IMAGES_DIR, Context.MODE_PRIVATE);
+        for (String p : RestoreMatch.difference(nowPaths, keepPaths)) {
+            deleteImage(context, imagesDir, p);
+        }
+
+        writeBankNow(context, restored);
+        synchronized (WRITE_LOCK) {
+            pendingWrites.remove(restored.id);
+        }
+        if (restored.id.equals(readCurrentBankId(context))) cacheBank = restored;
+        deleteRecursive(restoreDir(context));
+    }
+
+    private static List<String> imagePathsOf(QuestionBank bank) {
+        List<String> out = new ArrayList<>();
+        if (bank == null || bank.questions == null) return out;
+        Set<String> seen = new HashSet<>();
+        for (Question q : bank.questions) {
+            if (q == null) continue;
+            collectImagePaths(out, seen, q.contentImages);
+            collectImagePaths(out, seen, q.answerImages);
+        }
+        return out;
+    }
+
+    private static void collectImagePaths(List<String> out, Set<String> seen, Collection<String> paths) {
+        if (paths == null) return;
+        for (String p : paths) {
+            if (p != null && !p.isEmpty() && seen.add(p)) out.add(p);
         }
     }
 
@@ -1354,6 +1621,7 @@ public class QuestionStorage {
         copy.name = src.name;
         copy.createdAt = src.createdAt;
         copy.updatedAt = src.updatedAt;
+        copy.exportedAt = src.exportedAt;
         copy.questions = new ArrayList<>();
         if (src.questions != null) {
             for (Question q : src.questions) {

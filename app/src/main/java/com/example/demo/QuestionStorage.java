@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -34,6 +35,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
@@ -701,9 +703,12 @@ public class QuestionStorage {
         }
     }
 
-    /** 进度回调（在后台线程调用，done=已完成数量，total=总数量） */
+    /**
+     * 进度回调（后台线程调用）：step 是阶段文案（如「2/4 解压内容」），
+     * percent 为 0~100，小于 0 表示总量未知，交界面走不确定态；detail 是明细（已处理多少 MB / 多少个）。
+     */
     public interface ProgressListener {
-        void onProgress(int done, int total);
+        void onProgress(String step, int percent, String detail);
     }
 
     /** 导出可选内容：复习进度（每题等级/斩题/收藏/次数）、打卡日历、复习会话历史 */
@@ -818,12 +823,20 @@ public class QuestionStorage {
             exportBank.updatedAt = exportBank.exportedAt;
         }
 
-        // 统计实际存在的图片数（用于进度）
+        // 统计实际存在的图片数与自己大小（进度按字节走，大图也不会一格卡住）
         int total = 0;
+        long totalBytes = 0;
         for (String p : imageMap.keySet()) {
-            if (new File(p).exists()) total++;
+            File f = new File(p);
+            if (f.exists()) {
+                total++;
+                totalBytes += f.length();
+            }
         }
-        if (listener != null) listener.onProgress(0, total);
+        if (listener != null) {
+            listener.onProgress("正在打包内容", percentOf(0, totalBytes),
+                    sizeDetail("已写入", 0, totalBytes) + " · 0 / " + total + " 张图片");
+        }
 
         String checkinsJson = opts.checkins ? CheckinStorage.exportJson(context) : "";
         List<ReviewSession> sessions = new ArrayList<>();
@@ -872,9 +885,11 @@ public class QuestionStorage {
             }
 
             int done = 0;
+            long writtenBytes = 0;
             for (Map.Entry<String, String> e : imageMap.entrySet()) {
                 File f = new File(e.getKey());
                 if (!f.exists()) continue;
+                long size = f.length();
                 zos.putNextEntry(new ZipEntry(e.getValue()));
                 FileInputStream fis = new FileInputStream(f);
                 try {
@@ -886,7 +901,11 @@ public class QuestionStorage {
                 }
                 zos.closeEntry();
                 done++;
-                if (listener != null) listener.onProgress(done, total);
+                writtenBytes += size;
+                if (listener != null) {
+                    listener.onProgress("正在打包内容", percentOf(writtenBytes, totalBytes),
+                            sizeDetail("已写入", writtenBytes, totalBytes) + " · " + done + " / " + total + " 张图片");
+                }
             }
         } finally {
             zos.close();
@@ -952,13 +971,66 @@ public class QuestionStorage {
      * 不落地任何文件：解析失败、缺 questions.json 都在这里拦掉。
      */
     public static BackupInfo inspectBackup(Context context, Uri uri) throws Exception {
-        InputStream is = context.getContentResolver().openInputStream(uri);
-        if (is == null) throw new Exception("无法读取所选文件");
+        return inspectBackup(context, uri, null);
+    }
+
+    /**
+     * 带进度的检查：SAF 流不可回退，先整份复制到缓存文件（按字节报进度），
+     * 再用 ZipFile 读中央目录——只读条目表与三个小 JSON，不再把图片解压一遍。
+     */
+    public static BackupInfo inspectBackup(Context context, Uri uri, ProgressListener listener)
+            throws Exception {
+        File tmp = new File(context.getCacheDir(), "inspect_" + System.currentTimeMillis() + ".zip");
         try {
-            return inspectBackupStream(is);
+            copyUriToFile(context, uri, tmp, listener, "1/2 读取文件");
+            if (listener != null) {
+                listener.onProgress("2/2 检查备份", -1, "正在读取包内容…");
+            }
+            BackupInfo info = inspectBackupFile(tmp);
+            if (listener != null) {
+                listener.onProgress("2/2 检查备份", 100,
+                        "已识别 " + info.questionCount + " 题 · " + info.sessionCount + " 条记录");
+            }
+            return info;
+        } finally {
+            if (tmp.exists()) tmp.delete();
+        }
+    }
+
+    /** 从已落地的 zip 读摘要：条目不落地、不解压图片，尺寸取中央目录记录 */
+    static BackupInfo inspectBackupFile(File file) throws Exception {
+        ZipFile zip = new ZipFile(file);
+        try {
+            String json = null;
+            String manifestText = null;
+            String checkinsText = null;
+            int sessionEntries = 0;
+            int imageEntries = 0;
+            long bytes = 0;
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory()) continue;
+                String name = entry.getName();
+                if (EXPORT_JSON.equals(name)) {
+                    json = readEntryText(zip, entry);
+                } else if (MANIFEST_JSON.equals(name)) {
+                    manifestText = readEntryText(zip, entry);
+                } else if (CHECKINS_JSON.equals(name)) {
+                    checkinsText = readEntryText(zip, entry);
+                } else if (name.startsWith(SESSIONS_PREFIX)) {
+                    sessionEntries++;
+                } else if (name.startsWith("images/")) {
+                    imageEntries++;
+                    long size = entry.getSize();
+                    if (size > 0) bytes += size;
+                }
+            }
+            return buildBackupInfo(json, manifestText, checkinsText,
+                    sessionEntries, imageEntries, bytes);
         } finally {
             try {
-                is.close();
+                zip.close();
             } catch (IOException ignored) {
             }
         }
@@ -966,7 +1038,6 @@ public class QuestionStorage {
 
     /** 与 inspectBackup 同口径，但只吃流，便于单测直接喂一个自造 zip */
     static BackupInfo inspectBackupStream(InputStream is) throws Exception {
-        BackupInfo info = new BackupInfo();
         String json = null;
         String manifestText = null;
         String checkinsText = null;
@@ -994,53 +1065,62 @@ public class QuestionStorage {
                 }
                 zis.closeEntry();
             }
-            if (json == null) throw new Exception("不是有效的题库文件（缺少 questions.json）");
-            QuestionBank bank = new Gson().fromJson(json, QuestionBank.class);
-            if (bank == null || bank.questions == null) throw new Exception("题库文件解析失败");
-            info.bankId = bank.id;
-            info.name = bank.name;
-            info.exportedAt = bank.exportedAt;
-            info.questionCount = bank.questions.size();
-            // 老包没有清单：按旧口径「带进度、带日历（有条目才算）、不带会话」
-            info.hasProgress = true;
-            info.hasCheckins = checkinsText != null;
-            info.hasSessions = false;
-            if (manifestText != null) {
-                try {
-                    com.google.gson.JsonObject mo =
-                            com.google.gson.JsonParser.parseString(manifestText).getAsJsonObject();
-                    info.hasProgress = !mo.has("hasProgress") || mo.get("hasProgress").getAsBoolean();
-                    info.hasCheckins = checkinsText != null
-                            && (!mo.has("hasCheckins") || mo.get("hasCheckins").getAsBoolean());
-                    info.hasSessions = sessionEntries > 0
-                            && (!mo.has("hasSessions") || mo.get("hasSessions").getAsBoolean());
-                } catch (Exception ignored) {
-                    // 清单坏了就按老包口径，不影响导入
-                }
-            }
-            info.sessionCount = info.hasSessions ? sessionEntries : 0;
-            info.checkinDates = info.hasCheckins
-                    ? CheckinStorage.dateKeysOf(checkinsText)
-                    : new java.util.ArrayList<String>();
-            info.checkinCount = info.checkinDates.size();
-
-            // 图片数以 questions.json 实际引用为准（zip 里可能残留没引用的条目）
-            java.util.Set<String> distinct = new HashSet<>();
-            for (Question q : bank.questions) {
-                if (q == null) continue;
-                addDistinct(distinct, q.contentImages);
-                addDistinct(distinct, q.answerImages);
-            }
-            info.imageCount = distinct.size();
-            // 有图条目就是它们的实际总长；条目缺失（json 引用了但包里没有）则没有东西可解压，记 0
-            info.imageBytes = imageEntries > 0 ? bytes : 0;
-            return info;
+            return buildBackupInfo(json, manifestText, checkinsText,
+                    sessionEntries, imageEntries, bytes);
         } finally {
             try {
                 zis.close();
             } catch (IOException ignored) {
             }
         }
+    }
+
+    /** 摘要组装：流式与 ZipFile 两条读法共用同一套口径 */
+    private static BackupInfo buildBackupInfo(String json, String manifestText, String checkinsText,
+                                              int sessionEntries, int imageEntries, long bytes)
+            throws Exception {
+        BackupInfo info = new BackupInfo();
+        if (json == null) throw new Exception("不是有效的题库文件（缺少 questions.json）");
+        QuestionBank bank = new Gson().fromJson(json, QuestionBank.class);
+        if (bank == null || bank.questions == null) throw new Exception("题库文件解析失败");
+        info.bankId = bank.id;
+        info.name = bank.name;
+        info.exportedAt = bank.exportedAt;
+        info.questionCount = bank.questions.size();
+        // 老包没有清单：按旧口径「带进度、带日历（有条目才算）、不带会话」
+        info.hasProgress = true;
+        info.hasCheckins = checkinsText != null;
+        info.hasSessions = false;
+        if (manifestText != null) {
+            try {
+                com.google.gson.JsonObject mo =
+                        com.google.gson.JsonParser.parseString(manifestText).getAsJsonObject();
+                info.hasProgress = !mo.has("hasProgress") || mo.get("hasProgress").getAsBoolean();
+                info.hasCheckins = checkinsText != null
+                        && (!mo.has("hasCheckins") || mo.get("hasCheckins").getAsBoolean());
+                info.hasSessions = sessionEntries > 0
+                        && (!mo.has("hasSessions") || mo.get("hasSessions").getAsBoolean());
+            } catch (Exception ignored) {
+                // 清单坏了就按老包口径，不影响导入
+            }
+        }
+        info.sessionCount = info.hasSessions ? sessionEntries : 0;
+        info.checkinDates = info.hasCheckins
+                ? CheckinStorage.dateKeysOf(checkinsText)
+                : new java.util.ArrayList<String>();
+        info.checkinCount = info.checkinDates.size();
+
+        // 图片数以 questions.json 实际引用为准（zip 里可能残留没引用的条目）
+        java.util.Set<String> distinct = new HashSet<>();
+        for (Question q : bank.questions) {
+            if (q == null) continue;
+            addDistinct(distinct, q.contentImages);
+            addDistinct(distinct, q.answerImages);
+        }
+        info.imageCount = distinct.size();
+        // 有图条目就是它们的实际总长；条目缺失（json 引用了但包里没有）则没有东西可解压，记 0
+        info.imageBytes = imageEntries > 0 ? bytes : 0;
+        return info;
     }
 
     private static void addDistinct(Set<String> set, Collection<String> paths) {
@@ -1065,6 +1145,107 @@ public class QuestionStorage {
         int len;
         while ((len = zis.read(buf)) != -1) n += len;
         return n;
+    }
+
+    /** 从 ZipFile 条目读成文本（只用于 questions.json / backup.json / checkins.json 这类小条目） */
+    private static String readEntryText(ZipFile zip, ZipEntry entry) throws IOException {
+        InputStream in = zip.getInputStream(entry);
+        try {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int len;
+            while ((len = in.read(buf)) != -1) bos.write(buf, 0, len);
+            return new String(bos.toByteArray(), "UTF-8");
+        } finally {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /**
+     * 把 SAF 选中的文件整份复制到本机：流只能顺序读一次，后面要用 ZipFile 随机访问。
+     * 有 SIZE 就按字节报确定进度，没有就只报已复制量（界面走不确定态）。
+     */
+    static long copyUriToFile(Context context, Uri uri, File dest, ProgressListener listener,
+                              String step) throws Exception {
+        long total = queryFileSize(context, uri);
+        InputStream is = context.getContentResolver().openInputStream(uri);
+        if (is == null) throw new Exception("无法读取所选文件");
+        FileOutputStream fos = new FileOutputStream(dest);
+        long copied = 0;
+        long lastReport = 0;
+        try {
+            byte[] buf = new byte[64 * 1024];
+            int len;
+            if (listener != null) {
+                listener.onProgress(step, percentOf(0, total), sizeDetail("已读取", 0, total));
+            }
+            while ((len = is.read(buf)) != -1) {
+                fos.write(buf, 0, len);
+                copied += len;
+                // 每 1 MB 报一次，避免主线程被高频回调淹没
+                if (listener != null && copied - lastReport >= 1024 * 1024) {
+                    lastReport = copied;
+                    listener.onProgress(step, percentOf(copied, total), sizeDetail("已读取", copied, total));
+                }
+            }
+        } finally {
+            try {
+                fos.close();
+            } catch (IOException ignored) {
+            }
+            try {
+                is.close();
+            } catch (IOException ignored) {
+            }
+        }
+        if (listener != null) {
+            listener.onProgress(step, percentOf(copied, total), sizeDetail("已读取", copied, total));
+        }
+        return copied;
+    }
+
+    /** 查询所选文件大小；拿不到返回 -1（进度条走不确定态） */
+    static long queryFileSize(Context context, Uri uri) {
+        Cursor cursor = null;
+        try {
+            cursor = context.getContentResolver().query(uri,
+                    new String[]{OpenableColumns.SIZE}, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                if (!cursor.isNull(0)) return cursor.getLong(0);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) {
+                try {
+                    cursor.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** 百分比：total<=0 视为未知（-1） */
+    static int percentOf(long done, long total) {
+        if (total <= 0) return -1;
+        int p = (int) (done * 100 / total);
+        return Math.max(0, Math.min(100, p));
+    }
+
+    /** 字节量文案：61.4 MB */
+    static String formatMb(long bytes) {
+        if (bytes <= 0) return "0 MB";
+        double mb = bytes / (1024.0 * 1024.0);
+        return String.format(Locale.CHINA, "%.1f MB", mb);
+    }
+
+    /** 明细：有总量时「已读取 61.4 MB / 147.0 MB」，没有时只写已处理量 */
+    static String sizeDetail(String prefix, long done, long total) {
+        if (total > 0) return prefix + " " + formatMb(done) + " / " + formatMb(total);
+        return prefix + " " + formatMb(done);
     }
 
     /** 备份包能覆盖的本机题库：同 id 优先，其次同名（多份时都列出来交给界面选） */
@@ -1107,112 +1288,170 @@ public class QuestionStorage {
         File tmpDir = new File(context.getCacheDir(), "import_" + System.currentTimeMillis());
         tmpDir.mkdirs();
         try {
-            // 先枚举压缩包条目数，供解压阶段展示进度（ZipInputStream 只能顺序读，需先探一遍）
-            int totalEntries = 0;
-            InputStream probe = null;
+            // 这两组值在解压块里算出、出块后还要用，先声明在外面
+            QuestionBank bank = null;
+            ImportPlan plan = null;
+            boolean packProgress = true;
+            QuestionBank oldBank = null;
+            // SAF 流只能顺序读一次：先整份复制到缓存文件，之后全走 ZipFile 随机访问
+            File srcZip = new File(context.getCacheDir(), "import_" + System.currentTimeMillis() + ".zip");
             try {
-                probe = context.getContentResolver().openInputStream(uri);
-                if (probe != null) {
-                    ZipInputStream pz = new ZipInputStream(probe);
-                    try {
-                        ZipEntry pe;
-                        while ((pe = pz.getNextEntry()) != null) {
-                            if (!pe.isDirectory()) totalEntries++;
-                            pz.closeEntry();
+                copyUriToFile(context, uri, srcZip, listener, "1/4 读取文件");
+                ZipFile zip = new ZipFile(srcZip);
+                try {
+                    // 2/4 检查备份：只读中央目录与三个小 JSON，不解压图片
+                    String jsonText = null;
+                    String manifestText = null;
+                    String checkinsText = null;
+                    List<ZipEntry> payload = new ArrayList<>();
+                    long payloadBytes = 0;
+                    long payloadImageBytes = 0;
+                    Enumeration<? extends ZipEntry> entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        ZipEntry entry = entries.nextElement();
+                        if (entry.isDirectory()) continue;
+                        String name = entry.getName();
+                        if (EXPORT_JSON.equals(name)) {
+                            jsonText = readEntryText(zip, entry);
+                            continue;
                         }
-                    } finally {
-                        pz.close();
+                        if (MANIFEST_JSON.equals(name)) {
+                            manifestText = readEntryText(zip, entry);
+                            continue;
+                        }
+                        if (CHECKINS_JSON.equals(name)) {
+                            checkinsText = readEntryText(zip, entry);
+                            continue;
+                        }
+                        payload.add(entry);
+                        long size = entry.getSize();
+                        if (size > 0) {
+                            payloadBytes += size;
+                            if (name.startsWith("images/")) payloadImageBytes += size;
+                        }
                     }
-                }
-            } catch (Exception ignored) {
-                totalEntries = 0;
-            }
-            if (listener != null) listener.onProgress(0, totalEntries);
+                    if (listener != null) {
+                        listener.onProgress("2/4 检查备份", -1, "已识别 " + payload.size() + " 个条目");
+                    }
+                    if (jsonText == null) throw new Exception("不是有效的题库文件（缺少 questions.json）");
+                    // 三个小 JSON 先落盘，后面仍按文件读取，解析路径与原来完全一致
+                    writeTextFile(new File(tmpDir, EXPORT_JSON), jsonText);
+                    if (manifestText != null) writeTextFile(new File(tmpDir, MANIFEST_JSON), manifestText);
+                    if (checkinsText != null) writeTextFile(new File(tmpDir, CHECKINS_JSON), checkinsText);
 
-            int doneEntries = 0;
-            InputStream is = context.getContentResolver().openInputStream(uri);
-            if (is == null) throw new Exception("无法读取所选文件");
-            ZipInputStream zis = new ZipInputStream(is);
-            try {
-                ZipEntry entry;
-                while ((entry = zis.getNextEntry()) != null) {
-                    File out = new File(tmpDir, entry.getName());
-                    if (!isInsideDir(tmpDir, out)) {
-                        // 压缩包条目带 ../ 或绝对路径：跳过，绝不写到临时目录外面（Zip Slip）
-                        Log.w(TAG, "skip unsafe zip entry: " + entry.getName());
-                        zis.closeEntry();
-                        doneEntries++;
-                        if (listener != null) listener.onProgress(doneEntries, totalEntries);
-                        continue;
+                    // 3/4 解压内容：按解压后的字节报进度，大图也不会一格停很久
+                    long doneBytes = 0;
+                    int doneEntries = 0;
+                    if (listener != null) {
+                        listener.onProgress("3/4 解压内容", percentOf(0, payloadBytes),
+                                sizeDetail("已解压", 0, payloadBytes) + " · 0 / " + payload.size() + " 个文件");
                     }
-                    if (entry.isDirectory()) {
-                        out.mkdirs();
-                    } else {
-                        out.getParentFile().mkdirs();
-                        FileOutputStream fos = new FileOutputStream(out);
-                        try {
-                            byte[] buf = new byte[8192];
-                            int len;
-                            while ((len = zis.read(buf)) != -1) fos.write(buf, 0, len);
-                        } finally {
-                            fos.close();
+                    for (ZipEntry entry : payload) {
+                        File out = new File(tmpDir, entry.getName());
+                        if (!isInsideDir(tmpDir, out)) {
+                            // 压缩包条目带 ../ 或绝对路径：跳过，绝不写到临时目录外面（Zip Slip）
+                            Log.w(TAG, "skip unsafe zip entry: " + entry.getName());
+                        } else {
+                            out.getParentFile().mkdirs();
+                            InputStream in = zip.getInputStream(entry);
+                            FileOutputStream fos = new FileOutputStream(out);
+                            long entryBytes = 0;
+                            try {
+                                byte[] buf = new byte[64 * 1024];
+                                int len;
+                                while ((len = in.read(buf)) != -1) {
+                                    fos.write(buf, 0, len);
+                                    entryBytes += len;
+                                }
+                            } finally {
+                                try {
+                                    fos.close();
+                                } catch (IOException ignored) {
+                                }
+                                try {
+                                    in.close();
+                                } catch (IOException ignored) {
+                                }
+                            }
+                            doneBytes += entryBytes;
+                        }
+                        doneEntries++;
+                        if (listener != null) {
+                            listener.onProgress("3/4 解压内容", percentOf(doneBytes, payloadBytes),
+                                    sizeDetail("已解压", doneBytes, payloadBytes)
+                                            + " · " + doneEntries + " / " + payload.size() + " 个文件");
                         }
                     }
-                    zis.closeEntry();
-                    doneEntries++;
-                    if (listener != null) listener.onProgress(doneEntries, totalEntries);
+
+                    File jsonFile = new File(tmpDir, EXPORT_JSON);
+                    bank = new Gson().fromJson(readFile(jsonFile), QuestionBank.class);
+                    if (bank == null || bank.questions == null) throw new Exception("题库文件解析失败");
+
+                    BackupManifest manifest = readManifest(new File(tmpDir, MANIFEST_JSON));
+                    packProgress = manifest == null || manifest.hasProgress;
+                    boolean packCheckins = manifest == null
+                            ? new File(tmpDir, CHECKINS_JSON).exists()
+                            : manifest.hasCheckins && new File(tmpDir, CHECKINS_JSON).exists();
+                    boolean packSessions = manifest == null
+                            ? false : manifest.hasSessions && new File(tmpDir, "sessions").exists();
+                    plan = resolveImportPlan(packProgress, packCheckins, packSessions, selection);
+                    if (!plan.progress) stripProgress(bank);
+
+                    bank.exportedAt = bank.exportedAt > 0 ? bank.exportedAt : System.currentTimeMillis();
+
+                    if (overwriteBankId != null) {
+                        oldBank = readBankFile(bankFile(context, overwriteBankId));
+                        if (oldBank == null) throw new Exception("要覆盖的题库已不存在");
+                        bank.id = oldBank.id;
+                        bank.name = oldBank.name;
+                        bank.createdAt = oldBank.createdAt;
+                        long now = System.currentTimeMillis();
+                        bank.updatedAt = now;
+                        // 会话里记的是题 id + 进度，覆盖后这些题可能已不在，先把这一轮归档掉
+                        ReviewSession active = SessionStorage.getActive(context, oldBank.id);
+                        if (active != null) SessionStorage.archive(context, active, ReviewSession.STATUS_ABANDONED);
+                    } else {
+                        bank.name = uniqueBankName(context, resolveImportBaseName(context, uri, bank.name));
+                        bank.id = UUID.randomUUID().toString();
+                        long now = System.currentTimeMillis();
+                        bank.createdAt = now;
+                        bank.updatedAt = now;
+                    }
+
+                    // 图片重写：zip 内相对路径 → 本机私有目录绝对路径（加题库 id 前缀防重名）
+                    File imagesDir = context.getDir(IMAGES_DIR, Context.MODE_PRIVATE);
+                    Map<String, String> pathMap = new HashMap<>();
+                    int totalQ = bank.questions.size();
+                    long totalImageBytes = payloadImageBytes;
+                    long copiedImageBytes = 0;
+                    if (listener != null) {
+                        listener.onProgress("4/4 写入题库", percentOf(0, totalQ),
+                                "已写入 0 / " + totalQ + " 题 · "
+                                        + sizeDetail("图片", 0, totalImageBytes));
+                    }
+                    int doneQ = 0;
+                    for (Question q : bank.questions) {
+                        long qBytes = imageBytesIn(tmpDir, q.contentImages)
+                                + imageBytesIn(tmpDir, q.answerImages);
+                        q.contentImages = rewriteImagePaths(imagesDir, bank.id, q.contentImages, tmpDir, pathMap);
+                        q.answerImages = rewriteImagePaths(imagesDir, bank.id, q.answerImages, tmpDir, pathMap);
+                        doneQ++;
+                        copiedImageBytes += qBytes;
+                        if (listener != null) {
+                            listener.onProgress("4/4 写入题库", percentOf(doneQ, totalQ),
+                                    "已写入 " + doneQ + " / " + totalQ + " 题 · "
+                                            + sizeDetail("图片", copiedImageBytes, totalImageBytes));
+                        }
+                    }
+
+                } finally {
+                    try {
+                        zip.close();
+                    } catch (IOException ignored) {
+                    }
                 }
             } finally {
-                zis.close();
-            }
-
-            File jsonFile = new File(tmpDir, EXPORT_JSON);
-            if (!jsonFile.exists()) throw new Exception("不是有效的题库文件（缺少 questions.json）");
-            QuestionBank bank = new Gson().fromJson(readFile(jsonFile), QuestionBank.class);
-            if (bank == null || bank.questions == null) throw new Exception("题库文件解析失败");
-
-            BackupManifest manifest = readManifest(new File(tmpDir, MANIFEST_JSON));
-            boolean packProgress = manifest == null || manifest.hasProgress;
-            boolean packCheckins = manifest == null
-                    ? new File(tmpDir, CHECKINS_JSON).exists()
-                    : manifest.hasCheckins && new File(tmpDir, CHECKINS_JSON).exists();
-            boolean packSessions = manifest == null
-                    ? false : manifest.hasSessions && new File(tmpDir, "sessions").exists();
-            ImportPlan plan = resolveImportPlan(packProgress, packCheckins, packSessions, selection);
-            if (!plan.progress) stripProgress(bank);
-            bank.exportedAt = bank.exportedAt > 0 ? bank.exportedAt : System.currentTimeMillis();
-
-            QuestionBank oldBank = null;
-            if (overwriteBankId != null) {
-                oldBank = readBankFile(bankFile(context, overwriteBankId));
-                if (oldBank == null) throw new Exception("要覆盖的题库已不存在");
-                bank.id = oldBank.id;
-                bank.name = oldBank.name;
-                bank.createdAt = oldBank.createdAt;
-                long now = System.currentTimeMillis();
-                bank.updatedAt = now;
-                // 会话里记的是题 id + 进度，覆盖后这些题可能已不在，先把这一轮归档掉
-                ReviewSession active = SessionStorage.getActive(context, oldBank.id);
-                if (active != null) SessionStorage.archive(context, active, ReviewSession.STATUS_ABANDONED);
-            } else {
-                bank.name = uniqueBankName(context, resolveImportBaseName(context, uri, bank.name));
-                bank.id = UUID.randomUUID().toString();
-                long now = System.currentTimeMillis();
-                bank.createdAt = now;
-                bank.updatedAt = now;
-            }
-
-            // 图片重写：zip 内相对路径 → 本机私有目录绝对路径（加题库 id 前缀防重名）
-            File imagesDir = context.getDir(IMAGES_DIR, Context.MODE_PRIVATE);
-            Map<String, String> pathMap = new HashMap<>();
-            int totalQ = bank.questions.size();
-            if (listener != null) listener.onProgress(0, totalQ);
-            int doneQ = 0;
-            for (Question q : bank.questions) {
-                q.contentImages = rewriteImagePaths(imagesDir, bank.id, q.contentImages, tmpDir, pathMap);
-                q.answerImages = rewriteImagePaths(imagesDir, bank.id, q.answerImages, tmpDir, pathMap);
-                doneQ++;
-                if (listener != null) listener.onProgress(doneQ, totalQ);
+                if (srcZip.exists()) srcZip.delete();
             }
 
             // 打卡记录分两条口径：
@@ -1817,6 +2056,28 @@ public class QuestionStorage {
         }
     }
 
+    private static void writeTextFile(File f, String text) throws IOException {
+        f.getParentFile().mkdirs();
+        FileOutputStream fos = new FileOutputStream(f);
+        try {
+            fos.write(text.getBytes("UTF-8"));
+        } finally {
+            fos.close();
+        }
+    }
+
+    /** 包内相对路径对应的临时文件大小（缺失记 0），用于导入阶段的字节明细 */
+    private static long imageBytesIn(File dir, List<String> paths) {
+        if (paths == null || paths.isEmpty()) return 0;
+        long sum = 0;
+        for (String p : paths) {
+            if (p == null || p.isEmpty()) continue;
+            File f = new File(dir, p);
+            if (f.exists()) sum += f.length();
+        }
+        return sum;
+    }
+
     private static String readFile(File f) throws IOException {
         FileInputStream fis = new FileInputStream(f);
         try {
@@ -1833,8 +2094,7 @@ public class QuestionStorage {
         }
     }
 
-    private static void copyFile(File src, File dest) throws IOException {
-        FileInputStream fis = new FileInputStream(src);
+    private static void copyFile(File src, File dest) throws IOException {        FileInputStream fis = new FileInputStream(src);
         try {
             FileOutputStream fos = new FileOutputStream(dest);
             try {

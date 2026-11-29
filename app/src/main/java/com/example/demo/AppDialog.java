@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -12,6 +14,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
@@ -34,6 +37,22 @@ public final class AppDialog {
     /** 单按钮信息提示，按钮固定「知道了」 */
     public static Dialog info(Activity activity, String title, String message) {
         return info(activity, title, message, null);
+    }
+
+    /**
+     * 进度弹窗：同一张卡片壳，标题下是阶段行 + 圆角进度条 + 明细行，没有按钮。
+     * 不可点外部/返回关闭；拿到的句柄用来更新阶段、百分比与明细。
+     */
+    public static ProgressBox progress(Activity activity, String title) {
+        Dialog dialog = build(activity, title, null, null);
+        dialog.findViewById(R.id.ll_card_actions).setVisibility(View.GONE);
+        dialog.findViewById(R.id.ll_card_progress).setVisibility(View.VISIBLE);
+        dialog.setCancelable(false);
+        dialog.setCanceledOnTouchOutside(false);
+        ProgressBox box = new ProgressBox(dialog);
+        dialog.show();
+        box.setBusy();   // 首帧先按“还不知道总量”画，避免停在 0%
+        return box;
     }
 
     /** 单按钮信息提示，关闭后回调可为 null */
@@ -309,6 +328,81 @@ public final class AppDialog {
         }
         host.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    // ==================== 进度弹窗句柄 ====================
+
+    /**
+     * 进度弹窗的更新句柄：阶段行、百分比、明细行各自独立更新。
+     * 总量未知时走 setBusy()：百分比自己一点点往前爬（封顶 92%），保证任何一刻都有东西在动。
+     */
+    public static final class ProgressBox {
+
+        private final Dialog dialog;
+        private final ProgressBar bar;
+        private final TextView stepView;
+        private final TextView percentView;
+        private final TextView detailView;
+        private final Handler handler = new Handler(Looper.getMainLooper());
+
+        private int shown;
+        private boolean busy;
+
+        private final Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (!busy) return;
+                if (!dialog.isShowing()) return;
+                shown = shown < 60 ? shown + 2 : shown + 1;
+                if (shown > 92) shown = 92;
+                bar.setProgress(shown);
+                percentView.setText(shown + "%");
+                handler.postDelayed(this, 500);
+            }
+        };
+
+        private ProgressBox(Dialog dialog) {
+            this.dialog = dialog;
+            bar = dialog.findViewById(R.id.pb_progress);
+            stepView = dialog.findViewById(R.id.tv_progress_step);
+            percentView = dialog.findViewById(R.id.tv_progress_percent);
+            detailView = dialog.findViewById(R.id.tv_progress_detail);
+        }
+
+        /** 阶段文案，如「2/4 解压内容」 */
+        public void setStep(String step) {
+            stepView.setText(step == null ? "" : step);
+        }
+
+        /** 明细文案，如「已解压 61.4 MB / 147 MB · 236 / 591 个文件」 */
+        public void setDetail(String detail) {
+            detailView.setText(detail == null ? "" : detail);
+        }
+
+        /** 确定进度：0~100；会停掉忙碌动画 */
+        public void setPercent(int percent) {
+            busy = false;
+            handler.removeCallbacks(tick);
+            shown = Math.max(0, Math.min(100, percent));
+            bar.setProgress(shown);
+            percentView.setText(shown + "%");
+        }
+
+        /** 总量未知：百分比缓慢自增，直到下一次 setPercent 或关闭 */
+        public void setBusy() {
+            if (busy) return;
+            busy = true;
+            handler.postDelayed(tick, 300);
+        }
+
+        public void dismiss() {
+            busy = false;
+            handler.removeCallbacks(tick);
+            try {
+                if (dialog.isShowing()) dialog.dismiss();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     // ==================== 内部实现 ====================

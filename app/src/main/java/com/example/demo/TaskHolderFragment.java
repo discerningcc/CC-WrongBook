@@ -15,8 +15,8 @@ import java.lang.ref.WeakReference;
 public class TaskHolderFragment extends Fragment {
 
     public interface Host {
-        void showProgress(String title, String message);
-        void updateProgress(int done, int total, String message);
+        void showProgress(String title, String step, String detail, int percent);
+        void updateProgress(String step, String detail, int percent);
         void onExportSuccess();
         void onImportSuccess(QuestionBank bank, int checkinCount, int sessionCount, boolean overwritten,
                              boolean hasProgress, boolean packHasProgress, boolean checkinsReplaced);
@@ -40,9 +40,10 @@ public class TaskHolderFragment extends Fragment {
 
     int taskType = NONE;
     int state = IDLE;
-    int done = 0;
-    int total = 0;
-    String progressMessage = "";
+    /** 界面上那根进度条：阶段文案 + 明细 + 百分比（-1 表示总量未知，走不确定态） */
+    String progressStep = "";
+    String progressDetail = "";
+    int progressPercent = -1;
     QuestionBank importedBank;
     int importedCheckinCount = 0;
     int importedSessionCount = 0;
@@ -84,21 +85,22 @@ public class TaskHolderFragment extends Fragment {
     void startExport(Context appContext, String bankId, Uri uri, QuestionStorage.ExportOptions opts) {
         taskType = EXPORT;
         state = RUNNING;
-        done = 0;
-        total = 0;
-        progressMessage = "正在准备…";
+        progressStep = "正在打包内容";
+        progressDetail = "正在准备…";
+        progressPercent = -1;
         errorMessage = null;
         importedBank = null;
         backupInfo = null;
         backupUri = null;
         new Thread(() -> {
             try {
-                QuestionStorage.exportBankToUri(appContext, bankId, uri, (d, t) -> {
-                    done = d;
-                    total = t;
-                    progressMessage = t > 0 ? "正在写入图片 " + d + " / " + t : "正在写入图片…";
-                    notifyProgress();
-                }, opts);
+                QuestionStorage.exportBankToUri(appContext, bankId, uri,
+                        (step, percent, detail) -> {
+                            progressStep = step;
+                            progressPercent = percent;
+                            progressDetail = detail;
+                            notifyProgress();
+                        }, opts);
                 state = DONE;
                 notifyExportSuccess();
             } catch (Exception e) {
@@ -113,17 +115,23 @@ public class TaskHolderFragment extends Fragment {
     void startInspect(Context appContext, Uri uri) {
         taskType = INSPECT;
         state = RUNNING;
-        done = 0;
-        total = 0;
-        progressMessage = "正在检查题库文件…";
+        progressStep = "1/2 读取文件";
+        progressDetail = "正在准备…";
+        progressPercent = -1;
         errorMessage = null;
         backupInfo = null;
         backupUri = null;
         Host h = host();
-        if (h != null) h.showProgress("正在读取备份…", progressMessage);
+        if (h != null) h.showProgress("正在读取备份…", progressStep, progressDetail, progressPercent);
         new Thread(() -> {
             try {
-                QuestionStorage.BackupInfo info = QuestionStorage.inspectBackup(appContext, uri);
+                QuestionStorage.BackupInfo info = QuestionStorage.inspectBackup(appContext, uri,
+                        (step, percent, detail) -> {
+                            progressStep = step;
+                            progressPercent = percent;
+                            progressDetail = detail;
+                            notifyProgress();
+                        });
                 backupInfo = info;
                 backupUri = uri;
                 state = DONE;
@@ -149,9 +157,9 @@ public class TaskHolderFragment extends Fragment {
                      QuestionStorage.ImportSelection selection) {
         taskType = IMPORT;
         state = RUNNING;
-        done = 0;
-        total = 0;
-        progressMessage = "正在解压文件，请稍候…";
+        progressStep = "1/4 读取文件";
+        progressDetail = "正在准备…";
+        progressPercent = -1;
         errorMessage = null;
         importedBank = null;
         importedCheckinCount = 0;
@@ -160,14 +168,14 @@ public class TaskHolderFragment extends Fragment {
         backupInfo = null;   // 选择已经做出，摘要不再需要
         backupUri = null;
         Host h = host();
-        if (h != null) h.showProgress(titleForTask(), progressMessage);
+        if (h != null) h.showProgress(titleForTask(), progressStep, progressDetail, progressPercent);
         new Thread(() -> {
             try {
                 QuestionStorage.ImportResult result = QuestionStorage.importBankWithResult(
-                        appContext, uri, (d, t) -> {
-                            done = d;
-                            total = t;
-                            progressMessage = t > 0 ? "正在导入 " + d + " / " + t : "正在解压文件…";
+                        appContext, uri, (step, percent, detail) -> {
+                            progressStep = step;
+                            progressPercent = percent;
+                            progressDetail = detail;
                             notifyProgress();
                         }, overwriteBankId, selection);
                 importedBank = result.bank;
@@ -190,13 +198,13 @@ public class TaskHolderFragment extends Fragment {
     void startUndo(Context appContext) {
         taskType = UNDO;
         state = RUNNING;
-        done = 0;
-        total = 0;
-        progressMessage = "正在恢复题库…";
+        progressStep = "正在恢复题库";
+        progressDetail = "";
+        progressPercent = -1;
         errorMessage = null;
         undoBankName = null;
         Host h = host();
-        if (h != null) h.showProgress("正在撤销还原…", progressMessage);
+        if (h != null) h.showProgress("正在撤销还原…", progressStep, progressDetail, progressPercent);
         new Thread(() -> {
             try {
                 QuestionStorage.RestorePoint point = QuestionStorage.getPendingRestore(appContext);
@@ -226,8 +234,8 @@ public class TaskHolderFragment extends Fragment {
         if (state == RUNNING) {
             Host h = host();
             if (h != null) {
-                h.showProgress(titleForTask(), progressMessage);
-                h.updateProgress(done, total, progressMessage);
+                // 旋转重建：按留存的阶段/明细/百分比把进度框原样接上
+                h.showProgress(titleForTask(), progressStep, progressDetail, progressPercent);
             }
         } else if (state == DONE) {
             Host h = host();
@@ -284,7 +292,7 @@ public class TaskHolderFragment extends Fragment {
 
     private void notifyProgress() {
         Host h = host();
-        if (h != null) h.updateProgress(done, total, progressMessage);
+        if (h != null) h.updateProgress(progressStep, progressDetail, progressPercent);
     }
 
     private void notifyExportSuccess() {

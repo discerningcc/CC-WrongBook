@@ -1,7 +1,6 @@
 package com.example.demo;
 
 import android.app.Dialog;
-import android.app.ProgressDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -63,7 +62,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     private RecyclerView recycler;
     private BankAdapter adapter;
     private TaskHolderFragment holder;
-    private ProgressDialog pd;
+    private AppDialog.ProgressBox progressBox;
     private String pendingExportBankId;
     private TextView restoreBanner;
 
@@ -588,28 +587,24 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     // ==================== TaskHolderFragment.Host 回调（主线程） ====================
 
     @Override
-    public void showProgress(String title, String message) {
+    public void showProgress(String title, String step, String detail, int percent) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
-            pd = new ProgressDialog(this);
-            pd.setTitle(title);
-            pd.setMessage(message);
-            pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-            pd.setCancelable(false);
-            pd.show();
+            progressBox = AppDialog.progress(this, title);
+            progressBox.setStep(step);
+            progressBox.setDetail(detail);
+            progressBox.setPercent(percent);
         });
     }
 
     @Override
-    public void updateProgress(int done, int total, String message) {
+    public void updateProgress(String step, String detail, int percent) {
         runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed() || pd == null) return;
-            if (total > 0) {
-                pd.setMax(total);
-                pd.setProgress(done);
-            }
-            pd.setMessage(message);
+            if (isFinishing() || isDestroyed() || progressBox == null) return;
+            progressBox.setStep(step);
+            progressBox.setDetail(detail);
+            progressBox.setPercent(percent);
         });
     }
 
@@ -698,12 +693,12 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     }
 
     private void dismissProgress() {
-        if (pd != null) {
+        if (progressBox != null) {
             try {
-                pd.dismiss();
+                progressBox.dismiss();
             } catch (Exception ignored) {
             }
-            pd = null;
+            progressBox = null;
         }
     }
 

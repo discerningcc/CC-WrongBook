@@ -297,9 +297,9 @@ public class CheckinCalendarActivity extends AppCompatActivity {
         }
 
         monthTitle.setText(year + "年" + (month + 1) + "月");
-        // 已在本月就没有「回今天」的意义；用 INVISIBLE 保住 56dp 占位，标题不偏
+        // 已在本月就不用「回今天」；浮动圆钮是盖在内容上的，直接收起即可
         boolean atCurrentMonth = year == now.get(Calendar.YEAR) && month == now.get(Calendar.MONTH);
-        btnToday.setVisibility(atCurrentMonth ? View.INVISIBLE : View.VISIBLE);
+        btnToday.setVisibility(atCurrentMonth ? View.GONE : View.VISIBLE);
         // 垃圾桶只在「允许删除」打开且有记录时出现，避免给出无法执行的入口
         btnClear.setVisibility(deleteAllowed() && !records.isEmpty() ? View.VISIBLE : View.GONE);
         buildGrid(now, gateCache == CheckinGate.READY);

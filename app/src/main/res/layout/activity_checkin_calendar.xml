@@ -1,152 +1,166 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="@color/home_bg">
 
-    <!-- 标题栏：标题居中于整栏；右侧「垃圾桶」清空全部，「今天」仅浏览其它月份时出现 -->
-    <FrameLayout style="@style/TopBarOverlay">
-
-        <TextView
-            android:id="@+id/btn_checkin_back"
-            style="@style/TopBarBack"
-            android:layout_gravity="start|center_vertical" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:padding="8dp"
-            android:gravity="center"
-            android:singleLine="true"
-            android:text="打卡日历"
-            android:textSize="@dimen/text_size_title"
-            android:textStyle="bold"
-            android:textColor="@color/text_primary" />
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:layout_gravity="end|center_vertical"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <!-- 清空打卡记录：设置里「允许删除打卡记录」打开且本机有记录时才出现 -->
-            <ImageView
-                android:id="@+id/btn_checkin_clear"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:padding="8dp"
-                android:visibility="gone"
-                android:clickable="true"
-                android:focusable="true"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="清空打卡记录"
-                android:src="@drawable/ic_trash" />
-
-            <TextView
-                android:id="@+id/btn_checkin_today"
-                android:layout_width="56dp"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:clickable="true"
-                android:focusable="true"
-                android:visibility="invisible"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:text="今天"
-                android:textSize="@dimen/text_size_caption"
-                android:textColor="@color/action_primary" />
-        </LinearLayout>
-    </FrameLayout>
-
-    <ScrollView
-        android:id="@+id/checkin_scroll"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:fillViewport="true">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:paddingBottom="24dp">
+        <!-- 标题栏：标题居中于整栏；右侧只放「垃圾桶」清空全部 -->
+        <FrameLayout style="@style/TopBarOverlay">
 
             <TextView
-                android:id="@+id/tv_checkin_summary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textSize="@dimen/text_size_body"
-                android:textColor="@color/text_primary"
-                android:textStyle="bold" />
+                android:id="@+id/btn_checkin_back"
+                style="@style/TopBarBack"
+                android:layout_gravity="start|center_vertical" />
 
             <TextView
-                android:id="@+id/tv_checkin_banner"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:visibility="gone"
-                android:textSize="@dimen/text_size_caption"
-                android:textColor="@color/state_warn_text"
-                android:layout_marginTop="6dp" />
+                android:layout_gravity="center"
+                android:padding="8dp"
+                android:gravity="center"
+                android:singleLine="true"
+                android:text="打卡日历"
+                android:textSize="@dimen/text_size_title"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary" />
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_gravity="end|center_vertical"
                 android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginTop="16dp">
+                android:gravity="center_vertical">
 
-                <TextView
-                    android:id="@+id/btn_prev_month"
+                <!-- 清空打卡记录：设置里「允许删除打卡记录」打开且本机有记录时才出现 -->
+                <ImageView
+                    android:id="@+id/btn_checkin_clear"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:gravity="center"
+                    android:padding="8dp"
+                    android:visibility="gone"
                     android:clickable="true"
                     android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:text="‹"
-                    android:textSize="@dimen/text_size_display"
-                    android:textColor="@color/detail_primary" />
-
-                <TextView
-                    android:id="@+id/tv_month_title"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:textSize="@dimen/text_size_emphasis"
-                    android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
-
-                <TextView
-                    android:id="@+id/btn_next_month"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:gravity="center"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:text="›"
-                    android:textSize="@dimen/text_size_display"
-                    android:textColor="@color/detail_primary" />
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="清空打卡记录"
+                    android:src="@drawable/ic_trash" />
             </LinearLayout>
+        </FrameLayout>
+
+        <ScrollView
+            android:id="@+id/checkin_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true">
 
             <LinearLayout
-                android:id="@+id/weekday_header"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginTop="8dp" />
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:paddingBottom="24dp">
 
-            <LinearLayout
-                android:id="@+id/calendar_grid"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                <TextView
+                    android:id="@+id/tv_checkin_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="@dimen/text_size_body"
+                    android:textColor="@color/text_primary"
+                    android:textStyle="bold" />
 
-        </LinearLayout>
-    </ScrollView>
+                <TextView
+                    android:id="@+id/tv_checkin_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone"
+                    android:textSize="@dimen/text_size_caption"
+                    android:textColor="@color/state_warn_text"
+                    android:layout_marginTop="6dp" />
 
-</LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="16dp">
+
+                    <TextView
+                        android:id="@+id/btn_prev_month"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:gravity="center"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground"
+                        android:text="‹"
+                        android:textSize="@dimen/text_size_display"
+                        android:textColor="@color/detail_primary" />
+
+                    <TextView
+                        android:id="@+id/tv_month_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:textSize="@dimen/text_size_emphasis"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:id="@+id/btn_next_month"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:gravity="center"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground"
+                        android:text="›"
+                        android:textSize="@dimen/text_size_display"
+                        android:textColor="@color/detail_primary" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/weekday_header"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="8dp" />
+
+                <LinearLayout
+                    android:id="@+id/calendar_grid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- 回今天：右下浮动的圆形「今」，仅在浏览其它月份时出现 -->
+    <TextView
+        android:id="@+id/btn_checkin_today"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="end|bottom"
+        android:layout_marginEnd="24dp"
+        android:layout_marginBottom="24dp"
+        android:gravity="center"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone"
+        android:background="@drawable/bg_today_fab"
+        android:foreground="?attr/selectableItemBackgroundBorderless"
+        android:elevation="6dp"
+        android:contentDescription="回到今天"
+        android:text="今"
+        android:textSize="28sp"
+        android:fontFamily="sans-serif-medium"
+        android:textStyle="bold"
+        android:textColor="@color/white" />
+
+</FrameLayout>

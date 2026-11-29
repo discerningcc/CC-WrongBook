@@ -13,11 +13,13 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.content.ContentResolver;
 import android.util.Log;
 import android.util.LruCache;
 import android.util.SparseArray;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -623,7 +625,7 @@ public final class ImageLoader {
                 }
             });
         }
-        PhotoPagerAdapter adapter = new PhotoPagerAdapter(dialog, snapshot, screenMax, start, restoreSupp,
+        PhotoPagerAdapter adapter = new PhotoPagerAdapter(dialog, activity, snapshot, screenMax, start, restoreSupp,
                 () -> snapshot.get(pager.getCurrentItem()), deleteListener, editListener);
         pager.setAdapter(adapter);
         adapter.attachPager(pager);
@@ -712,6 +714,9 @@ public final class ImageLoader {
     private static final class PhotoPagerAdapter extends RecyclerView.Adapter<PhotoPagerAdapter.VH> {
 
         private final Dialog dialog;
+        // 菜单必须拿真正的 Activity：dialog.getContext() 是包了一层主题的 ContextThemeWrapper，
+        // 直接传过去会被 showImageMenu 的 instanceof 判断挡掉，菜单静默不出
+        private final Activity host;
         private final List<String> paths;
         private final int screenMax;
         private final int restorePosition;
@@ -722,12 +727,13 @@ public final class ImageLoader {
         private final SparseArray<PhotoView> views = new SparseArray<>();
         private ViewPager2 pager;
 
-        PhotoPagerAdapter(Dialog dialog, List<String> paths, int screenMax,
+        PhotoPagerAdapter(Dialog dialog, Activity host, List<String> paths, int screenMax,
                           int restorePosition, float[] restoreSupp,
                           Supplier<String> currentPath,
                           OnImageDeleteListener deleteListener,
                           OnImageEditListener editListener) {
             this.dialog = dialog;
+            this.host = host;
             this.paths = paths;
             this.screenMax = screenMax;
             this.restorePosition = restorePosition;
@@ -746,7 +752,7 @@ public final class ImageLoader {
         }
 
         void showSaveMenu() {
-            showImageMenu(dialog.getContext(), currentPath.get(), deleteListener, editListener);
+            showImageMenu(host, currentPath.get(), deleteListener, editListener);
         }
 
         /** 某页的路径被编辑替换：换掉数据，并让该页重建，免得 PhotoView 还贴着旧位图和旧缩放 */
@@ -783,18 +789,20 @@ public final class ImageLoader {
             // 显式开启缩放并设定级别：适配 1x / 双击中等 2x / 最大 3x
             photoView.setZoomable(true);
             photoView.setScaleLevels(1f, 2f, 3f);
-            // 点按视图任意位置（含图片两侧黑边）都关闭弹窗
-            photoView.setOnViewTapListener((v, x, y) -> dialog.dismiss());
-            // 长按弹出操作菜单，当前项「保存到本地」
-            photoView.setOnLongClickListener(v -> {
-                showSaveMenu();
-                return true;
-            });
 
-            TouchGuardFrame frame = new TouchGuardFrame(parent.getContext());
+            final TouchGuardFrame frame = new TouchGuardFrame(parent.getContext());
             // ViewPager2 要求页面根布局填满整页
             frame.setLayoutParams(new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            // 长按由包裹层自己计时判定：PhotoView 会吞掉 DOWN 事件，视图自带的 long click 收不到；
+            // 长按后再抬手会被识别成单击，这里把那次「关闭看图」的单击吞掉，否则菜单会一闪就没。
+            frame.setOnLongPressListener(this::showSaveMenu);
+            // 点按视图任意位置（含图片两侧黑边）都关闭弹窗；长按抬起那一下不算点按
+            photoView.setOnViewTapListener((v, x, y) -> {
+                if (frame.consumeTapAfterLongPress()) return;
+                dialog.dismiss();
+            });
             frame.attach(photoView);
             return new VH(frame, photoView);
         }
@@ -862,10 +870,57 @@ public final class ImageLoader {
         private boolean pagerEnabled = true;
         private int axis;
 
+        /** 长按判定：定时器 + 「已长按」标记；抬手时把随之而来的那次点按吞掉 */
+        private Runnable longPress;
+        private boolean longPressFired;
+        private boolean suppressTap;
+        /** 吞点按的有效期：长按抬手后那一次单击马上就来，过期即失效，免得菜单被别的途径关掉后吞掉正常点按 */
+        private long suppressTapUntil;
+        private Runnable onLongPress;
+
         TouchGuardFrame(Context context) {
             super(context);
             slop = ViewConfiguration.get(context).getScaledTouchSlop();
             confirmDist = slop * 2;
+        }
+
+        void setOnLongPressListener(Runnable listener) {
+            onLongPress = listener;
+        }
+
+        /** 长按后抬手会补一次单击确认，用它把「关闭看图」的单击吃掉；返回是否已吞掉 */
+        boolean consumeTapAfterLongPress() {
+            if (suppressTap && SystemClock.uptimeMillis() <= suppressTapUntil) {
+                suppressTap = false;
+                suppressTapUntil = 0;
+                return true;
+            }
+            suppressTap = false;
+            suppressTapUntil = 0;
+            return false;
+        }
+
+        private void scheduleLongPress() {
+            cancelPendingLongPress();
+            longPress = () -> {
+                longPressFired = true;
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                if (onLongPress != null) onLongPress.run();
+            };
+            postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+        }
+
+        private void cancelPendingLongPress() {
+            if (longPress != null) {
+                removeCallbacks(longPress);
+                longPress = null;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            cancelPendingLongPress();
+            super.onDetachedFromWindow();
         }
 
         void attach(PhotoView photoView) {
@@ -888,16 +943,21 @@ public final class ImageLoader {
                     downY = ev.getY();
                     disallow = false;
                     axis = AXIS_UNDECIDED;
+                    longPressFired = false;
                     setPagerEnabled(true);
+                    scheduleLongPress();
                     break;
                 case MotionEvent.ACTION_MOVE:
                     if (ev.getPointerCount() >= 2) {
                         // 多指捏合：阻止翻页器抢触摸，保证缩放完整到达 PhotoView
                         setDisallow(true);
+                        cancelPendingLongPress();
                         break;
                     }
                     float dx = ev.getX() - downX;
                     float dy = ev.getY() - downY;
+                    // 手指挪出滑动阈值就不再算长按
+                    if (Math.abs(dx) >= slop || Math.abs(dy) >= slop) cancelPendingLongPress();
                     if (Math.abs(dx) < slop && Math.abs(dy) < slop) break;
                     if (axis == AXIS_UNDECIDED) {
                         if (Math.abs(dy) >= AXIS_K * Math.abs(dx)) {
@@ -922,6 +982,13 @@ public final class ImageLoader {
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    cancelPendingLongPress();
+                    if (longPressFired) {
+                        // 长按已弹菜单：这次抬手会被 PhotoView 再判成一次点按，先标记吞掉
+                        suppressTap = true;
+                        suppressTapUntil = SystemClock.uptimeMillis() + 500;
+                        longPressFired = false;
+                    }
                     disallow = false;
                     axis = AXIS_UNDECIDED;
                     setPagerEnabled(true);

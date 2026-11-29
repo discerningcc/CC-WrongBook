@@ -282,6 +282,59 @@ public class QuestionStorage {
     }
 
     /**
+     * 批量删除：先把选中题一次从内存移除并落盘，再逐题清理独占图片。
+     * 图片清理放在落盘之后，且沿用单题的保护规则（共享图/草稿图不会被删）。
+     * @return 实际从题库移除的题数
+     */
+    public static int deleteMany(Context context, List<Question> targets) {
+        ensureBankExists(context);
+        if (targets == null || targets.isEmpty()) return 0;
+        List<Question> removed = new ArrayList<>();
+        for (Question q : targets) {
+            if (q != null && cacheBank.questions.remove(q)) removed.add(q);
+        }
+        if (removed.isEmpty()) return 0;
+        write(context);
+        for (Question q : removed) {
+            deleteQuestionImages(context, q);
+        }
+        return removed.size();
+    }
+
+    /** 批量斩题：一次落盘，口径与 {@link #excludeQuestion} 一致 */
+    public static int excludeMany(Context context, List<Question> targets) {
+        ensureBankExists(context);
+        int changed = 0;
+        if (targets != null) {
+            for (Question q : targets) {
+                if (q != null && !q.excluded) {
+                    q.excluded = true;
+                    changed++;
+                }
+            }
+        }
+        if (changed > 0) write(context);
+        return changed;
+    }
+
+    /** 批量恢复：一次落盘，口径与 {@link #restoreQuestion} 一致（打回 E 级） */
+    public static int restoreMany(Context context, List<Question> targets) {
+        ensureBankExists(context);
+        int changed = 0;
+        if (targets != null) {
+            for (Question q : targets) {
+                if (q != null && q.excluded) {
+                    q.excluded = false;
+                    q.updateStatus("E");
+                    changed++;
+                }
+            }
+        }
+        if (changed > 0) write(context);
+        return changed;
+    }
+
+    /**
      * 等级徽章颜色资源：E 灰 → D 绿 → C 蓝 → B 紫 → A 橙 → S 红。
      * 全应用唯一出处，返回 res/values/colors.xml 的 level_s…level_e。
      */

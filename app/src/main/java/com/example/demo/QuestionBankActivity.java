@@ -23,8 +23,10 @@ import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.SearchView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.StaggeredGridLayoutManager;
@@ -53,6 +55,9 @@ public class QuestionBankActivity extends AppCompatActivity {
     private static final String STATE_ITEM_MENU = "list_item_menu_qid";
     private static final String STATE_ACTION_QID = "list_action_qid";
     private static final String STATE_ACTION_KIND = "list_action_kind";
+    private static final String STATE_MULTI = "list_multi_mode";
+    private static final String STATE_MULTI_IDS = "list_multi_ids";
+    private static final String STATE_BATCH_KIND = "list_batch_kind";
 
     private RecyclerView recyclerView;
     private SearchView searchView;
@@ -79,6 +84,27 @@ public class QuestionBankActivity extends AppCompatActivity {
     /** 旋转重建后是否要重弹排序菜单（仅配置变更时置位） */
     private boolean sortMenuOpenForRestore;
     private Adapter adapter;
+
+    // ==================== 多选态 ====================
+
+    private LinearLayout multiBar;
+    private TextView btnMultiCancel;
+    private TextView btnMultiSelectAll;
+    private TextView tvMultiCount;
+    private TextView btnMultiExclude;
+    private TextView btnMultiRestore;
+    private TextView btnMultiDelete;
+    /** 是否处于多选态；长按菜单「多选」进入，返回键或「取消」退出 */
+    private boolean multiMode;
+    /** 上一次刷新时多选态开关值：用于识别「刚退出」并重绑卡片，把勾选圈收回去 */
+    private boolean multiUiApplied;
+    /** 已勾选的题目 id；用 id 而不用对象，重载/旋转后仍能对上 */
+    private final java.util.Set<String> selectedIds = new java.util.LinkedHashSet<>();
+    /** 打开中的批量确认弹窗动作类型；无弹窗时 -1 */
+    private int batchKindOpen = -1;
+    private Dialog currentBatchDialog;
+    /** 旋转重建后要重弹的批量确认弹窗类型（仅配置变更时置位） */
+    private int restoreBatchKind = -1;
 
     /** 题库全量（最新添加在前） */
     private final List<Question> allQuestions = new ArrayList<>();
@@ -120,6 +146,20 @@ public class QuestionBankActivity extends AppCompatActivity {
         tvEmpty = findViewById(R.id.tv_empty);
         tvSortLabel = findViewById(R.id.tv_sort_label);
 
+        multiBar = findViewById(R.id.multi_bar);
+        btnMultiCancel = findViewById(R.id.btn_multi_cancel);
+        btnMultiSelectAll = findViewById(R.id.btn_multi_select_all);
+        tvMultiCount = findViewById(R.id.tv_multi_count);
+        btnMultiExclude = findViewById(R.id.btn_multi_exclude);
+        btnMultiRestore = findViewById(R.id.btn_multi_restore);
+        btnMultiDelete = findViewById(R.id.btn_multi_delete);
+        btnMultiCancel.setOnClickListener(v -> exitMultiMode());
+        btnMultiSelectAll.setOnClickListener(v -> toggleSelectAll());
+        btnMultiExclude.setOnClickListener(v -> runBatch(QuestionActions.BATCH_EXCLUDE));
+        btnMultiRestore.setOnClickListener(v -> runBatch(QuestionActions.BATCH_RESTORE));
+        btnMultiDelete.setOnClickListener(v -> runBatch(QuestionActions.BATCH_DELETE));
+        bindMultiBackCallback();
+
         // 网格：宽屏 3 列、窄屏 2 列；卡片高度随图（瀑布流），不再留白条
         float density = getResources().getDisplayMetrics().density;
         int screenW = getResources().getDisplayMetrics().widthPixels;
@@ -147,6 +187,15 @@ public class QuestionBankActivity extends AppCompatActivity {
             restoreItemMenuQid = savedInstanceState.getString(STATE_ITEM_MENU);
             restoreActionQid = savedInstanceState.getString(STATE_ACTION_QID);
             restoreActionKind = savedInstanceState.getInt(STATE_ACTION_KIND, -1);
+            multiMode = savedInstanceState.getBoolean(STATE_MULTI, false);
+            selectedIds.clear();
+            ArrayList<String> restoredIds = savedInstanceState.getStringArrayList(STATE_MULTI_IDS);
+            if (restoredIds != null) {
+                for (String id : restoredIds) {
+                    if (id != null) selectedIds.add(id);
+                }
+            }
+            restoreBatchKind = savedInstanceState.getInt(STATE_BATCH_KIND, -1);
         }
         updateSortLabel();
 
@@ -202,6 +251,15 @@ public class QuestionBankActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed()) return;
                 if (actionForRestore != null) restoreActionDialog(actionForRestore, kindForRestore);
                 if (menuQid != null) restoreItemMenu(menuQid);
+            });
+        }
+
+        // 旋转重建后重弹批量确认：选中集合已恢复，重新按当前可见范围统计数量
+        if (restoreBatchKind > 0) {
+            final int batchKind = restoreBatchKind;
+            recyclerView.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showBatchConfirm(batchKind);
             });
         }
     }
@@ -414,7 +472,7 @@ public class QuestionBankActivity extends AppCompatActivity {
 
     /** 长按卡片就地弹动作菜单：普通题 修改/重学/斩题/删除；已斩题 修改/恢复/删除 */
     private void showItemMenu(View card, Question q) {
-        if (actionBusy || q == null) return;
+        if (actionBusy || q == null || multiMode) return;
         String[] labels = QuestionActions.menuLabels(q);
         // 菜单与卡片等宽：视觉上像卡片自己展开的一层，也不会只盖住半边卡
         int cardDp = (int) (card.getWidth() / getResources().getDisplayMetrics().density);
@@ -438,6 +496,10 @@ public class QuestionBankActivity extends AppCompatActivity {
             Intent intent = new Intent(this, AddQuestionActivity.class);
             intent.putExtra("edit_qid", q.id);
             startActivity(intent);
+            return;
+        }
+        if (kind == QuestionActions.MULTI) {
+            enterMultiMode(q);
             return;
         }
         actionBusy = true;
@@ -522,6 +584,175 @@ public class QuestionBankActivity extends AppCompatActivity {
         });
     }
 
+    // ==================== 多选态 ====================
+
+    /** 长按菜单「多选」进入：以当前卡片为第一道已选题，底部浮出批量操作条 */
+    private void enterMultiMode(Question seed) {
+        if (itemMenu != null && itemMenu.isShowing()) itemMenu.dismiss();
+        multiMode = true;
+        selectedIds.clear();
+        if (seed != null && seed.id != null) selectedIds.add(seed.id);
+        updateMultiUi();
+    }
+
+    private void exitMultiMode() {
+        if (!multiMode) return;
+        multiMode = false;
+        selectedIds.clear();
+        updateMultiUi();
+    }
+
+    private void toggleSelection(Question q) {
+        if (q == null || q.id == null) return;
+        if (!selectedIds.remove(q.id)) selectedIds.add(q.id);
+        updateMultiUi();
+    }
+
+    /** 全选 / 全不选：范围只含当前筛选+搜索后可见的题 */
+    private void toggleSelectAll() {
+        boolean allSelected = !shown.isEmpty();
+        for (Question q : shown) {
+            if (!selectedIds.contains(q.id)) {
+                allSelected = false;
+                break;
+            }
+        }
+        if (allSelected) {
+            selectedIds.clear();
+        } else {
+            for (Question q : shown) {
+                if (q.id != null) selectedIds.add(q.id);
+            }
+        }
+        updateMultiUi();
+    }
+
+    /** 已选集合 → 题目对象：只回收当前可见的，隐藏的题不参与批量动作 */
+    private List<Question> selectedQuestions() {
+        List<Question> result = new ArrayList<>();
+        for (Question q : shown) {
+            if (selectedIds.contains(q.id)) result.add(q);
+        }
+        return result;
+    }
+
+    /** 某类批量动作实际能生效的目标：斩只打未斩题，恢复只打已斩题，删除全收 */
+    private List<Question> batchTargets(int kind) {
+        return QuestionActions.batchTargets(selectedQuestions(), kind);
+    }
+
+    /** 底部条与卡片勾选圈的唯一刷新点：多选态开关、选中数、按钮可用性、列表底部留白 */
+    private void updateMultiUi() {
+        if (multiBar == null) return;
+        boolean modeChanged = multiUiApplied != multiMode;
+        multiUiApplied = multiMode;
+        if (multiBackCallback != null) multiBackCallback.setEnabled(multiMode);
+        multiBar.setVisibility(multiMode ? View.VISIBLE : View.GONE);
+        // 底部条会盖住最后一行卡片，多选态多留一条的高度
+        int bottomPad = dp(multiMode ? 72 : 20);
+        if (recyclerView.getPaddingBottom() != bottomPad) {
+            recyclerView.setPadding(recyclerView.getPaddingLeft(), recyclerView.getPaddingTop(),
+                    recyclerView.getPaddingRight(), bottomPad);
+        }
+        // 多选态里选中变化要立刻换勾选圈；退出时也要重绑一次把圈收回去
+        if (multiMode || modeChanged) adapter.notifyDataSetChanged();
+
+        if (!multiMode) return;
+        List<Question> selected = selectedQuestions();
+        int total = shown.size();
+        int toExclude = 0;
+        int toRestore = 0;
+        for (Question q : selected) {
+            if (q.excluded) toRestore++;
+            else toExclude++;
+        }
+
+        tvMultiCount.setText("已选 " + selected.size() + " / " + total);
+        boolean allSelected = total > 0 && selected.size() == total;
+        btnMultiSelectAll.setText(allSelected ? "全不选" : "全选");
+        btnMultiSelectAll.setVisibility(total > 0 ? View.VISIBLE : View.INVISIBLE);
+        btnMultiExclude.setText("斩 " + toExclude);
+        btnMultiRestore.setText("恢复 " + toRestore);
+        btnMultiDelete.setText("删除 " + selected.size());
+        setBarEnabled(btnMultiExclude, toExclude > 0);
+        setBarEnabled(btnMultiRestore, toRestore > 0);
+        setBarEnabled(btnMultiDelete, selected.size() > 0);
+    }
+
+    private void setBarEnabled(TextView view, boolean enabled) {
+        view.setEnabled(enabled);
+        view.setAlpha(enabled ? 1f : 0.4f);
+    }
+
+    private void runBatch(int kind) {
+        showBatchConfirm(kind);
+    }
+
+    /** 批量确认弹窗：数量按当前选中集合现算；没有可执行目标就什么都不弹 */
+    private void showBatchConfirm(int kind) {
+        List<Question> targets = batchTargets(kind);
+        if (targets.isEmpty()) {
+            batchKindOpen = -1;
+            return;
+        }
+        final List<Question> snapshot = new ArrayList<>(targets);
+        batchKindOpen = kind;
+        Dialog dialog = QuestionActions.confirmBatch(this, kind, snapshot.size(),
+                () -> executeBatch(kind, snapshot));
+        if (dialog == null) {
+            batchKindOpen = -1;
+            return;
+        }
+        currentBatchDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            currentBatchDialog = null;
+            batchKindOpen = -1;
+        });
+    }
+
+    /** 批量落盘：存储层一次写入，再统一退出多选态刷新列表 */
+    private void executeBatch(int kind, List<Question> targets) {
+        int done;
+        String message;
+        if (kind == QuestionActions.BATCH_DELETE) {
+            done = QuestionStorage.deleteMany(this, targets);
+            message = "已删除 " + done + " 道题";
+        } else if (kind == QuestionActions.BATCH_RESTORE) {
+            done = QuestionStorage.restoreMany(this, targets);
+            message = "已恢复 " + done + " 题";
+        } else {
+            done = QuestionStorage.excludeMany(this, targets);
+            message = "已斩 " + done + " 题";
+        }
+        exitMultiMode();
+        reload();
+        Toast.makeText(this, done > 0 ? message : "没有可处理的题目", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    @Deprecated
+    public void onBackPressed() {
+        // 多选态下返回键先退多选，不直接离开页面
+        if (multiMode) {
+            exitMultiMode();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    /** 预测式返回（manifest 开了 enableOnBackInvokedCallback）：只在多选态接管返回键 */
+    private OnBackPressedCallback multiBackCallback;
+
+    private void bindMultiBackCallback() {
+        multiBackCallback = new OnBackPressedCallback(multiMode) {
+            @Override
+            public void handleOnBackPressed() {
+                exitMultiMode();
+            }
+        };
+        getOnBackPressedDispatcher().addCallback(this, multiBackCallback);
+    }
+
     private void refreshTitle() {
         ((TextView) findViewById(R.id.tv_bank_title))
                 .setText("题库：" + QuestionStorage.getCurrentBankName(this) + " ▾");
@@ -555,9 +786,16 @@ public class QuestionBankActivity extends AppCompatActivity {
         for (Question q : allQuestions) {
             if (passesFilter(q) && passesKeyword(q)) shown.add(q);
         }
+        // 多选态下筛选/搜索把题藏起来时同步取消勾选，避免「看不见却被删」
+        if (multiMode) {
+            java.util.Set<String> visibleIds = new java.util.HashSet<>();
+            for (Question q : shown) visibleIds.add(q.id);
+            selectedIds.retainAll(visibleIds);
+        }
         adapter.updateList(shown);
         updateEmptyState();
         updateStats();
+        updateMultiUi();
     }
 
     /** 类别条件逐个 AND 叠加；catMask 为 0 时不过滤，等级单选再叠一层 */
@@ -644,6 +882,11 @@ public class QuestionBankActivity extends AppCompatActivity {
         outState.putString(STATE_ITEM_MENU, restoreItemMenuQid);
         outState.putString(STATE_ACTION_QID, restoreActionQid);
         outState.putInt(STATE_ACTION_KIND, restoreActionKind);
+        // 多选态：模式开关 + 已选 id + 打开中的批量确认类型
+        outState.putBoolean(STATE_MULTI, multiMode);
+        ArrayList<String> ids = new ArrayList<>(selectedIds);
+        outState.putStringArrayList(STATE_MULTI_IDS, ids);
+        outState.putInt(STATE_BATCH_KIND, restoreBatchKind);
     }
 
     @Override
@@ -679,6 +922,16 @@ public class QuestionBankActivity extends AppCompatActivity {
         if (dialogOpen) {
             // Dialog 随 Activity 窗口一起销毁，这里主动收掉，避免重弹时叠两层
             dismissOpenActionDialog();
+        }
+
+        // 批量确认弹窗：旋转时记下动作类型，重建后按恢复的选中集合重弹
+        boolean batchOpen = batchKindOpen > 0;
+        restoreBatchKind = (batchOpen && isChangingConfigurations()) ? batchKindOpen : -1;
+        if (batchOpen) {
+            if (currentBatchDialog != null && currentBatchDialog.isShowing()) {
+                currentBatchDialog.dismiss();
+            }
+            currentBatchDialog = null;
         }
     }
 
@@ -726,19 +979,26 @@ public class QuestionBankActivity extends AppCompatActivity {
             holder.bind(q, imgCount, hasText);
 
             holder.itemView.setOnClickListener(v -> {
+                // 多选态点卡片＝勾选 / 取消勾选，不再进详情
+                if (multiMode) {
+                    toggleSelection(q);
+                    return;
+                }
                 Intent intent = new Intent(v.getContext(), QuestionDetailActivity.class);
                 intent.putExtra("qid", q.id);
                 v.getContext().startActivity(intent);
             });
 
-            // 长按卡片：就地弹动作菜单，免去先进详情页再操作
+            // 长按卡片：就地弹动作菜单，免去先进详情页再操作；多选态下长按无效
             holder.itemView.setOnLongClickListener(v -> {
+                if (multiMode) return true;
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 showItemMenu(v, q);
                 return true;
             });
 
             holder.star.setOnClickListener(v -> {
+                if (multiMode) return;
                 QuestionStorage.toggleFavorite(v.getContext(), q);
                 applyFilter();
             });
@@ -762,6 +1022,7 @@ public class QuestionBankActivity extends AppCompatActivity {
             final TextView badge;
             final TextView meta;
             final ImageView star;
+            final ImageView select;
 
             public ViewHolder(View itemView) {
                 super(itemView);
@@ -770,6 +1031,7 @@ public class QuestionBankActivity extends AppCompatActivity {
                 badge = itemView.findViewById(R.id.tv_badge);
                 meta = itemView.findViewById(R.id.tv_meta);
                 star = itemView.findViewById(R.id.iv_star);
+                select = itemView.findViewById(R.id.iv_select);
             }
 
             void bind(Question q, int imgCount, boolean hasText) {
@@ -822,9 +1084,23 @@ public class QuestionBankActivity extends AppCompatActivity {
 
                 meta.setText(sb.toString());
 
-                // 星标：已收藏金色实心，未收藏灰色描边
+                // 星标：已收藏金色实心，未收藏灰色描边；多选态下让位给勾选圈，不显示也不可点
                 star.setImageResource(q.favorite ? R.drawable.ic_star_filled : R.drawable.ic_star_outline);
                 star.setContentDescription(q.favorite ? "取消收藏" : "收藏");
+                star.setVisibility(multiMode ? View.INVISIBLE : View.VISIBLE);
+                star.setClickable(!multiMode);
+
+                // 勾选圈：多选态浮在卡片右上角，选中/未选中两态
+                if (multiMode) {
+                    select.setVisibility(View.VISIBLE);
+                    boolean picked = selectedIds.contains(q.id);
+                    select.setImageResource(picked
+                            ? R.drawable.bg_select_circle_on
+                            : R.drawable.bg_select_circle_off);
+                    select.setContentDescription(picked ? "已选中" : "未选中");
+                } else {
+                    select.setVisibility(View.GONE);
+                }
             }
         }
 

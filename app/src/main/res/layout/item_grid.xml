@@ -1,79 +1,97 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_card_grid"
-    android:orientation="vertical"
     android:layout_margin="8dp"
+    android:background="@drawable/bg_card_grid"
     android:elevation="2dp">
-
-    <!-- 题干首图：宽度撑满卡片，高度随原图比例（adjustViewBounds）；没有图则整块 GONE -->
-    <ImageView
-        android:id="@+id/thumb"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:adjustViewBounds="true"
-        android:scaleType="fitCenter"
-        android:background="@color/image_placeholder"
-        android:visibility="gone"
-        android:contentDescription="@null"/>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:padding="10dp"
-        android:gravity="center_vertical">
+        android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tv_badge"
-            android:layout_width="wrap_content"
+        <!-- 题干首图：宽度撑满卡片，高度随原图比例（adjustViewBounds）；没有图则整块 GONE -->
+        <ImageView
+            android:id="@+id/thumb"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_level_badge"
-            android:paddingHorizontal="7dp"
-            android:paddingVertical="1dp"
-            android:textSize="@dimen/text_size_caption"
-            android:textStyle="bold"
-            android:textColor="@color/white"
-            android:text="E"/>
+            android:adjustViewBounds="true"
+            android:scaleType="fitCenter"
+            android:background="@color/image_placeholder"
+            android:visibility="gone"
+            android:contentDescription="@null"/>
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="8dp"
-            android:orientation="vertical">
+            android:orientation="horizontal"
+            android:padding="10dp"
+            android:gravity="center_vertical">
 
             <TextView
-                android:id="@+id/text"
-                android:layout_width="match_parent"
+                android:id="@+id/tv_badge"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="@dimen/text_size_body"
-                android:textColor="@color/text_primary"
-                android:maxLines="1"
-                android:ellipsize="end"/>
-
-            <TextView
-                android:id="@+id/tv_meta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:background="@drawable/bg_level_badge"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="1dp"
                 android:textSize="@dimen/text_size_caption"
-                android:textColor="@color/text_hint"
-                android:maxLines="1"
-                android:ellipsize="end"/>
-        </LinearLayout>
+                android:textStyle="bold"
+                android:textColor="@color/white"
+                android:text="E"/>
 
-        <ImageView
-            android:id="@+id/iv_star"
-            android:layout_width="22dp"
-            android:layout_height="22dp"
-            android:layout_marginStart="8dp"
-            android:padding="2dp"
-            android:foreground="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:src="@drawable/ic_star_outline"
-            android:contentDescription="收藏"/>
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="@dimen/text_size_body"
+                    android:textColor="@color/text_primary"
+                    android:maxLines="1"
+                    android:ellipsize="end"/>
+
+                <TextView
+                    android:id="@+id/tv_meta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textSize="@dimen/text_size_caption"
+                    android:textColor="@color/text_hint"
+                    android:maxLines="1"
+                    android:ellipsize="end"/>
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/iv_star"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginStart="8dp"
+                android:padding="2dp"
+                android:foreground="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:src="@drawable/ic_star_outline"
+                android:contentDescription="收藏"/>
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+
+    <!-- 多选勾选圈：多选态显示，盖在卡片右上角 -->
+    <ImageView
+        android:id="@+id/iv_select"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="6dp"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone"
+        android:src="@drawable/bg_select_circle_off"
+        android:contentDescription="@null"/>
+</FrameLayout>

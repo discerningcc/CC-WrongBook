@@ -132,6 +132,84 @@
             android:textColor="@color/text_hint"
             android:visibility="gone"
             android:text="没有符合条件的题目"/>
+
+        <!-- 多选态底部操作条：取消 / 全选 / 已选数 / 斩题 / 删除 -->
+        <LinearLayout
+            android:id="@+id/multi_bar"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_gravity="bottom"
+            android:background="@color/white"
+            android:elevation="8dp"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/btn_multi_cancel"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingEnd="10dp"
+                android:text="取消"
+                android:textSize="@dimen/text_size_body"
+                android:textColor="@color/text_secondary"/>
+
+            <TextView
+                android:id="@+id/btn_multi_select_all"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:text="全选"
+                android:textSize="@dimen/text_size_caption"
+                android:textColor="@color/action_primary"/>
+
+            <TextView
+                android:id="@+id/tv_multi_count"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="已选 0 题"
+                android:textSize="@dimen/text_size_caption"
+                android:textColor="@color/text_hint"/>
+
+            <TextView
+                android:id="@+id/btn_multi_exclude"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="斩 0"
+                android:textSize="@dimen/text_size_caption"
+                android:textColor="@color/action_primary"/>
+
+            <TextView
+                android:id="@+id/btn_multi_restore"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="恢复 0"
+                android:textSize="@dimen/text_size_caption"
+                android:textColor="@color/action_primary" />
+
+            <TextView
+                android:id="@+id/btn_multi_delete"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="2dp"
+                android:text="删除 0"
+                android:textSize="@dimen/text_size_caption"
+                android:textColor="@color/state_danger_text"/>
+        </LinearLayout>
     </FrameLayout>
 
 </LinearLayout>

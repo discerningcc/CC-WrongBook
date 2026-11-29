@@ -285,17 +285,6 @@
             android:textColor="@color/action_primary" />
 
         <TextView
-            android:id="@+id/btn_select_delete"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
-            android:text="删除"
-            android:textSize="@dimen/text_size_body"
-            android:textColor="@color/state_danger_text" />
-
-        <TextView
             android:id="@+id/btn_select_concat"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
@@ -305,7 +294,18 @@
             android:text="拼接"
             android:textSize="@dimen/text_size_body"
             android:textColor="@color/text_hint"
-            android:alpha="0.5" />
+            android:alpha="0.4" />
+
+        <TextView
+            android:id="@+id/btn_select_delete"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="删除"
+            android:textSize="@dimen/text_size_body"
+            android:textColor="@color/state_danger_text" />
     </LinearLayout>
 </LinearLayout>
 

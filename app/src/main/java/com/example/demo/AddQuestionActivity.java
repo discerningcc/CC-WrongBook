@@ -531,7 +531,10 @@ public class AddQuestionActivity extends AppCompatActivity {
         btnSelectCancel.setEnabled(!stitching);
         btnSelectCancel.setAlpha(stitching ? 0.4f : 1f);
         btnSelectConcat.setText(stitching ? "正在拼接…" : "拼接");
-        setBarActionEnabled(btnSelectConcat, selected >= 2 && !stitching);
+        final boolean canStitch = selected >= 2 && !stitching;
+        setBarActionEnabled(btnSelectConcat, canStitch);
+        // 可拼接时与「保存」同色，不可点时回到备注灰
+        btnSelectConcat.setTextColor(getColor(canStitch ? R.color.action_primary : R.color.text_hint));
     }
 
     private void setBarActionEnabled(TextView view, boolean enabled) {

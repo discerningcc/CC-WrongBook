@@ -113,6 +113,7 @@ public class ReviewActivity extends AppCompatActivity {
     private static final String DIALOG_EXIT = "exit";
     private static final String DIALOG_EXCLUDE = "exclude";
     private static final String DIALOG_CROSSDAY = "crossday";
+    private static final String DIALOG_RESTART = "restart";
     private static final String KEY_RESTORE_DIALOG = "restore_dialog";
     private static final String KEY_CROSSDAY_RESUMED = "crossday_resumed";
     private static final String KEY_BANNER_TEXT = "banner_text";
@@ -294,6 +295,8 @@ public class ReviewActivity extends AppCompatActivity {
             } else {
                 restoreDialog = null;
             }
+        } else if (DIALOG_RESTART.equals(restoreDialog)) {
+            confirmRestart();
         }
     }
 
@@ -715,12 +718,18 @@ public class ReviewActivity extends AppCompatActivity {
     /** 「开始新一轮」：当前这一轮先存档，再按今天到期的题重新抽一批 */
     private void confirmRestart() {
         if (session == null || finished) return;
-        showPrompt("开始新一轮复习？",
+        // 记下留存标识，旋转重建后由 restoreSavedDialog 原样重弹
+        restoreDialog = DIALOG_RESTART;
+        Dialog restartDialog = showPrompt("开始新一轮复习？",
                 "当前这一轮会存档到「复习记录」，然后按今天到期的题重新抽一批。",
-                "开始新一轮", () -> startNewSession(true),
-                "取消", () -> { },
+                "开始新一轮", () -> {
+                    restoreDialog = null;
+                    startNewSession(true);
+                },
+                "取消", () -> restoreDialog = null,
                 null, null,
                 null);
+        restartDialog.setOnCancelListener(d -> restoreDialog = null);
     }
 
     @Override
@@ -1428,12 +1437,12 @@ public class ReviewActivity extends AppCompatActivity {
      * 三个竖排按钮的弹窗，任一按钮文案为 null 时隐藏。
      * onCancel 为点击外部/返回键时的行为，可为 null。
      */
-    private void showPrompt(String title, String message,
-                            String b1Text, Runnable b1,
-                            String b2Text, Runnable b2,
-                            String b3Text, Runnable b3,
-                            Runnable onCancel) {
-        AppDialog.actions(this, title, message,
+    private Dialog showPrompt(String title, String message,
+                              String b1Text, Runnable b1,
+                              String b2Text, Runnable b2,
+                              String b3Text, Runnable b3,
+                              Runnable onCancel) {
+        return AppDialog.actions(this, title, message,
                 new String[]{b1Text, b2Text, b3Text},
                 new Runnable[]{b1, b2, b3},
                 onCancel);

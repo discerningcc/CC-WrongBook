@@ -334,6 +334,7 @@ public class ReviewActivity extends AppCompatActivity {
         timerRow.setOnClickListener(v -> onTimerRowClick());
         tvLevelBadge.setOnClickListener(v -> onLevelBadgeClick());
         tvEncId.setOnClickListener(v -> copyCurrentQuestionId());
+        encounterBlock.setOnClickListener(v -> collapseEncounterBlock());
         btnFavorite.setOnClickListener(v -> {
             if (currentQ == null || finished) return;
             QuestionStorage.toggleFavorite(this, currentQ);
@@ -516,7 +517,7 @@ public class ReviewActivity extends AppCompatActivity {
         beginQuestionDwell(session.currentIndex);
     }
 
-    /** 药丸点击：遮着先揭示（等级 + 信息行一起出）；已揭示则只做展开/收起信息行 */
+    /** 药丸点击：遮着先揭示（等级 + 信息行一起出）；已揭示则收起信息行并重新遮回「?」 */
     private void onLevelBadgeClick() {
         Question q = currentQuestion();
         if (q == null) return;
@@ -529,8 +530,23 @@ public class ReviewActivity extends AppCompatActivity {
             applyEncounterVisibility(q, level);
             return;
         }
-        encounterExpanded = !encounterExpanded;
+        setEncounterExpanded(false, q, level);
+    }
+
+    /** 收起信息行时等级一并遮回「?」：遮着必然收起、揭示必然展开，不留下「收起了但等级还亮着」的中间态 */
+    private void setEncounterExpanded(boolean expanded, Question q, String level) {
+        encounterExpanded = expanded;
+        if (!expanded) levelRevealed = false;
+        applyLevelBadge(level);
         applyEncounterVisibility(q, level);
+    }
+
+    /** 点信息行正文同样能收起，收起后等级回到「?」 */
+    private void collapseEncounterBlock() {
+        Question q = currentQuestion();
+        if (q == null || !encounterExpanded) return;
+        String level = q.status == null ? "E" : q.status;
+        setEncounterExpanded(false, q, level);
     }
 
     /** 等级是否仍被「?」遮着：设置里开了隐藏且本题还没揭示 */

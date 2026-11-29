@@ -57,6 +57,7 @@ public class AddQuestionActivity extends AppCompatActivity {
     private static final String KEY_INLINE_MENU_PATH = "inline_menu_path";
     private static final String KEY_INLINE_MENU_GROUP = "inline_menu_group";
     private static final String KEY_PENDING_CAMERA = "pending_camera_path";
+    private static final String KEY_SCROLL_Y = "add_scroll_ratio";
     /** 每组图片上限 */
     private static final int MAX_IMAGES = 9;
     /** 图片分组：0 题干图，1 答案图 */
@@ -68,6 +69,7 @@ public class AddQuestionActivity extends AppCompatActivity {
     private EditText etContent, etAnswer;
     private RecyclerView rvContent, rvAnswer;
     private TextView tvContentCount, tvAnswerCount;
+    private View addScroll;
     private View btnSaveContinue;
     private ArrayList<String> contentPaths = new ArrayList<>();
     private ArrayList<String> answerPaths = new ArrayList<>();
@@ -246,6 +248,7 @@ public class AddQuestionActivity extends AppCompatActivity {
         setContentView(R.layout.activity_add_question);
 
         titleBar = findViewById(R.id.title_bar);
+        addScroll = findViewById(R.id.add_scroll);
         etContent = findViewById(R.id.et_content);
         etAnswer = findViewById(R.id.et_answer);
         rvContent = findViewById(R.id.rv_content_images);
@@ -325,6 +328,8 @@ public class AddQuestionActivity extends AppCompatActivity {
                 : "添加题目 · 加入「" + bankName + "」");
 
         restoreTransientState(savedInstanceState);
+        // 旋转重建后把表单滚回原处；等这次布局量完再滚，否则会被夹回顶部
+        ScrollMemory.scrollTo(addScroll, ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y));
     }
 
     /** 旋转重建后恢复临时弹窗与大图预览；仅系统重建（savedInstanceState 非空）时执行 */
@@ -359,6 +364,7 @@ public class AddQuestionActivity extends AppCompatActivity {
         outState.putInt(KEY_FS_GROUP, fsGroup);
         outState.putInt(KEY_FS_INDEX, fsIndex);
         outState.putString(KEY_PENDING_CAMERA, pendingCameraPath);
+        ScrollMemory.save(outState, KEY_SCROLL_Y, addScroll);
         if (fullscreenOpen) {
             outState.putFloatArray(KEY_FS_SUPP, ImageLoader.captureSuppMatrix());
             outState.putBoolean(KEY_FS_MENU, ImageLoader.captureSaveMenuOpen());

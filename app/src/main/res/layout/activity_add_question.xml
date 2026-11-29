@@ -26,6 +26,7 @@
     </LinearLayout>
 
     <ScrollView
+        android:id="@+id/add_scroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:padding="20dp">

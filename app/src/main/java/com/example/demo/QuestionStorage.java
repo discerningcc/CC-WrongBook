@@ -90,6 +90,10 @@ public class QuestionStorage {
     /** 加题页草稿期引用的图片路径：孤儿清理不得删除；保存/放弃后清空 */
     private static final Set<String> sDraftRetained = new HashSet<>();
 
+    /** 其他题库图片引用索引（canonical 路径）与对应库文件签名；签名不变直接复用 */
+    private static Set<String> sOtherBankRefs = null;
+    private static String sOtherBankRefsSig = null;
+
     // ==================== 后台写盘 ====================
     // 答题时只改内存里的题目对象，真正的 JSON 序列化和文件写入交给这个单线程执行器，
     // 主线程不再为 78 KB 的整份题库买单；连续多次改动会用「最新快照」覆盖前一份，不会堆积。
@@ -126,18 +130,103 @@ public class QuestionStorage {
         deleteQuestionImages(context, question);
     }
 
-    /** 删除单张私有图片：仅当未被当前题库任何题目引用、也不在草稿保留集合中时才删文件，避免误删共享图/草稿图 */
+    /**
+     * 删除单张私有图片：仅当没有任何题库引用、也不在草稿保留集合、不在有效覆盖恢复点里时才删文件。
+     * 遍历全部题库而不只是当前库：导入克隆虽会复制新文件，历史数据里仍可能有跨库共用同一路径。
+     */
     public static void deletePrivateImageIfUnused(Context context, String path) {
         if (path == null || path.isEmpty()) return;
+        String canonical = canonicalOf(path);
         synchronized (WRITE_LOCK) {
-            if (sDraftRetained.contains(path)) return;
+            if (sDraftRetained.contains(path) || sDraftRetained.contains(canonical)) return;
         }
         ensureBankExists(context);
-        for (Question q : cacheBank.questions) {
-            if (containsImage(q.contentImages, path) || containsImage(q.answerImages, path)) return;
-        }
+        if (referencedByAnyBank(context, canonical)) return;
         File imagesDir = context.getDir(IMAGES_DIR, Context.MODE_PRIVATE);
         deleteImage(context, imagesDir, path);
+    }
+
+    private static String canonicalOf(String path) {
+        try {
+            return new File(path).getCanonicalPath();
+        } catch (IOException e) {
+            return path;
+        }
+    }
+
+    /** 这张图是否仍被任一题库或有效恢复点引用（入参为 canonical 路径） */
+    private static boolean referencedByAnyBank(Context context, String canonicalPath) {
+        for (Question q : cacheBank.questions) {
+            if (hasImageCanonical(q.contentImages, canonicalPath)
+                    || hasImageCanonical(q.answerImages, canonicalPath)) {
+                return true;
+            }
+        }
+        if (ImageRetention.isReferenced(otherBankRefs(context), canonicalPath)) return true;
+        RestoreStash stash = readRestoreStash(context);
+        if (stash == null || !RestoreMatch.isRestoreAlive(stash.expireAt, System.currentTimeMillis())) {
+            return false;
+        }
+        Set<String> stashRefs = new HashSet<>();
+        addKeptPath(stashRefs, stash.retiredImages);
+        if (stash.bank != null && stash.bank.questions != null) {
+            for (Question q : stash.bank.questions) {
+                addKeptPath(stashRefs, q.contentImages);
+                addKeptPath(stashRefs, q.answerImages);
+            }
+        }
+        return stashRefs.contains(canonicalPath);
+    }
+
+    private static boolean hasImageCanonical(List<String> images, String canonicalPath) {
+        if (images == null || images.isEmpty()) return false;
+        if (images.contains(canonicalPath)) return true;
+        for (String p : images) {
+            if (p == null || p.isEmpty()) continue;
+            if (canonicalOf(p).equals(canonicalPath)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 其他题库引用的图片集合（canonical 路径）。按库文件签名缓存，
+     * 批量删图时不必每张都重新解析全部 JSON；库文件一变签名就失效重建。
+     */
+    private static Set<String> otherBankRefs(Context context) {
+        String sig = bankFilesSignature(context);
+        synchronized (WRITE_LOCK) {
+            if (sOtherBankRefs != null && sig.equals(sOtherBankRefsSig)) return sOtherBankRefs;
+        }
+        final List<List<String>> groups = new ArrayList<>();
+        final String currentName = cacheBank == null ? "" : cacheBank.id + ".json";
+        File[] files = savesDir(context).listFiles((d, n) -> n.endsWith(".json"));
+        if (files != null) {
+            for (File f : files) {
+                if (f.getName().equals(currentName)) continue;
+                QuestionBank b = readBankFile(f);
+                if (b == null || b.questions == null) continue;
+                for (Question q : b.questions) {
+                    groups.add(q.contentImages);
+                    groups.add(q.answerImages);
+                }
+            }
+        }
+        final Set<String> refs = ImageRetention.canonicalRefs(groups);
+        synchronized (WRITE_LOCK) {
+            sOtherBankRefs = refs;
+            sOtherBankRefsSig = sig;
+        }
+        return refs;
+    }
+
+    private static String bankFilesSignature(Context context) {
+        File[] files = savesDir(context).listFiles((d, n) -> n.endsWith(".json"));
+        if (files == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (File f : files) {
+            sb.append(f.getName()).append('|').append(f.length()).append('|').append(f.lastModified()).append(';');
+        }
+        return sb.toString();
     }
 
     /** 登记加题页草稿期引用的图片，清理孤儿图时保留；入参传当前两组路径集合 */

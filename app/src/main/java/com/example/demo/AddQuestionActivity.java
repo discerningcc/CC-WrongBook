@@ -582,7 +582,7 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
         if (p == null) return;
         pendingUndo = null;
         refreshUndoUi();
-        // 先把这些待删图从草稿保留集里摘掉，否则下面的删除会被自己挡住
+        // 先按「当前列表 + 剩余待删」重算保留集：待删图此刻已不在列表，能删；仍在用的图会挡住删除
         retainCurrent();
         ArrayList<String> baseline = p.group == GROUP_CONTENT ? initContentImgs : initAnswerImgs;
         for (String path : p.removed) {
@@ -590,7 +590,10 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
                 QuestionStorage.deletePrivateImageIfUnused(this, path);
             }
         }
-        if (p.stitched != null) QuestionStorage.deletePrivateImageIfUnused(this, p.stitched);
+        // 拼图产物只在「已撤销、列表里不再引用」时才释放；仍在列表说明题目要用它
+        if (ImageRetention.shouldReleaseStitched(p.stitched, combinedPaths())) {
+            QuestionStorage.deletePrivateImageIfUnused(this, p.stitched);
+        }
     }
 
     /** 撤销：整组回滚到操作前快照，回多选态并重放原来的勾选顺序 */
@@ -598,15 +601,15 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
         PendingUndo p = pendingUndo;
         if (p == null) return;
         pendingUndo = null;
-        retainCurrent();
         ArrayList<String> list = p.group == GROUP_CONTENT ? contentPaths : answerPaths;
         list.clear();
         list.addAll(p.before);
         highlightPath = null;
         selectGroup = -1;
         selectedPaths.clear();
-        // 先把回滚后的列表落进草稿，拼图产物此时已无引用，随后即可删文件
+        // 先把回滚后的列表落进草稿，再按新列表重算保留集：拼图产物此时已无引用，随后即可删文件
         saveDraft();
+        retainCurrent();
         if (p.stitched != null) QuestionStorage.deletePrivateImageIfUnused(this, p.stitched);
         if (!p.selection.isEmpty()) {
             ArrayList<String> restored = new ArrayList<>();
@@ -663,16 +666,13 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
     }
 
     /**
-     * 草稿保留集 = 当前两组图 + 待撤销那笔里尚未落定的已删图。
+     * 保留集 = 当前两组图 + 待撤销那笔里尚未落定的已删图。
      * 这些文件此刻还要能被撤销找回，所以不能交给孤儿清理处理。
+     * 编辑既有题同样要登记：拼图产物还没写进题目引用之前，这里是它唯一的保护。
      */
     private void retainCurrent() {
-        if (editQuestion != null) {
-            if (pendingUndo == null) QuestionStorage.clearDraftRetained();
-            return;
-        }
-        List<String> keep = combinedPaths();
-        if (pendingUndo != null) keep.addAll(pendingUndo.removed);
+        List<String> keep = ImageRetention.retained(combinedPaths(),
+                pendingUndo == null ? null : pendingUndo.removed);
         QuestionStorage.retainDraftImages(keep);
     }
 
@@ -1184,7 +1184,11 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
     @Override
     protected void onDestroy() {
         // 真的退出页面（不是旋转重建）：拼接任务没人接手，产物作废，别留孤儿图
-        if (isFinishing() && stitchHolder != null) stitchHolder.abandon();
+        if (isFinishing()) {
+            if (stitchHolder != null) stitchHolder.abandon();
+            // 编辑态也会登记保留集，页面结束后要解除，否则会一直挡住删图与孤儿清理
+            QuestionStorage.clearDraftRetained();
+        }
         super.onDestroy();
     }
 
@@ -1198,9 +1202,6 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
             Toast.makeText(this, "请至少填写题目或答案，或添加一张图片", Toast.LENGTH_SHORT).show();
             return;
         }
-
-        // 保存题目是写操作：上一笔撤销在这里落定
-        commitPending();
 
         // 本次被移除的图片：保存成功后清理未被其他题目引用的私有文件
         List<String> removed = new ArrayList<>();
@@ -1220,7 +1221,10 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
             editQuestion.answerImages.addAll(answerPaths);
 
             QuestionStorage.update(this);
+            // 题目引用已刷新，再落定上一笔：拼图此时在引用里，删不掉；被摘掉的原图才释放
+            commitPending();
             for (String p : removed) QuestionStorage.deletePrivateImageIfUnused(this, p);
+            clearDraft();
             Toast.makeText(this, "修改已保存", Toast.LENGTH_SHORT).show();
             if (andContinue) {
                 resetForm();
@@ -1234,8 +1238,9 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
         q.contentImages.addAll(contentPaths);
         q.answerImages.addAll(answerPaths);
         QuestionStorage.save(this, q);
+        // 新题已入库，落定上一笔时拼图受题目引用保护；随后清掉草稿与保留登记
+        commitPending();
         for (String p : removed) QuestionStorage.deletePrivateImageIfUnused(this, p);
-        // 新题保存成功，草稿已落库，清除草稿
         clearDraft();
         Toast.makeText(this, "题目已保存", Toast.LENGTH_SHORT).show();
         if (andContinue) {

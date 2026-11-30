@@ -307,14 +307,14 @@
                 android:focusable="true"
                 android:background="@drawable/bg_home_secondary"
                 android:foreground="?attr/selectableItemBackground"
-                android:contentDescription="帮助"
+                android:contentDescription="帮助说明"
                 android:gravity="center"
                 android:layout_margin="@dimen/home_inner_margin">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="帮助"
+                    android:text="帮助说明"
                     android:textColor="@color/detail_primary"
                     android:textSize="@dimen/text_size_emphasis"
                     android:textStyle="bold" />

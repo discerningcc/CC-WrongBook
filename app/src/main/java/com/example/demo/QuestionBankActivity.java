@@ -38,18 +38,18 @@ import java.util.Locale;
 
 public class QuestionBankActivity extends AppCompatActivity {
 
-    // 类别胶囊：可多选叠加（同时满足），mask 为 0 表示「全部」
-    private static final int CAT_DUE = 1 << 1;
-    private static final int CAT_EXCLUDED = 1 << 2;
-    private static final int CAT_NOT_EXCLUDED = 1 << 3;
-    private static final int CAT_FAVORITE = 1 << 4;
+    // 类别胶囊：全部 / 待复习 / 已斩 / 收藏。每项三态：未选 / 包含 / 排除，单击包含、长按排除
+    private static final int CAT_ALL = 0;
+    private static final int CAT_DUE = 1;
+    private static final int CAT_EXCLUDED = 2;
+    private static final int CAT_FAVORITE = 3;
 
-    private static final String[] CAT_LABELS = {"全部", "待复习", "已斩", "未斩", "收藏"};
+    private static final String[] CAT_LABELS = {"全部", "待复习", "已斩", "收藏"};
     private static final String[] LEVEL_LABELS = {"S", "A", "B", "C", "D", "E"};
     private static final long SEARCH_DEBOUNCE_MS = 250;
-    private static final String STATE_CAT = "list_cat";
+    private static final String STATE_CAT = "list_cat_states";
+    private static final String STATE_LEVEL_STATE = "list_level_state";
     private static final String STATE_KEYWORD = "list_keyword";
-    private static final String STATE_LEVEL = "list_level";
     private static final String STATE_SORT = "list_sort";
     private static final String STATE_SORT_MENU = "list_sort_menu_open";
     private static final String STATE_ITEM_MENU = "list_item_menu_qid";
@@ -115,12 +115,12 @@ public class QuestionBankActivity extends AppCompatActivity {
     private final List<Question> shown = new ArrayList<>();
 
     private final TextView[] chips = new TextView[CAT_LABELS.length];
-    /** 已选中的类别胶囊按位叠加；0 = 全部 */
-    private int catMask = 0;
+    /** 各类别胶囊的三态：0 未选、1 包含、2 排除；全 0 表示「全部」 */
+    private int[] catStates = new int[CAT_LABELS.length];
 
-    /** 等级筛选：-1 表示全部等级，否则对应 levelIndex 0..5 */
+    /** 等级筛选三态：{-1..5 的等级或 -1, 是否排除} */
     private final TextView[] levelChips = new TextView[LEVEL_LABELS.length + 1];
-    private int levelFilter = -1;
+    private int[] levelState = {-1, 0};
 
     /** 当前排序选项，见 {@link QuestionSort} */
     private int sortOption = QuestionSort.ADDED_DESC;
@@ -184,9 +184,11 @@ public class QuestionBankActivity extends AppCompatActivity {
         sortOption = QuestionStorage.getListSort(this);
         boolean restoreSortMenu = false;
         if (savedInstanceState != null) {
-            catMask = savedInstanceState.getInt(STATE_CAT, 0);
+            int[] savedCat = savedInstanceState.getIntArray(STATE_CAT);
+            if (savedCat != null && savedCat.length == CAT_LABELS.length) catStates = savedCat;
+            int[] savedLevel = savedInstanceState.getIntArray(STATE_LEVEL_STATE);
+            if (savedLevel != null && savedLevel.length == 2) levelState = savedLevel;
             keywordText = savedInstanceState.getString(STATE_KEYWORD, "");
-            levelFilter = savedInstanceState.getInt(STATE_LEVEL, -1);
             sortOption = QuestionSort.clamp(savedInstanceState.getInt(STATE_SORT, sortOption));
             restoreSortMenu = savedInstanceState.getBoolean(STATE_SORT_MENU, false);
             restoreItemMenuQid = savedInstanceState.getString(STATE_ITEM_MENU);
@@ -287,14 +289,20 @@ public class QuestionBankActivity extends AppCompatActivity {
             chip.setLayoutParams(lp);
 
             chip.setOnClickListener(v -> {
-                // 0 号「全部」= 清空所有类别条件；其余胶囊各自开关，可同时选中
-                if (index == 0) {
-                    catMask = 0;
-                } else {
-                    catMask ^= (1 << index);
-                }
+                // 0 号「全部」= 清空所有类别条件；其余胶囊单击在「未选 / 包含」之间切换
+                catStates = ListFilter.tapCategory(catStates, index);
                 styleChips();
                 applyFilter();
+            });
+            chip.setOnLongClickListener(v -> {
+                // 长按 = 反选（排除该条件）；「全部」不参与
+                int[] next = ListFilter.longPressCategory(catStates, index);
+                boolean changed = !java.util.Arrays.equals(next, catStates);
+                catStates = next;
+                if (changed) v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                styleChips();
+                applyFilter();
+                return true;
             });
 
             chips[i] = chip;
@@ -307,9 +315,14 @@ public class QuestionBankActivity extends AppCompatActivity {
         for (int i = 0; i < chips.length; i++) {
             TextView chip = chips[i];
             if (chip == null) continue;
-            boolean on = (i == 0) ? catMask == 0 : (catMask & (1 << i)) != 0;
-            chip.setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
-            chip.setTextColor(on ? getColor(R.color.white) : getColor(R.color.text_secondary));
+            int state = catStates[i];
+            boolean on = i == CAT_ALL ? !ListFilter.anyCategoryActive(catStates) : state == ListFilter.INCLUDE;
+            boolean excluded = i != CAT_ALL && state == ListFilter.EXCLUDE;
+            chip.setText(i == CAT_ALL ? CAT_LABELS[i] : ListFilter.label(CAT_LABELS[i], state));
+            chip.setBackgroundResource(on ? R.drawable.bg_chip_on
+                    : excluded ? R.drawable.bg_chip_exclude : R.drawable.bg_chip_off);
+            chip.setTextColor(on ? getColor(R.color.white)
+                    : excluded ? getColor(R.color.action_primary) : getColor(R.color.text_secondary));
         }
     }
 
@@ -341,6 +354,17 @@ public class QuestionBankActivity extends AppCompatActivity {
             lp.setMarginEnd(dp(8));
             chip.setLayoutParams(lp);
             chip.setOnClickListener(v -> selectLevel(level));
+            chip.setOnLongClickListener(v -> {
+                // 长按等级 = 排除该等级；已排除再长按一次即取消
+                int[] next = ListFilter.longPressLevel(levelState, level);
+                boolean changed = next[0] != levelState[0] || next[1] != levelState[1];
+                levelState = next;
+                if (changed) v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                styleLevelChips();
+                refreshLevelCounts();
+                applyFilter();
+                return true;
+            });
             levelChips[i + 1] = chip;
             row.addView(chip);
         }
@@ -348,17 +372,12 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void selectLevel(int level) {
-        if (levelFilter == level) {
-            // 再点已选中的等级：取消等级筛选，回到全部等级
-            if (levelFilter != -1) {
-                levelFilter = -1;
-                styleLevelChips();
-                applyFilter();
-            }
-            return;
-        }
-        levelFilter = level;
+        // 单击：未选→包含；再点同一等级→取消；排除态点同一等级→切回包含
+        int[] next = ListFilter.tapLevel(levelState, level);
+        if (next[0] == levelState[0] && next[1] == levelState[1]) return;
+        levelState = next;
         styleLevelChips();
+        refreshLevelCounts();
         applyFilter();
     }
 
@@ -367,13 +386,22 @@ public class QuestionBankActivity extends AppCompatActivity {
             TextView chip = levelChips[i];
             if (chip == null) continue;
             int chipLevel = i - 1; // 0 号胶囊对应全部等级
-            boolean on = (chipLevel == levelFilter);
-            chip.setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
-            chip.setTextColor(on ? getColor(R.color.white) : getColor(R.color.text_secondary));
+            if (chipLevel < 0) {
+                boolean on = !ListFilter.anyLevelActive(levelState);
+                chip.setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
+                chip.setTextColor(on ? getColor(R.color.white) : getColor(R.color.text_secondary));
+                continue;
+            }
+            boolean included = levelState[0] == chipLevel && levelState[1] == 0;
+            boolean excluded = levelState[0] == chipLevel && levelState[1] != 0;
+            chip.setBackgroundResource(included ? R.drawable.bg_chip_on
+                    : excluded ? R.drawable.bg_chip_exclude : R.drawable.bg_chip_off);
+            chip.setTextColor(included ? getColor(R.color.white)
+                    : excluded ? getColor(R.color.action_primary) : getColor(R.color.text_secondary));
         }
     }
 
-    /** 按全量题库刷新各等级胶囊上的数量（与统计条等级分布口径一致） */
+    /** 按全量题库刷新各等级胶囊上的数量（与统计条等级分布口径一致）；排除态只显示「除 X」不带数量 */
     private void refreshLevelCounts() {
         int[] level = new int[LEVEL_LABELS.length];
         for (Question q : allQuestions) {
@@ -382,7 +410,10 @@ public class QuestionBankActivity extends AppCompatActivity {
         }
         for (int i = 0; i < LEVEL_LABELS.length; i++) {
             TextView chip = levelChips[i + 1];
-            if (chip != null) chip.setText(LEVEL_LABELS[i] + " " + level[i]);
+            if (chip == null) continue;
+            boolean excluded = levelState[0] == i && levelState[1] != 0;
+            chip.setText(excluded ? ListFilter.levelLabel(LEVEL_LABELS[i], ListFilter.EXCLUDE)
+                    : LEVEL_LABELS[i] + " " + level[i]);
         }
     }
 
@@ -823,14 +854,15 @@ public class QuestionBankActivity extends AppCompatActivity {
         updateMultiUi();
     }
 
-    /** 类别条件逐个 AND 叠加；catMask 为 0 时不过滤，等级单选再叠一层 */
+    /** 类别逐项三态叠加：包含项须命中、排除项须不命中；等级同样按三态再叠一层 */
     private boolean passesFilter(Question q) {
-        if ((catMask & CAT_DUE) != 0 && !QuestionStorage.isDue(this, q)) return false;
-        if ((catMask & CAT_EXCLUDED) != 0 && !q.excluded) return false;
-        if ((catMask & CAT_NOT_EXCLUDED) != 0 && q.excluded) return false;
-        if ((catMask & CAT_FAVORITE) != 0 && !q.favorite) return false;
-        if (levelFilter >= 0 && levelIndex(q.status) != levelFilter) return false;
-        return true;
+        if (ListFilter.isInclude(catStates, CAT_DUE) && !QuestionStorage.isDue(this, q)) return false;
+        if (ListFilter.isExclude(catStates, CAT_DUE) && QuestionStorage.isDue(this, q)) return false;
+        if (ListFilter.isInclude(catStates, CAT_EXCLUDED) && !q.excluded) return false;
+        if (ListFilter.isExclude(catStates, CAT_EXCLUDED) && q.excluded) return false;
+        if (ListFilter.isInclude(catStates, CAT_FAVORITE) && !q.favorite) return false;
+        if (ListFilter.isExclude(catStates, CAT_FAVORITE) && q.favorite) return false;
+        return ListFilter.levelMatches(levelState, levelIndex(q.status));
     }
 
     private boolean passesKeyword(Question q) {
@@ -874,7 +906,8 @@ public class QuestionBankActivity extends AppCompatActivity {
                 + " · 已斩 " + excluded + " · 收藏 " + favorite;
         String levels = " · S" + level[0] + " A" + level[1] + " B" + level[2]
                 + " C" + level[3] + " D" + level[4] + " E" + level[5];
-        String prefix = (catMask != 0 || levelFilter >= 0 || !tokens.isEmpty())
+        String prefix = (ListFilter.anyCategoryActive(catStates)
+                || ListFilter.anyLevelActive(levelState) || !tokens.isEmpty())
                 ? "显示 " + shown.size() + " / " + allQuestions.size() + " · "
                 : "";
 
@@ -897,9 +930,9 @@ public class QuestionBankActivity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putInt(STATE_CAT, catMask);
+        outState.putIntArray(STATE_CAT, catStates);
         outState.putString(STATE_KEYWORD, keywordText);
-        outState.putInt(STATE_LEVEL, levelFilter);
+        outState.putIntArray(STATE_LEVEL_STATE, levelState);
         outState.putInt(STATE_SORT, sortOption);
         // 旋转时保住菜单展开态（只认配置变更，切到别的页面不该重弹）
         outState.putBoolean(STATE_SORT_MENU, sortMenuOpenForRestore);

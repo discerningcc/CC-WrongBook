@@ -64,7 +64,7 @@
         android:focusableInTouchMode="true"
         android:focusable="true"/>
 
-    <!-- 筛选胶囊：全部 / 待复习 / 已斩 / 未斩 / 收藏（可多选叠加） -->
+    <!-- 筛选胶囊：全部 / 待复习 / 已斩 / 收藏；单击包含、长按排除（反选） -->
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

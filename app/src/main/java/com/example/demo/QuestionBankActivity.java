@@ -120,7 +120,7 @@ public class QuestionBankActivity extends AppCompatActivity {
 
     /** 等级筛选三态：{-1..5 的等级或 -1, 是否排除} */
     private final TextView[] levelChips = new TextView[LEVEL_LABELS.length + 1];
-    private int[] levelState = {-1, 0};
+    private int[] levelState = ListFilter.emptyLevelState();
 
     /** 当前排序选项，见 {@link QuestionSort} */
     private int sortOption = QuestionSort.ADDED_DESC;
@@ -187,7 +187,7 @@ public class QuestionBankActivity extends AppCompatActivity {
             int[] savedCat = savedInstanceState.getIntArray(STATE_CAT);
             if (savedCat != null && savedCat.length == CAT_LABELS.length) catStates = savedCat;
             int[] savedLevel = savedInstanceState.getIntArray(STATE_LEVEL_STATE);
-            if (savedLevel != null && savedLevel.length == 2) levelState = savedLevel;
+            if (savedLevel != null && savedLevel.length == ListFilter.LEVEL_STATE_SIZE) levelState = savedLevel;
             keywordText = savedInstanceState.getString(STATE_KEYWORD, "");
             sortOption = QuestionSort.clamp(savedInstanceState.getInt(STATE_SORT, sortOption));
             restoreSortMenu = savedInstanceState.getBoolean(STATE_SORT_MENU, false);
@@ -355,9 +355,9 @@ public class QuestionBankActivity extends AppCompatActivity {
             chip.setLayoutParams(lp);
             chip.setOnClickListener(v -> selectLevel(level));
             chip.setOnLongClickListener(v -> {
-                // 长按等级 = 排除该等级；已排除再长按一次即取消
+                // 长按等级 = 把该等级加入排除集合（可多选）；已排除再长按一次即移除
                 int[] next = ListFilter.longPressLevel(levelState, level);
-                boolean changed = next[0] != levelState[0] || next[1] != levelState[1];
+                boolean changed = !java.util.Arrays.equals(next, levelState);
                 levelState = next;
                 if (changed) v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
                 styleLevelChips();
@@ -372,9 +372,9 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void selectLevel(int level) {
-        // 单击：未选→包含；再点同一等级一律取消（排除态单击也回到全部等级）；点其他等级直接切换为包含
+        // 单击：未选→包含（并清空排除）；已包含→取消；已在排除集合→只撤这一枚；点其他等级替换包含项
         int[] next = ListFilter.tapLevel(levelState, level);
-        if (next[0] == levelState[0] && next[1] == levelState[1]) return;
+        if (java.util.Arrays.equals(next, levelState)) return;
         levelState = next;
         styleLevelChips();
         refreshLevelCounts();
@@ -392,8 +392,8 @@ public class QuestionBankActivity extends AppCompatActivity {
                 chip.setTextColor(on ? getColor(R.color.white) : getColor(R.color.text_secondary));
                 continue;
             }
-            boolean included = levelState[0] == chipLevel && levelState[1] == 0;
-            boolean excluded = levelState[0] == chipLevel && levelState[1] != 0;
+            boolean included = levelState[ListFilter.LEVEL_INCLUDE] == chipLevel;
+            boolean excluded = ListFilter.isLevelExcluded(levelState, chipLevel);
             chip.setBackgroundResource(included ? R.drawable.bg_chip_on
                     : excluded ? R.drawable.bg_chip_exclude : R.drawable.bg_chip_off);
             chip.setTextColor(included ? getColor(R.color.white)
@@ -411,7 +411,7 @@ public class QuestionBankActivity extends AppCompatActivity {
         for (int i = 0; i < LEVEL_LABELS.length; i++) {
             TextView chip = levelChips[i + 1];
             if (chip == null) continue;
-            boolean excluded = levelState[0] == i && levelState[1] != 0;
+            boolean excluded = ListFilter.isLevelExcluded(levelState, i);
             chip.setText(excluded ? ListFilter.levelLabel(LEVEL_LABELS[i], ListFilter.EXCLUDE)
                     : LEVEL_LABELS[i] + " " + level[i]);
         }

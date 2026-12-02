@@ -14,8 +14,8 @@ public class ListFilterTest {
         return new int[4];
     }
 
-    private static int[] noneLevel() {
-        return new int[]{-1, 0};
+    private static int[] emptyLevel() {
+        return ListFilter.emptyLevelState();
     }
 
     @Test
@@ -70,22 +70,18 @@ public class ListFilterTest {
     }
 
     @Test
-    public void levelTapCancelsIncludeAndExclude() {
-        int[] st = noneLevel();
+    public void levelTapKeepsSingleIncludeAndCancels() {
+        int[] st = emptyLevel();
         st = ListFilter.tapLevel(st, 3);
-        assertEquals(3, st[ListFilter.LEVEL_VALUE]);
-        assertEquals(0, st[ListFilter.LEVEL_EXCLUDED]);
+        assertEquals(3, st[ListFilter.LEVEL_INCLUDE]);
 
-        st = ListFilter.tapLevel(st, 3);
-        assertEquals(-1, st[ListFilter.LEVEL_VALUE]);
+        // 点另一个等级 = 替换包含项，仍然只有一枚
+        st = ListFilter.tapLevel(st, 2);
+        assertEquals(2, st[ListFilter.LEVEL_INCLUDE]);
 
-        // 排除态单击也走「取消」，与类别行同一出口
-        st = ListFilter.longPressLevel(st, 3);
-        assertEquals(3, st[ListFilter.LEVEL_VALUE]);
-        assertEquals(1, st[ListFilter.LEVEL_EXCLUDED]);
-        st = ListFilter.tapLevel(st, 3);
-        assertEquals(-1, st[ListFilter.LEVEL_VALUE]);
-        assertEquals(0, st[ListFilter.LEVEL_EXCLUDED]);
+        st = ListFilter.tapLevel(st, 2);
+        assertEquals(-1, st[ListFilter.LEVEL_INCLUDE]);
+        assertFalse(ListFilter.anyLevelActive(st));
     }
 
     @Test
@@ -98,37 +94,71 @@ public class ListFilterTest {
     }
 
     @Test
-    public void levelLongPressTwiceClearsAndAllChipStaysSafe() {
-        int[] st = noneLevel();
-        st = ListFilter.longPressLevel(st, 1);
-        st = ListFilter.longPressLevel(st, 1);
-        assertEquals(-1, st[ListFilter.LEVEL_VALUE]);
+    public void levelLongPressAccumulatesExcludes() {
+        int[] st = emptyLevel();
+        st = ListFilter.longPressLevel(st, 0);
+        st = ListFilter.longPressLevel(st, 2);
+        st = ListFilter.longPressLevel(st, 4);
+        assertTrue(ListFilter.isLevelExcluded(st, 0));
+        assertTrue(ListFilter.isLevelExcluded(st, 2));
+        assertTrue(ListFilter.isLevelExcluded(st, 4));
+        assertFalse(ListFilter.isLevelExcluded(st, 1));
+        assertTrue(ListFilter.anyLevelActive(st));
 
+        // 再长按一次只移除这一枚，其余排除保留
+        st = ListFilter.longPressLevel(st, 2);
+        assertFalse(ListFilter.isLevelExcluded(st, 2));
+        assertTrue(ListFilter.isLevelExcluded(st, 0));
+        assertTrue(ListFilter.isLevelExcluded(st, 4));
+
+        // 单击已排除项同样只撤这一枚
+        st = ListFilter.tapLevel(st, 4);
+        assertFalse(ListFilter.isLevelExcluded(st, 4));
+        assertTrue(ListFilter.isLevelExcluded(st, 0));
+
+        // 长按「全部」不参与反选
         int[] keep = ListFilter.longPressLevel(st, -1);
         assertArrayEquals(st, keep);
+
+        // 点「全部」清空两侧
+        st = ListFilter.tapLevel(st, -1);
+        assertFalse(ListFilter.anyLevelActive(st));
+        assertEquals(-1, st[ListFilter.LEVEL_INCLUDE]);
     }
 
     @Test
     public void levelMatchesHonoursBothDirections() {
-        int[] include = {2, 0};
+        int[] include = ListFilter.tapLevel(emptyLevel(), 2);
         assertTrue(ListFilter.levelMatches(include, 2));
         assertFalse(ListFilter.levelMatches(include, 4));
 
-        int[] exclude = {2, 1};
+        int[] exclude = emptyLevel();
+        exclude = ListFilter.longPressLevel(exclude, 2);
+        exclude = ListFilter.longPressLevel(exclude, 5);
         assertFalse(ListFilter.levelMatches(exclude, 2));
+        assertFalse(ListFilter.levelMatches(exclude, 5));
         assertTrue(ListFilter.levelMatches(exclude, 4));
 
-        int[] all = noneLevel();
+        int[] all = emptyLevel();
         assertTrue(ListFilter.levelMatches(all, 5));
     }
 
     @Test
-    public void switchingLevelReplacesPreviousChoice() {
-        int[] st = noneLevel();
-        st = ListFilter.longPressLevel(st, 4);
-        st = ListFilter.tapLevel(st, 0);
-        assertEquals(0, st[ListFilter.LEVEL_VALUE]);
-        assertEquals(0, st[ListFilter.LEVEL_EXCLUDED]);
+    public void excludeClearsIncludeAndIncludeClearsExcludes() {
+        int[] st = ListFilter.tapLevel(emptyLevel(), 3);
+        st = ListFilter.longPressLevel(st, 1);   // 加排除 → 清掉包含项
+        assertEquals(-1, st[ListFilter.LEVEL_INCLUDE]);
+        assertTrue(ListFilter.isLevelExcluded(st, 1));
+
+        st = ListFilter.longPressLevel(st, 0);   // 再加一枚，两枚并存
+        assertTrue(ListFilter.isLevelExcluded(st, 0));
+        assertTrue(ListFilter.isLevelExcluded(st, 1));
+
+        st = ListFilter.tapLevel(st, 4);         // 设包含 → 清空全部排除
+        assertEquals(4, st[ListFilter.LEVEL_INCLUDE]);
+        for (int i = 0; i < ListFilter.LEVEL_COUNT; i++) {
+            assertFalse(ListFilter.isLevelExcluded(st, i));
+        }
     }
 
     @Test

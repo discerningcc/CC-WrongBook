@@ -372,7 +372,7 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void selectLevel(int level) {
-        // 单击：未选→包含；再点同一等级→取消；排除态点同一等级→切回包含
+        // 单击：未选→包含；再点同一等级一律取消（排除态单击也回到全部等级）；点其他等级直接切换为包含
         int[] next = ListFilter.tapLevel(levelState, level);
         if (next[0] == levelState[0] && next[1] == levelState[1]) return;
         levelState = next;

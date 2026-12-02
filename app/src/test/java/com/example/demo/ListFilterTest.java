@@ -70,7 +70,7 @@ public class ListFilterTest {
     }
 
     @Test
-    public void levelTapCyclesIncludeCancelAndExcludeToInclude() {
+    public void levelTapCancelsIncludeAndExclude() {
         int[] st = noneLevel();
         st = ListFilter.tapLevel(st, 3);
         assertEquals(3, st[ListFilter.LEVEL_VALUE]);
@@ -79,12 +79,22 @@ public class ListFilterTest {
         st = ListFilter.tapLevel(st, 3);
         assertEquals(-1, st[ListFilter.LEVEL_VALUE]);
 
+        // 排除态单击也走「取消」，与类别行同一出口
         st = ListFilter.longPressLevel(st, 3);
         assertEquals(3, st[ListFilter.LEVEL_VALUE]);
         assertEquals(1, st[ListFilter.LEVEL_EXCLUDED]);
         st = ListFilter.tapLevel(st, 3);
-        assertEquals(3, st[ListFilter.LEVEL_VALUE]);
+        assertEquals(-1, st[ListFilter.LEVEL_VALUE]);
         assertEquals(0, st[ListFilter.LEVEL_EXCLUDED]);
+    }
+
+    @Test
+    public void categoryTapCancelsExcludeToo() {
+        int[] s = emptyStates();
+        s = ListFilter.longPressCategory(s, 2);
+        assertEquals(ListFilter.EXCLUDE, s[2]);
+        s = ListFilter.tapCategory(s, 2);
+        assertEquals(ListFilter.NONE, s[2]);
     }
 
     @Test

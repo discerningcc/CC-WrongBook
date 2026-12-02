@@ -4,7 +4,7 @@ import java.util.Arrays;
 
 /**
  * 题目列表筛选的三态逻辑：每个条件可以是「未选 / 包含 / 排除」。
- * 单击进入包含，长按进入排除，两者互斥；「全部」只负责清空。
+ * 单击进入包含或取消（在排除态单击也是取消），长按进入排除或取消；两者互斥；「全部」只负责清空。
  * 纯函数不带 Android 依赖，方便 JVM 单测。
  */
 public final class ListFilter {
@@ -20,7 +20,7 @@ public final class ListFilter {
     private ListFilter() {
     }
 
-    /** 单击第 index 个类别胶囊；index 0 表示「全部」，清空所有条件 */
+    /** 单击第 index 个类别胶囊；index 0 表示「全部」，清空所有条件。排除态单击同样取消 */
     public static int[] tapCategory(int[] states, int index) {
         int[] out = states.clone();
         if (index < 0 || index >= out.length) return out;
@@ -40,7 +40,10 @@ public final class ListFilter {
         return out;
     }
 
-    /** 单击等级胶囊（level < 0 表示「全部」）：再点同一包含态取消，排除态切回包含 */
+    /**
+     * 单击等级胶囊（level < 0 表示「全部」）：再点同一等级一律取消，包含态与排除态同一个出口。
+     * 两排胶囊保持同一规则：单击只负责「取消」，不把排除翻成包含。
+     */
     public static int[] tapLevel(int[] levelState, int level) {
         int[] out = {levelState[LEVEL_VALUE], levelState[LEVEL_EXCLUDED]};
         if (level < 0) {
@@ -49,11 +52,8 @@ public final class ListFilter {
             return out;
         }
         if (out[LEVEL_VALUE] == level) {
-            if (out[LEVEL_EXCLUDED] != 0) {
-                out[LEVEL_EXCLUDED] = 0;
-            } else {
-                out[LEVEL_VALUE] = -1;
-            }
+            out[LEVEL_VALUE] = -1;
+            out[LEVEL_EXCLUDED] = 0;
             return out;
         }
         out[LEVEL_VALUE] = level;

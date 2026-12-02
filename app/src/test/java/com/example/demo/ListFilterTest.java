@@ -82,13 +82,22 @@ public class ListFilterTest {
         st = ListFilter.tapLevel(st, 2);
         assertEquals(-1, st[ListFilter.LEVEL_INCLUDE]);
         assertFalse(ListFilter.anyLevelActive(st));
+
+        // 从排除态单击 → 直接进入选中态
+        st = ListFilter.longPressLevel(st, 1);
+        assertTrue(ListFilter.isLevelExcluded(st, 1));
+        st = ListFilter.tapLevel(st, 1);
+        assertEquals(1, st[ListFilter.LEVEL_INCLUDE]);
+        assertFalse(ListFilter.isLevelExcluded(st, 1));
     }
 
     @Test
-    public void categoryTapCancelsExcludeToo() {
+    public void categoryTapFromExcludeEntersInclude() {
         int[] s = emptyStates();
         s = ListFilter.longPressCategory(s, 2);
         assertEquals(ListFilter.EXCLUDE, s[2]);
+        s = ListFilter.tapCategory(s, 2);
+        assertEquals(ListFilter.INCLUDE, s[2]);
         s = ListFilter.tapCategory(s, 2);
         assertEquals(ListFilter.NONE, s[2]);
     }
@@ -111,10 +120,12 @@ public class ListFilterTest {
         assertTrue(ListFilter.isLevelExcluded(st, 0));
         assertTrue(ListFilter.isLevelExcluded(st, 4));
 
-        // 单击已排除项同样只撤这一枚
+        // 单击已排除项 → 进入选中态，其余排除一并清空
         st = ListFilter.tapLevel(st, 4);
-        assertFalse(ListFilter.isLevelExcluded(st, 4));
-        assertTrue(ListFilter.isLevelExcluded(st, 0));
+        assertEquals(4, st[ListFilter.LEVEL_INCLUDE]);
+        for (int i = 0; i < ListFilter.LEVEL_COUNT; i++) {
+            assertFalse(ListFilter.isLevelExcluded(st, i));
+        }
 
         // 长按「全部」不参与反选
         int[] keep = ListFilter.longPressLevel(st, -1);

@@ -4,8 +4,8 @@ import java.util.Arrays;
 
 /**
  * 题目列表筛选的三态逻辑：每个条件可以是「未选 / 包含 / 排除」。
- * 单击进入包含或取消（在排除态单击也是取消），长按进入排除或取消；两者互斥；「全部」只负责清空。
- * 类别行可多选叠加；等级行包含槽单选，排除可多选。
+ * 单击在「包含 / 未选」之间切换，从排除态单击直接进入包含；长按在「排除 / 未选」之间切换，从包含态长按直接进入排除。
+ * 「全部」只负责清空。类别行可多选叠加；等级行包含槽单选，排除可多选。
  * 纯函数不带 Android 依赖，方便 JVM 单测。
  */
 public final class ListFilter {
@@ -33,7 +33,7 @@ public final class ListFilter {
         return out;
     }
 
-    /** 单击第 index 个类别胶囊；index 0 表示「全部」，清空所有条件。排除态单击同样取消 */
+    /** 单击第 index 个类别胶囊；index 0 表示「全部」，清空所有条件。排除态单击直接进入包含 */
     public static int[] tapCategory(int[] states, int index) {
         int[] out = states.clone();
         if (index < 0 || index >= out.length) return out;
@@ -41,7 +41,7 @@ public final class ListFilter {
             clearAll(out);
             return out;
         }
-        out[index] = (out[index] == NONE) ? INCLUDE : NONE;
+        out[index] = (out[index] == INCLUDE) ? NONE : INCLUDE;
         return out;
     }
 
@@ -54,9 +54,8 @@ public final class ListFilter {
     }
 
     /**
-     * 单击等级胶囊（level < 0 表示「全部」）：单击只负责「包含」与「撤销」。
-     * 未选 → 包含；已包含 → 取消；已在排除集合 → 只移除这一枚，其余排除保留。
-     * 设包含会清空全部排除，因为「仅 X」已隐含排除其他等级。
+     * 单击等级胶囊（level < 0 表示「全部」）：单击只在「包含」与「未选」之间切换。
+     * 未选 → 包含；已包含 → 取消；已在排除集合 → 进入包含，并清空全部排除（含该枚）。
      */
     public static int[] tapLevel(int[] levelState, int level) {
         int[] out = levelState.clone();
@@ -67,10 +66,6 @@ public final class ListFilter {
         }
         if (out[LEVEL_INCLUDE] == level) {
             out[LEVEL_INCLUDE] = -1;
-            return out;
-        }
-        if (isLevelExcluded(out, level)) {
-            out[LEVEL_EXCLUDE_BASE + level] = 0;
             return out;
         }
         out[LEVEL_INCLUDE] = level;

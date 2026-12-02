@@ -289,7 +289,7 @@ public class QuestionBankActivity extends AppCompatActivity {
             chip.setLayoutParams(lp);
 
             chip.setOnClickListener(v -> {
-                // 0 号「全部」= 清空所有类别条件；其余胶囊单击在「未选 / 包含」之间切换
+                // 0 号「全部」= 清空所有类别条件；其余胶囊单击在「未选 / 包含」之间切换，从排除态单击直接回到包含
                 catStates = ListFilter.tapCategory(catStates, index);
                 styleChips();
                 applyFilter();
@@ -372,7 +372,7 @@ public class QuestionBankActivity extends AppCompatActivity {
     }
 
     private void selectLevel(int level) {
-        // 单击：未选→包含（并清空排除）；已包含→取消；已在排除集合→只撤这一枚；点其他等级替换包含项
+        // 单击只在「包含 / 未选」之间切换：已包含则取消，未选或已排除则进入包含（并清空排除）
         int[] next = ListFilter.tapLevel(levelState, level);
         if (java.util.Arrays.equals(next, levelState)) return;
         levelState = next;

@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fillViewport="false">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@color/home_card"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="复习节奏"
+            android:textSize="@dimen/text_size_title"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary" />
+
+        <TextView
+            android:id="@+id/tv_schedule_current"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="@dimen/text_size_caption"
+            android:textColor="@color/text_secondary" />
+
+        <!-- 连续答对优先（默认） -->
+        <LinearLayout
+            android:id="@+id/row_schedule_streak"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="14dp"
+            android:padding="14dp"
+            android:background="@drawable/bg_budget_option_normal"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground">
+
+            <TextView
+                android:id="@+id/row_schedule_streak_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="连续答对优先（推荐）"
+                android:textSize="@dimen/text_size_emphasis"
+                android:textColor="@color/text_primary" />
+
+            <TextView
+                android:id="@+id/row_schedule_streak_sub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:text="按每道题连续答对的次数放宽：1 / 3 / 7 / 15 / 30 / 60 / 120 天，S 之后继续拉长"
+                android:textSize="@dimen/text_size_caption"
+                android:textColor="@color/text_secondary" />
+        </LinearLayout>
+
+        <!-- 等级优先（旧版） -->
+        <LinearLayout
+            android:id="@+id/row_schedule_level"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="8dp"
+            android:padding="14dp"
+            android:background="@drawable/bg_budget_option_normal"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground">
+
+            <TextView
+                android:id="@+id/row_schedule_level_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="等级优先（旧版节奏）"
+                android:textSize="@dimen/text_size_emphasis"
+                android:textColor="@color/text_primary" />
+
+            <TextView
+                android:id="@+id/row_schedule_level_sub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:text="看等级不看连对次数：记得升一级、模糊降一级，S 封顶 30 天"
+                android:textSize="@dimen/text_size_caption"
+                android:textColor="@color/text_secondary" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="切换会按新节奏重新排到期日；两种节奏在前六档完全一致，只有连对 6 次以上才拉开差别"
+            android:textSize="@dimen/text_size_caption"
+            android:textColor="@color/text_secondary" />
+
+        <TextView
+            android:id="@+id/btn_schedule_cancel"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_prompt_button"
+            android:backgroundTint="@color/dialog_secondary_bg"
+            android:gravity="center"
+            android:text="取消"
+            android:textSize="@dimen/text_size_emphasis"
+            android:textColor="@color/detail_primary"
+            android:clickable="true"
+            android:focusable="true" />
+
+    </LinearLayout>
+
+</androidx.core.widget.NestedScrollView>

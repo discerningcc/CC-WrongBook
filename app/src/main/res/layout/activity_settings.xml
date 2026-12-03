@@ -508,6 +508,43 @@
                 android:padding="@dimen/home_info_padding" />
         </androidx.cardview.widget.CardView>
 
+        <!-- 卡片：复习节奏（连续答对优先 / 等级优先） -->
+        <androidx.cardview.widget.CardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/home_card_margin"
+            app:cardBackgroundColor="@color/home_card"
+            app:cardCornerRadius="@dimen/home_card_corner">
+
+            <LinearLayout
+                android:id="@+id/row_schedule"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="@dimen/home_info_padding"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground">
+
+                <TextView
+                    android:id="@+id/tv_schedule_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="复习节奏：连续答对优先（点此修改）"
+                    android:textSize="@dimen/text_size_emphasis"
+                    android:textColor="@color/text_primary" />
+
+                <TextView
+                    android:id="@+id/tv_schedule_hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="按连续答对次数放宽到 1 / 3 / 7 / 15 / 30 / 60 / 120 天；等级优先是旧版节奏，S 封顶 30 天"
+                    android:textSize="@dimen/text_size_caption"
+                    android:textColor="@color/text_secondary" />
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
         <!-- 卡片：允许删除打卡记录（默认关；单天删除与清空全部都由它控制） -->
         <androidx.cardview.widget.CardView
             android:layout_width="match_parent"

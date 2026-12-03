@@ -32,9 +32,26 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_CHECKIN_DELETE = "checkin_delete_enabled";
     /** 主页柱图显示模式：0 = 未来 7 天到期（默认），1 = 过去 7 天复习量 */
     public static final String KEY_DUE_CHART_MODE = "due_chart_mode";
+    /** 复习节奏：0 = 连续答对优先（默认），1 = 等级优先（旧版节奏），见 {@link ReviewSchedule} */
+    public static final String KEY_SCHEDULE_MODE = "schedule_mode";
 
     /** 设置项的存储位置，编辑页等别处读同一份 */
     private static final String SP_SETTINGS = "settings";
+
+    /** 复习节奏：0 = 连续答对优先，1 = 等级优先；跨重启保留 */
+    public static int getScheduleMode(android.content.Context context) {
+        return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getInt(KEY_SCHEDULE_MODE, ReviewSchedule.MODE_STREAK);
+    }
+
+    /** 写复习节奏，同时把内存里的策略切过去（否则当前页还按旧口径算间隔） */
+    public static void setScheduleMode(android.content.Context context, int mode) {
+        int value = mode == ReviewSchedule.MODE_LEVEL
+                ? ReviewSchedule.MODE_LEVEL : ReviewSchedule.MODE_STREAK;
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putInt(KEY_SCHEDULE_MODE, value).apply();
+        ReviewSchedule.setMode(value);
+    }
 
     /** 主页柱图开关 */
     public static boolean isDueChartEnabled(android.content.Context context) {
@@ -108,6 +125,8 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView budgetRow;
     /** 复习量弹窗：档位/自定义/无限与旋转留存统一由控制器承载 */
     private final BudgetDialogController budgetController = new BudgetDialogController();
+    /** 复习节奏弹窗：两选一 + 旋转留存 */
+    private final ScheduleDialogController scheduleController = new ScheduleDialogController();
     /** 程序化刷新开关时屏蔽监听回写，避免禁用态误落盘 */
     private boolean refreshingCheckin = false;
 
@@ -221,6 +240,13 @@ public class SettingsActivity extends AppCompatActivity {
 
         budgetController.restore(savedInstanceState, this, () -> refreshBudgetRow(budgetRow));
 
+        // 复习节奏：点一下弹「连续答对优先 / 等级优先」两选
+        View scheduleRow = findViewById(R.id.row_schedule);
+        refreshScheduleRow();
+        scheduleRow.setOnClickListener(v ->
+                scheduleController.show(this, this::refreshScheduleRow));
+        scheduleController.restore(savedInstanceState, this, this::refreshScheduleRow);
+
         // 允许删除打卡记录：默认关，单天删除与日历里的清空入口都由它控制
         Switch switchCheckinDelete = findViewById(R.id.switch_checkin_delete);
         boolean canDelete = sp.getBoolean(KEY_CHECKIN_DELETE, false);
@@ -266,10 +292,18 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
+    private void refreshScheduleRow() {
+        TextView row = findViewById(R.id.tv_schedule_row);
+        boolean levelMode = getScheduleMode(this) == ReviewSchedule.MODE_LEVEL;
+        row.setText(levelMode ? "复习节奏：等级优先（点此修改）"
+                : "复习节奏：连续答对优先（点此修改）");
+    }
+
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         budgetController.saveInstanceState(outState);
+        scheduleController.saveInstanceState(outState);
     }
 
     private void applySwitchState(Switch switchView, boolean isChecked, boolean enabled) {

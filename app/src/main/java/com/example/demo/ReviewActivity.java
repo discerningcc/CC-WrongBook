@@ -1073,35 +1073,22 @@ public class ReviewActivity extends AppCompatActivity {
         p.redoCopy = false;
 
         switch (result) {
-            case ReviewSession.RESULT_KNOW:
-                // 记得：连续成功 +1，等级与下次间隔都由 streak 重算（S 之后继续放宽）
-                p.afterStreak = q.streak + 1;
-                p.afterStatus = StreakUtil.statusOf(p.afterStreak);
-                p.afterUpdateTime = now;
-                break;
-            case ReviewSession.RESULT_VAGUE: {
-                // 模糊：连续成功不涨也不掉，等级不动，下次间隔退到低一档（时间往回拨 own-low 天）
-                int own = QuestionStorage.intervalDaysOf(q);
-                int low = StreakUtil.lowerInterval(q.streak);
-                p.afterStreak = q.streak;
-                p.afterStatus = StreakUtil.statusOf(q.streak);
-                p.afterUpdateTime = own > low
-                        ? now - (long) (own - low) * 24L * 3600 * 1000
-                        : now;
-                break;
-            }
-            case ReviewSession.RESULT_FORGET:
-                // 不会：连续成功归零，回到 E 级当天队列；当天回炉答对也只重新进 1 天档
-                p.afterStreak = 0;
-                p.afterStatus = "E";
-                p.afterUpdateTime = now;
-                p.redoCopy = true;
-                break;
             case ReviewSession.RESULT_EXCLUDED:
                 p.excludeApplied = true;
                 break;
             case ReviewSession.RESULT_SKIP:
                 break;
+            default: {
+                // 记得 / 模糊 / 不会：口径按设置里的复习节奏走（见 ReviewSchedule）
+                ReviewSchedule.Outcome out = ReviewSchedule.current().apply(result, q, now);
+                if (out != null) {
+                    p.afterStreak = out.streak;
+                    p.afterStatus = out.status;
+                    p.afterUpdateTime = out.updateTime;
+                    p.redoCopy = out.redoCopy;
+                }
+                break;
+            }
         }
         p.counted = shouldCount(result, item);
         p.dwellMs = dwellNow();

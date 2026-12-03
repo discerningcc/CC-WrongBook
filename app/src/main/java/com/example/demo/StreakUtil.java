@@ -42,7 +42,14 @@ public final class StreakUtil {
      * 短间隔不做抖动——3 天的 15% 不足半天，取整后恒为 0，只会让前几档不可预期。
      */
     public static int intervalOf(int streak, String questionId) {
-        int base = baseInterval(streak);
+        return fuzz(baseInterval(streak), questionId);
+    }
+
+    /**
+     * 抖动：30 天及以上的间隔按题号确定性加 0~15%；更短的间隔原样返回。
+     * 两种复习节奏共用（等级优先模式也走这里，只是 base 由等级查表得到）。
+     */
+    static int fuzz(int base, String questionId) {
         if (base < FUZZ_FROM) return base;
         int extra = (int) (base * FUZZ);
         if (extra <= 0) return base;

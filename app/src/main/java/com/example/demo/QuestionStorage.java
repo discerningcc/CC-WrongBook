@@ -606,17 +606,17 @@ public class QuestionStorage {
         if (daysSince(context, q) < interval) return false;
         // 首档在自然日口径下可能只有几分钟：23:50 答对、过了零点就算「隔了 1 天」。
         // 这里补一个最短 8 小时间隔，避免同一道题十分钟后又被推上来。
-        if (interval == 1 && q.streak == 1
+        if (interval == 1
                 && System.currentTimeMillis() - q.updateTime < 8L * 3600 * 1000) {
             return false;
         }
         return true;
     }
 
-    /** 等级对应的复习间隔（天）：E 0、D 1、C 3、B 7、A 15、S 30，S 之后继续放宽到 120 */
+    /** 当前节奏下该题的复习间隔（天）：连续答对优先看 streak，等级优先看 status */
     public static int intervalDaysOf(Question q) {
         if (q == null) return 0;
-        return StreakUtil.intervalOf(q.streak, q.id);
+        return ReviewSchedule.current().intervalDays(q);
     }
 
     /** 距上次更新过了多少天（跟随设置页的“自然日 / 满 24 小时”开关） */
@@ -1934,6 +1934,7 @@ public class QuestionStorage {
 
     /** 确保存在一个可用的当前题库（含旧数据迁移与兜底新建） */
     private static void ensureBankExists(Context context) {
+        ReviewSchedule.sync(context);   // 复习节奏跟着设置走，读题库前先对齐一次
         if (cacheBank != null) return;
 
         migrateV3AllBanks(context);   // 老 A（永久毕业）→ S 长期抽查，只跑一次
@@ -2263,22 +2264,34 @@ public class QuestionStorage {
     }
 
     /**
-     * 补齐 streak 并把等级对齐到 streak，是最容易出错、也最必须集中处理的一步。
-     *
-     * <p>旧题库（以及旧备份包）没有 streak 字段，Gson 会给 0。新逻辑里 streak 0 只可能是 E，
-     * 所以「streak ≤ 0 但等级不是 E」一定是旧数据，按 D=1/C=2/B=3/A=4/S=5 反推。
-     * 反推后再写回 status，保证磁盘上两个字段永远一致——回退到旧版本时旧代码只读 status，
-     * 也不会看到互相矛盾的组合。
+     * 读盘 / 导入 / 恢复点之后的一次性对齐，具体做法随复习节奏而定：
+     * 连续答对优先把等级对齐到 streak；等级优先只补 streak，不动等级。
+     * 详见 {@link ReviewSchedule}。
      */
     static void normalizeStreaks(QuestionBank bank) {
-        if (bank == null || bank.questions == null) return;
-        for (Question q : bank.questions) {
+        ReviewSchedule.current().normalize(bank);
+    }
+
+    /**
+     * 从「等级优先」切回「连续答对优先」时调用：把全库等级按 streak 重投影一次。
+     *
+     * <p>streak 一直记录真实连对次数，所以这一步是单向、幂等的；返回等级发生变化的题数，
+     * 供切换确认文案使用。
+     */
+    public static int reprojectStatuses(Context context) {
+        ensureBankExists(context);
+        if (cacheBank == null || cacheBank.questions == null) return 0;
+        int changed = 0;
+        for (Question q : cacheBank.questions) {
             if (q == null) continue;
-            if (q.streak <= 0 && q.status != null && !"E".equals(q.status)) {
-                q.streak = StreakUtil.streakOfStatus(q.status);
+            String next = StreakUtil.statusOf(q.streak);
+            if (!next.equals(q.status)) {
+                q.status = next;
+                changed++;
             }
-            q.status = StreakUtil.statusOf(q.streak);
         }
+        if (changed > 0) write(context);
+        return changed;
     }
 
     private static void writeTextFile(File f, String text) throws IOException {

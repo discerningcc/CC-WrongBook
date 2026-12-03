@@ -38,6 +38,8 @@ public class DueChartView extends View {
     private final int[] counts = new int[COUNT];
     private final String[] labels = new String[COUNT];
     private int selected = -1;
+    /** 「今天」所在的格子：未来视图是第 0 格，过去视图是最右格；这一格默认用主色高亮 */
+    private int todayIndex = 0;
     private OnBucketSelectedListener listener;
     /** 读屏前缀：柱图会切换含义，描述要跟着模式走 */
     private String contentPrefix = "未来 7 天到期分布：";
@@ -91,6 +93,15 @@ public class DueChartView extends View {
 
     public void setSelected(int index) {
         selected = (index >= 0 && index < COUNT) ? index : -1;
+        invalidate();
+    }
+
+    /**
+     * 指定「今天」在第几格：未来视图传 0，过去视图传最右格。
+     * 这一格默认用主色高亮，与是否被点击无关，等价于原来写死的第 0 格。
+     */
+    public void setTodayIndex(int index) {
+        todayIndex = (index >= 0 && index < COUNT) ? index : 0;
         invalidate();
     }
 
@@ -150,6 +161,7 @@ public class DueChartView extends View {
 
             boolean isSel = (selected == i);
             boolean dim = selected >= 0 && !isSel;
+            boolean isToday = (todayIndex == i);
             int count = counts[i];
 
             if (count <= 0) {
@@ -163,18 +175,18 @@ public class DueChartView extends View {
                 float frac = DueBucketUtil.heightFraction(count, max);
                 float h = minBar + (maxBar - minBar) * frac;
                 barRect.set(left, chartBottom - h, right, chartBottom);
-                barPaint.setColor((i == 0 || isSel) ? colorPrimary : colorBar);
+                barPaint.setColor((isToday || isSel) ? colorPrimary : colorBar);
                 barPaint.setAlpha(dim ? 110 : 255);
                 canvas.drawRoundRect(barRect, 2f * density, 2f * density, barPaint);
                 // 数字贴在各自柱顶上方，矮柱的数字不会飘到天花板上去
                 float countY = Math.max(countBaseline, chartBottom - h - 4f * density);
-                countPaint.setColor((i == 0 || isSel) ? colorPrimary : colorText);
+                countPaint.setColor((isToday || isSel) ? colorPrimary : colorText);
                 countPaint.setAlpha(dim ? 120 : 255);
                 canvas.drawText(String.valueOf(count), cx, countY, countPaint);
             }
 
             String label = labels[i] == null ? "" : labels[i];
-            labelPaint.setColor((i == 0 || isSel) ? colorPrimary : colorText);
+            labelPaint.setColor((isToday || isSel) ? colorPrimary : colorText);
             labelPaint.setAlpha(dim ? 130 : 255);
             canvas.drawText(label, cx, labelBaseline, labelPaint);
         }

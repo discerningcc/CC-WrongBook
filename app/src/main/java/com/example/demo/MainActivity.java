@@ -275,6 +275,8 @@ public class MainActivity extends AppCompatActivity {
         tvTitle.setText(title + " ▾");
         tvTitle.setContentDescription(title + " · 点此切换或看说明");
         chart.setContentPrefix(past ? "过去 7 天复习量：" : "未来 7 天到期分布：");
+        // 两种视图里「今天」不在同一格：未来是最左、过去是最右，高亮跟着走
+        chart.setTodayIndex(past ? DAYS_AHEAD - 1 : 0);
         chart.setLabels(past ? pastLabels() : chartLabels());
         chart.setData(data);
         chart.setSelected(chartSelected);

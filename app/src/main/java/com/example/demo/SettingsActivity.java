@@ -240,7 +240,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         budgetController.restore(savedInstanceState, this, () -> refreshBudgetRow(budgetRow));
 
-        // 复习节奏：点一下弹「连续答对优先 / 等级优先」两选
+        // 复习节奏：点一下弹「越熟越少复习 / 熟练后固定 30 天」两选
         View scheduleRow = findViewById(R.id.row_schedule);
         refreshScheduleRow();
         scheduleRow.setOnClickListener(v ->
@@ -295,8 +295,8 @@ public class SettingsActivity extends AppCompatActivity {
     private void refreshScheduleRow() {
         TextView row = findViewById(R.id.tv_schedule_row);
         boolean levelMode = getScheduleMode(this) == ReviewSchedule.MODE_LEVEL;
-        row.setText(levelMode ? "复习节奏：等级优先（点此修改）"
-                : "复习节奏：连续答对优先（点此修改）");
+        row.setText(levelMode ? "复习节奏：熟练后固定 30 天（点此修改）"
+                : "复习节奏：越熟越少复习（点此修改）");
     }
 
     @Override

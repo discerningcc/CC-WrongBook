@@ -508,7 +508,7 @@
                 android:padding="@dimen/home_info_padding" />
         </androidx.cardview.widget.CardView>
 
-        <!-- 卡片：复习节奏（连续答对优先 / 等级优先） -->
+        <!-- 卡片：复习节奏（越熟越少复习 / 熟练后固定 30 天） -->
         <androidx.cardview.widget.CardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -530,7 +530,7 @@
                     android:id="@+id/tv_schedule_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="复习节奏：连续答对优先（点此修改）"
+                    android:text="复习节奏：越熟越少复习（点此修改）"
                     android:textSize="@dimen/text_size_emphasis"
                     android:textColor="@color/text_primary" />
 
@@ -539,7 +539,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="按连续答对次数放宽到 1 / 3 / 7 / 15 / 30 / 60 / 120 天；等级优先是旧版节奏，S 封顶 30 天"
+                    android:text="答对越多隔越久，最远 120 天；另一种是升到 S 后固定 30 天"
                     android:textSize="@dimen/text_size_caption"
                     android:textColor="@color/text_secondary" />
             </LinearLayout>

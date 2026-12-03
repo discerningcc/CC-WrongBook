@@ -10,11 +10,11 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 /**
- * 复习节奏选择弹窗：连续答对优先 / 等级优先两选一。
+ * 复习节奏选择弹窗：「越熟越少复习」（原连续答对优先）/「熟练后固定 30 天」（原等级优先）两选一。
  *
- * <p>切回「连续答对优先」时顺手把全库等级按 streak 重投影一次
+ * <p>切回「越熟越少复习」时顺手把全库等级按 streak 重投影一次
  * （见 {@link QuestionStorage#reprojectStatuses}），并把变化的题数告诉用户，
- * 因为等级优先期间降下来的等级会跳回去。
+ * 因为固定 30 天期间降下来的等级会跳回去。
  */
 final class ScheduleDialogController {
 
@@ -38,7 +38,7 @@ final class ScheduleDialogController {
 
         TextView currentView = root.findViewById(R.id.tv_schedule_current);
         currentView.setText(current == ReviewSchedule.MODE_LEVEL
-                ? "当前：等级优先（旧版节奏）" : "当前：连续答对优先");
+                ? "当前：熟练后固定 30 天" : "当前：越熟越少复习");
 
         View rowStreak = root.findViewById(R.id.row_schedule_streak);
         View rowLevel = root.findViewById(R.id.row_schedule_level);
@@ -65,7 +65,7 @@ final class ScheduleDialogController {
         dialog.show();
     }
 
-    /** 写设置并切换内存策略；切回连续答对优先时补一次等级重投影 */
+    /** 写设置并切换内存策略；切回「越熟越少复习」时补一次等级重投影 */
     private void applyMode(AppCompatActivity activity, int mode) {
         int current = SettingsActivity.getScheduleMode(activity);
         if (current == mode) return;
@@ -74,11 +74,11 @@ final class ScheduleDialogController {
         if (mode == ReviewSchedule.MODE_STREAK) {
             int changed = QuestionStorage.reprojectStatuses(activity);
             String text = changed > 0
-                    ? "已切回连续答对优先，" + changed + " 道题的等级已按连续答对次数重新对齐"
-                    : "已切回连续答对优先";
+                    ? "已切回越熟越少复习，" + changed + " 道题的等级已按连对次数重新对齐"
+                    : "已切回越熟越少复习";
             Toast.makeText(activity, text, Toast.LENGTH_LONG).show();
         } else {
-            Toast.makeText(activity, "已切换为等级优先（旧版节奏），等级从现在起独立升降",
+            Toast.makeText(activity, "已切换到熟练后固定 30 天，等级从现在起独立升降",
                     Toast.LENGTH_LONG).show();
         }
     }

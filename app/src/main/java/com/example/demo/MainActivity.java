@@ -230,7 +230,7 @@ public class MainActivity extends AppCompatActivity {
                 for (ReviewSession.Item it : s.items) {
                     if (it == null || it.questionId == null || it.answeredAt <= 0) continue;
                     ReviewDailyBucketUtil.Entry e = new ReviewDailyBucketUtil.Entry(
-                            it.answeredAt, it.questionId, it.result);
+                            it.answeredAt, it.questionId, it.result, it.redo);
                     if (e.day < fromDay || e.day > today) continue;
                     out.add(e);
                 }
@@ -335,11 +335,17 @@ public class MainActivity extends AppCompatActivity {
             when = "周" + "日一二三四五六".charAt(cal.get(Calendar.DAY_OF_WEEK) - 1);
         }
         int[] detail = ReviewDailyBucketUtil.detail(pastEntries(), day);
+        String base = when + "（" + date + "）· ";
         if (detail[0] <= 0) {
-            chartTip.setText(when + "（" + date + "）· 没有复习记录");
+            chartTip.setText(base + "没有复习记录");
         } else {
-            chartTip.setText(when + "（" + date + "）· 复习 " + detail[0] + " 题（记得 "
-                    + detail[1] + " / 模糊 " + detail[2] + " / 不会 " + detail[3] + "）");
+            // 记得 / 模糊 / 不会按首遍统计，三者之和 = 复习题数；回炉情况另挂一段，避免被当成重复计数
+            String text = base + "复习 " + detail[0] + " 题 · 首遍 记得 " + detail[1]
+                    + " / 模糊 " + detail[2] + " / 不会 " + detail[3];
+            if (detail[4] > 0) {
+                text += " · 回炉 " + detail[4] + " 题" + (detail[5] == detail[4] ? "全答对" : "答对 " + detail[5]);
+            }
+            chartTip.setText(text);
         }
         chartTip.setVisibility(View.VISIBLE);
     }
@@ -474,7 +480,7 @@ public class MainActivity extends AppCompatActivity {
     private void showChartHelpDialog() {
         String content =
                 "未来 7 天：每格是那天预计到期的题目数量；点某一格看当天构成（今天会拆成到期 / 添加 / 未过 / 逾期）。\n" +
-                "过去 7 天：每格是那天实际复习过的题目数量，同一题当天只算一次、跳过不计；点某一格看记得 / 模糊 / 不会。\n" +
+                "过去 7 天：每格是那天实际复习过的题目数量，同一题当天只算一次、跳过不计；点某一格看首遍的记得 / 模糊 / 不会，回炉情况另标。\n" +
                 "建议结合具体复习情况安排复习计划";
 
         Dialog dialog = AppDialog.info(this, "柱图怎么读", content);

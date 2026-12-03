@@ -90,14 +90,18 @@ public class ReviewScheduleTest {
     }
 
     @Test
-    public void levelMode_vagueLowersLevelAndRestartsFromNow() {
+    public void levelMode_vagueKeepsLevelAndShortensInterval() {
         ReviewSchedule schedule = levelSchedule();
         long now = 5000L;
         ReviewSchedule.Outcome out = schedule.apply(
                 ReviewSession.RESULT_VAGUE, q("q1", "S", 5), now);
-        assertEquals("A", out.status);
-        assertEquals(5, out.streak);          // 模糊不动 streak
-        assertEquals(now, out.updateTime);    // 旧版口径：从今天按降档后的间隔重算
+        assertEquals("S", out.status);        // 模糊不动等级
+        assertEquals(5, out.streak);          // 也不动 streak
+        assertEquals(now, out.updateTime);
+        // 有效间隔落回低一档（15 天），与「连续答对优先」同一口径
+        int own = StreakUtil.fuzz(30, "q1");
+        assertEquals(15 - own, out.dueShift);
+        assertEquals(15, own + out.dueShift);
     }
 
     @Test

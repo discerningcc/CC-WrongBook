@@ -78,7 +78,7 @@ final class ScheduleDialogController {
                     : "已改为越熟越少";
             Toast.makeText(activity, text, Toast.LENGTH_LONG).show();
         } else {
-            Toast.makeText(activity, "已改为 30 天左右抽查，等级从现在起独立升降",
+            Toast.makeText(activity, "已改为 30 天左右抽查，S 级之后不再拉长",
                     Toast.LENGTH_LONG).show();
         }
     }

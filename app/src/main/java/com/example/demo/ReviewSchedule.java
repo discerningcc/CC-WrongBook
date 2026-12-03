@@ -10,11 +10,13 @@ import android.content.Context;
  *   <li>{@link StreakSchedule}：「连续答对优先」（默认）。间隔由每道题自己的 streak 推出来，
  *       等级只是 streak 的投影。</li>
  *   <li>{@link LevelSchedule}：「等级优先」，即旧版节奏。间隔由 status 查固定阶梯，
- *       S 封顶 30 天，等级可以独立升降。</li>
+ *       S 封顶 30 天；等级只在记得/不会时变，模糊不动它。</li>
  * </ul>
  *
  * <p>两套阶梯前六档逐档一致（0/1/3/7/15/30），只有升到 S 后再答对 1~2 次才分叉
  * （等级优先卡在 30 天，连续答对优先继续到 60、120 天），所以来回切换不会让整库到期日大跳。
+ *
+ * <p>「模糊」在两种模式下行为相同：不动等级/档位，只把这次间隔落到低一档。
  *
  * <p>抖动和首档 8 小时护栏不属于策略本身，放在公共层：抖动见 {@link StreakUtil#fuzz}，
  * 护栏见 {@link QuestionStorage#isDue}，两种模式都生效。
@@ -159,8 +161,11 @@ abstract class ReviewSchedule {
                 return new Outcome(q.streak + 1, levelAt(indexOf(q.status) + 1), now, false, 0);
             }
             if (ReviewSession.RESULT_VAGUE.equals(result)) {
-                // 模糊：等级降一级，从今天起按降档后的间隔重算（旧版行为）
-                return new Outcome(q.streak, levelAt(indexOf(q.status) - 1), now, false, 0);
+                // 模糊：等级不动，只把这次间隔落到低一档——与「连续答对优先」同一套口径。
+                // 两套节奏的区别只剩 S 之后拉不拉长，模糊不再改徽章。
+                int own = intervalDays(q);
+                int low = StreakUtil.baseInterval(Math.max(0, indexOf(q.status) - 1));
+                return new Outcome(q.streak, q.status, now, false, low - own);
             }
             if (ReviewSession.RESULT_FORGET.equals(result)) {
                 return new Outcome(0, "E", now, true, 0);

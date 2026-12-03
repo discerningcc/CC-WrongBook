@@ -146,6 +146,89 @@ public class QuestionStorageTest {
         }
     }
 
+    // ==================== 到期偏移：模糊不再伪造更新时间 ====================
+
+    @Test
+    public void dueShift_survivesCopyAndResetsOnRestudy() {
+        Question q = new Question("题干", "答案");
+        q.dueShiftDays = -15;
+        assertEquals(-15, q.copy().dueShiftDays);
+
+        q.updateStatus("E");     // 重学：偏移作废，从今天按新等级排
+        assertEquals(0, q.dueShiftDays);
+    }
+
+    @Test
+    public void effectiveInterval_appliesShiftAndFloorsAtZero() {
+        ReviewSchedule.setMode(ReviewSchedule.MODE_STREAK);
+        try {
+            Question q = new Question("题干", "答案");
+            q.id = null;          // 哈希 0 → 不抖动，读到 base
+            q.streak = 5;
+            q.dueShiftDays = -15;
+            assertEquals(30, QuestionStorage.intervalDaysOf(q));
+            assertEquals(15, QuestionStorage.effectiveIntervalOf(q));
+
+            q.dueShiftDays = -999;  // 极端偏移不出现负间隔
+            assertEquals(0, QuestionStorage.effectiveIntervalOf(q));
+        } finally {
+            ReviewSchedule.setMode(ReviewSchedule.MODE_STREAK);
+        }
+    }
+
+    // ==================== 今日队列额度切分 ====================
+
+    @Test
+    public void allocate_keepsLastSlotForYoungQuestions() {
+        // 只剩 1 个额度：不给 S，留给该补的题
+        int[] t = QuestionStorage.allocate(1, 3, 5, 2);
+        assertEquals(1, t[0]);
+        assertEquals(0, t[1]);
+        assertEquals(0, t[2]);
+    }
+
+    @Test
+    public void allocate_capsEOldDebtAtSixtyPercent() {
+        // 20 额度、S 拿 1 → 19 给年轻题，E 最多 12（60%），其余 7 给非 E
+        int[] t = QuestionStorage.allocate(20, 50, 10, 5);
+        assertEquals(12, t[0]);
+        assertEquals(7, t[1]);
+        assertEquals(1, t[2]);
+    }
+
+    @Test
+    public void allocate_returnsSpareToEWhenOthersAreFew() {
+        // 非 E 只有 2 道，剩下的额度还给 E，不浪费
+        int[] t = QuestionStorage.allocate(20, 50, 2, 0);
+        assertEquals(18, t[0]);
+        assertEquals(2, t[1]);
+        assertEquals(0, t[2]);
+    }
+
+    @Test
+    public void allocate_givesEverythingToSWhenNothingElseIsDue() {
+        int[] t = QuestionStorage.allocate(3, 0, 0, 10);
+        assertEquals(0, t[0]);
+        assertEquals(0, t[1]);
+        assertEquals(3, t[2]);
+    }
+
+    @Test
+    public void allocate_sNeverExceedsFivePercent() {
+        int[] t = QuestionStorage.allocate(100, 5, 5, 50);
+        assertEquals(5, t[2]);
+        assertEquals(5, t[0]);
+        assertEquals(5, t[1]);
+    }
+
+    @Test
+    public void allocate_zeroBudgetTakesNothing() {
+        int[] t = QuestionStorage.allocate(0, 9, 9, 9);
+        assertEquals(0, t[0]);
+        assertEquals(0, t[1]);
+        assertEquals(0, t[2]);
+    }
+
     // ==================== 解压路径校验（Zip Slip） ====================
 
     @Test

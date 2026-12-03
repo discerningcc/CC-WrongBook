@@ -23,6 +23,15 @@ public class Question implements Serializable {
      * 不会/恢复斩题/重学归零。等级 {@link #status} 由它反推，旧数据缺字段时按等级补。
      */
     public int streak = 0;
+    /**
+     * 相对到期偏移（天），0 = 按间隔正常排。
+     *
+     * <p>存在的意义：让「提前/延后到期」有一个正式入口，不必再伪造 {@link #updateTime}。
+     * 以前「模糊」要把更新时间往回拨十几天，详情页就会出现假的「34 天前更新」；
+     * 现在更新时间照实写，只把这个偏移设成负数，有效间隔 = 阶梯间隔 + 偏移。
+     * 偏移是相对量，所以切换复习节奏、开关自然日都会自动跟随，不需要批量重算。
+     */
+    public int dueShiftDays = 0;
 
     public Question(String content, String answer) {
         // 原来的代码
@@ -43,6 +52,8 @@ public class Question implements Serializable {
     public void updateStatus(String newStatus) {
         this.status = newStatus;
         this.updateTime = System.currentTimeMillis();
+        // 重学/重置：旧的「提前到期」偏移不再适用，从今天按新等级正常排
+        this.dueShiftDays = 0;
     }
 
     /** 给后台写盘用的空壳构造：绕过上面构造方法里生成 id 的格式化开销 */
@@ -61,6 +72,7 @@ public class Question implements Serializable {
         c.favorite = favorite;
         c.encounterCount = encounterCount;
         c.streak = streak;
+        c.dueShiftDays = dueShiftDays;
         c.contentImages = contentImages == null ? null : new ArrayList<>(contentImages);
         c.answerImages = answerImages == null ? null : new ArrayList<>(answerImages);
         return c;

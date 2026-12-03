@@ -30,8 +30,6 @@ abstract class ReviewSchedule {
     /** 等级优先（旧版节奏） */
     static final int MODE_LEVEL = 1;
 
-    private static final long DAY_MS = 24L * 3600 * 1000;
-
     private static volatile int mode = MODE_STREAK;
 
     private static final ReviewSchedule STREAK = new StreakSchedule();
@@ -74,12 +72,15 @@ abstract class ReviewSchedule {
         final String status;
         final long updateTime;
         final boolean redoCopy;
+        /** 相对到期偏移（天），见 {@link Question#dueShiftDays}；0 = 正常排 */
+        final int dueShift;
 
-        Outcome(int streak, String status, long updateTime, boolean redoCopy) {
+        Outcome(int streak, String status, long updateTime, boolean redoCopy, int dueShift) {
             this.streak = streak;
             this.status = status;
             this.updateTime = updateTime;
             this.redoCopy = redoCopy;
+            this.dueShift = dueShift;
         }
     }
 
@@ -97,18 +98,19 @@ abstract class ReviewSchedule {
             if (ReviewSession.RESULT_KNOW.equals(result)) {
                 // 记得：连续成功 +1，等级与下次间隔都由 streak 重算（S 之后继续放宽）
                 int streak = q.streak + 1;
-                return new Outcome(streak, StreakUtil.statusOf(streak), now, false);
+                return new Outcome(streak, StreakUtil.statusOf(streak), now, false, 0);
             }
             if (ReviewSession.RESULT_VAGUE.equals(result)) {
-                // 模糊：连续成功不涨也不掉，等级不动，下次间隔退到低一档（时间往回拨 own-low 天）
+                // 模糊：连续成功不涨也不掉，等级不动，下次间隔退到低一档。
+                // 时间戳照实写「现在」，靠负偏移把有效间隔拉回低一档——
+                // 以前是把 updateTime 往回拨，详情页会显示假的「34 天前更新」。
                 int own = intervalDays(q);
                 int low = StreakUtil.lowerInterval(q.streak);
-                long when = own > low ? now - (long) (own - low) * DAY_MS : now;
-                return new Outcome(q.streak, StreakUtil.statusOf(q.streak), when, false);
+                return new Outcome(q.streak, StreakUtil.statusOf(q.streak), now, false, low - own);
             }
             if (ReviewSession.RESULT_FORGET.equals(result)) {
                 // 不会：连续成功归零，回到 E 级当天队列；当天回炉答对也只重新进 1 天档
-                return new Outcome(0, "E", now, true);
+                return new Outcome(0, "E", now, true, 0);
             }
             return null;
         }
@@ -154,14 +156,14 @@ abstract class ReviewSchedule {
         Outcome apply(String result, Question q, long now) {
             if (ReviewSession.RESULT_KNOW.equals(result)) {
                 // 记得：等级升一级（S 封顶），从今天起按新等级计间隔；streak 照常记录真实连对
-                return new Outcome(q.streak + 1, levelAt(indexOf(q.status) + 1), now, false);
+                return new Outcome(q.streak + 1, levelAt(indexOf(q.status) + 1), now, false, 0);
             }
             if (ReviewSession.RESULT_VAGUE.equals(result)) {
                 // 模糊：等级降一级，从今天起按降档后的间隔重算（旧版行为）
-                return new Outcome(q.streak, levelAt(indexOf(q.status) - 1), now, false);
+                return new Outcome(q.streak, levelAt(indexOf(q.status) - 1), now, false, 0);
             }
             if (ReviewSession.RESULT_FORGET.equals(result)) {
-                return new Outcome(0, "E", now, true);
+                return new Outcome(0, "E", now, true, 0);
             }
             return null;
         }

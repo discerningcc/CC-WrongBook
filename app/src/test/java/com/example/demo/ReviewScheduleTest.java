@@ -152,7 +152,26 @@ public class ReviewScheduleTest {
                 ReviewSession.RESULT_VAGUE, q(null, "S", 5), now);
         assertEquals(5, out.streak);
         assertEquals("S", out.status);
-        assertEquals(now - 15L * DAY, out.updateTime);   // 30 → 15，往回拨 15 天
+        // 时间戳照实写「现在」，靠 -15 天偏移把有效间隔从 30 拉回 15
+        assertEquals(now, out.updateTime);
+        assertEquals(-15, out.dueShift);
+    }
+
+    @Test
+    public void streakMode_vagueAtEDoesNotShift() {
+        ReviewSchedule schedule = streakSchedule();
+        ReviewSchedule.Outcome out = schedule.apply(
+                ReviewSession.RESULT_VAGUE, q("q1", "E", 0), 5000L);
+        assertEquals("E", out.status);
+        assertEquals(0, out.dueShift);
+        assertEquals(5000L, out.updateTime);
+    }
+
+    @Test
+    public void streakMode_knowAndForgetClearShift() {
+        ReviewSchedule schedule = streakSchedule();
+        assertEquals(0, schedule.apply(ReviewSession.RESULT_KNOW, q("q1", "S", 6), 5000L).dueShift);
+        assertEquals(0, schedule.apply(ReviewSession.RESULT_FORGET, q("q1", "S", 6), 5000L).dueShift);
     }
 
     // ==================== 读盘对齐：两种模式的差别 ====================

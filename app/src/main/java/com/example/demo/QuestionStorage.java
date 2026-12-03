@@ -556,42 +556,43 @@ public class QuestionStorage {
         return Math.max(0, budget - getTodayDone(context));
     }
 
+    /** E 旧债一天最多占的预算比例：挡住「加了一堆题没做完」把额度全吃光的情况 */
+    private static final float E_QUOTA = 0.6f;
+
     /**
      * 今日实际进 session 的队列：
-     * 1) E / 逾期 D、C、B、A 优先（E 先排，其余按最久没更新）；
-     * 2) S 级长期抽查补位：至少 1 道、至多预算的 5%；
-     * 3) 总量不超过日预算，多出来的年轻题和 S 题顺延到后面几天（不丢）。
+     * 1) E 级旧债有上限（预算的 60%），免得一堆没做完的题把所有额度吃光；
+     * 2) 逾期 D、C、B、A 补位，按最久没更新先；
+     * 3) S 级长期抽查补位：至少 1 道、至多预算的 5%，但绝不抢走最后 1 个额度；
+     * 4) 总量不超过日预算，多出来的顺延到后面几天（不丢）。
      */
     public static List<Question> buildTodayQueue(Context context) {
         int budget = getDailyBudget(context);
+        List<Question> eList = new ArrayList<>();
         List<Question> young = new ArrayList<>();
         List<Question> sList = new ArrayList<>();
         for (Question q : loadAll(context)) {
             if (!isDue(context, q)) continue;
             if ("S".equals(q.status)) sList.add(q);
+            else if ("E".equals(q.status)) eList.add(q);
             else young.add(q);
         }
-        // 年轻题：E 优先，其余按 updateTime 升序（最久没碰的先）
-        Collections.sort(young, new Comparator<Question>() {
-            @Override
-            public int compare(Question a, Question b) {
-                int ra = "E".equals(a.status) ? 0 : 1;
-                int rb = "E".equals(b.status) ? 0 : 1;
-                if (ra != rb) return Integer.compare(ra, rb);
-                return Long.compare(a.updateTime, b.updateTime);
-            }
-        });
-        Collections.sort(sList, new Comparator<Question>() {
+        // 组内统一按 updateTime 升序（最久没碰的先）
+        Comparator<Question> byUpdateTime = new Comparator<Question>() {
             @Override
             public int compare(Question a, Question b) {
                 return Long.compare(a.updateTime, b.updateTime);
             }
-        });
+        };
+        Collections.sort(eList, byUpdateTime);
+        Collections.sort(young, byUpdateTime);
+        Collections.sort(sList, byUpdateTime);
 
         List<Question> queue = new ArrayList<>();
 
-        // budget <= 0 = 不限量：今天到期多少做多少（仍按 E优先/S殿后排序）
+        // budget <= 0 = 不限量：今天到期多少做多少（仍按 E → 其他 → S 排序）
         if (budget <= 0) {
+            queue.addAll(eList);
             queue.addAll(young);
             queue.addAll(sList);
             return queue;
@@ -601,20 +602,52 @@ public class QuestionStorage {
         int remaining = getRemainingBudget(context);
         if (remaining <= 0) return queue;
 
-        int sCap = Math.max(1, (int) (remaining * 0.05f));
-        int sTake = Math.min(sList.size(), sCap);
-        int youngTake = Math.min(young.size(), remaining - sTake);
-
-        queue.addAll(young.subList(0, youngTake));
-        queue.addAll(sList.subList(0, sTake));
+        int[] take = allocate(remaining, eList.size(), young.size(), sList.size());
+        queue.addAll(eList.subList(0, take[0]));
+        queue.addAll(young.subList(0, take[1]));
+        queue.addAll(sList.subList(0, take[2]));
         return queue;
     }
 
-    /** 该题今天是否该复习：已斩题永不进队列；E（streak 0）每天到期；其余按 streak 间隔 */
+    /**
+     * 预算切分：返回 {E 题数, 非 E 年轻题数, S 题数}。抽成纯函数便于宿主机单测。
+     *
+     * <p>规则：S 最多拿 5% 且不碰最后 1 个额度；E 旧债最多拿剩余额度的 60%；
+     * 非 E 不够时把余额还给 E；只剩 S 可做时全部给 S。
+     */
+    static int[] allocate(int remaining, int eSize, int youngSize, int sSize) {
+        int[] out = new int[3];
+        if (remaining <= 0) return out;
+
+        boolean hasYoung = eSize + youngSize > 0;
+        int sTake = 0;
+        if (sSize > 0) {
+            if (!hasYoung) {
+                sTake = Math.min(sSize, remaining);
+            } else if (remaining > 1) {
+                int sCap = Math.max(1, (int) (remaining * 0.05f));
+                sTake = Math.min(sSize, Math.min(sCap, remaining - 1));
+            }
+        }
+        int youngBudget = remaining - sTake;
+
+        int eCap = Math.max(1, (int) Math.ceil(youngBudget * E_QUOTA));
+        int eTake = Math.min(eSize, eCap);
+        int youngTake = Math.min(youngSize, youngBudget - eTake);
+        if (eTake + youngTake < youngBudget) {
+            eTake = Math.min(eSize, youngBudget - youngTake);
+        }
+        out[0] = eTake;
+        out[1] = youngTake;
+        out[2] = sTake;
+        return out;
+    }
+
+    /** 该题今天是否该复习：已斩题永不进队列；E（streak 0）每天到期；其余按有效间隔 */
     public static boolean isDue(Context context, Question q) {
         if (q == null) return false;
         if (q.excluded) return false;
-        int interval = intervalDaysOf(q);
+        int interval = effectiveIntervalOf(q);
         if (interval <= 0) return true;   // E：随时都该复习
         if (daysSince(context, q) < interval) return false;
         // 首档在自然日口径下可能只有几分钟：23:50 答对、过了零点就算「隔了 1 天」。
@@ -630,6 +663,15 @@ public class QuestionStorage {
     public static int intervalDaysOf(Question q) {
         if (q == null) return 0;
         return ReviewSchedule.current().intervalDays(q);
+    }
+
+    /**
+     * 有效间隔（天）= 阶梯间隔 + 手动偏移。到期判断、柱图、列表文案都用它。
+     * 「模糊」就是靠 -N 的偏移落到低一档，而不是改更新时间。
+     */
+    public static int effectiveIntervalOf(Question q) {
+        if (q == null) return 0;
+        return Math.max(0, intervalDaysOf(q) + q.dueShiftDays);
     }
 
     /** 距上次更新过了多少天（跟随设置页的“自然日 / 满 24 小时”开关） */
@@ -655,7 +697,7 @@ public class QuestionStorage {
         long today = dayNumberLocal(System.currentTimeMillis());
         for (Question q : cacheBank.questions) {
             if (q.excluded) continue;
-            int interval = intervalDaysOf(q);
+            int interval = effectiveIntervalOf(q);
             long daysSince = daysSince(context, q);
             if (TodayBreakdownUtil.classify(interval, daysSince, q.encounterCount,
                     addedDayNumber(q.id), today) >= 0) {
@@ -689,7 +731,7 @@ public class QuestionStorage {
         for (Question q : cacheBank.questions) {
             if (q.excluded) continue;
             if (!isDue(context, q)) continue;   // 与「到期 N 道」同口径，柱高才和副标题对得上
-            int kind = TodayBreakdownUtil.classify(intervalDaysOf(q),
+            int kind = TodayBreakdownUtil.classify(effectiveIntervalOf(q),
                     daysSince(context, q), q.encounterCount, addedDayNumber(q.id), today);
             if (kind >= 0 && kind < kinds.length) kinds[kind]++;
         }
@@ -723,7 +765,7 @@ public class QuestionStorage {
     /** 题目列表里展示的到期文案 */
     public static String dueText(Context context, Question q) {
         if (q != null && q.excluded) return "已斩";
-        int interval = intervalDaysOf(q);
+        int interval = effectiveIntervalOf(q);
         if (interval == 0) return "待复习";
         long left = interval - daysSince(context, q);
         if (left <= 0) return "今天到期";

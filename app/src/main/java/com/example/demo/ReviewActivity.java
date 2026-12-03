@@ -149,6 +149,7 @@ public class ReviewActivity extends AppCompatActivity {
         String afterStatus;         // 提交时写入的等级；null 表示不动等级
         int afterStreak;            // 提交时写入的连续成功次数
         long afterUpdateTime;       // 提交时写入的更新时间
+        int afterShift;             // 提交时写入的到期偏移（天），0 表示正常排
         boolean excludeApplied;      // 提交时置为已斩
         boolean redoCopy;           // 不会题：提交时追加队尾重做副本
         boolean counted;            // 提交时是否计入今日完成
@@ -1069,6 +1070,7 @@ public class ReviewActivity extends AppCompatActivity {
         p.afterStatus = null;
         p.afterStreak = q.streak;
         p.afterUpdateTime = q.updateTime;
+        p.afterShift = q.dueShiftDays;
         p.excludeApplied = false;
         p.redoCopy = false;
 
@@ -1085,6 +1087,7 @@ public class ReviewActivity extends AppCompatActivity {
                     p.afterStreak = out.streak;
                     p.afterStatus = out.status;
                     p.afterUpdateTime = out.updateTime;
+                    p.afterShift = out.dueShift;
                     p.redoCopy = out.redoCopy;
                 }
                 break;
@@ -1149,6 +1152,7 @@ public class ReviewActivity extends AppCompatActivity {
             if (pending.afterStatus != null) q.status = pending.afterStatus;
             q.streak = pending.afterStreak;
             if (pending.afterUpdateTime != q.updateTime) q.updateTime = pending.afterUpdateTime;
+            if (pending.afterShift != q.dueShiftDays) q.dueShiftDays = pending.afterShift;
             if (pending.excludeApplied) q.excluded = true;
             if (ReviewSession.countsEncounter(pending.result, item.redo)) q.encounterCount++;
             QuestionStorage.update(this);

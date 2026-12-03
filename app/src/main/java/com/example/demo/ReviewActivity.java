@@ -147,6 +147,7 @@ public class ReviewActivity extends AppCompatActivity {
         int index;                  // 对应 items 下标
         String result;             // KNOW / VAGUE / FORGET / SKIP / EXCLUDED
         String afterStatus;         // 提交时写入的等级；null 表示不动等级
+        int afterStreak;            // 提交时写入的连续成功次数
         long afterUpdateTime;       // 提交时写入的更新时间
         boolean excludeApplied;      // 提交时置为已斩
         boolean redoCopy;           // 不会题：提交时追加队尾重做副本
@@ -1044,19 +1045,6 @@ public class ReviewActivity extends AppCompatActivity {
 
     private void onForget() { answerQuestion(ReviewSession.RESULT_FORGET); }
 
-    /** 记得后的升档表：E→D→C→B→A→S，S 保持 S 并重算 30 天 */
-    private String upgradeLevel(String status) {
-        switch (status == null ? "E" : status) {
-            case "E": return "D";
-            case "D": return "C";
-            case "C": return "B";
-            case "B": return "A";
-            case "A": return "S";
-            case "S": return "S";
-            default: return "E";
-        }
-    }
-
     /** 等级徽章颜色：口径统一在 QuestionStorage.statusColorRes（E 灰 → D 绿 → C 蓝 → B 紫 → A 橙 → S 红） */
     private int levelColor(String status) {
         return getColor(QuestionStorage.statusColorRes(status));
@@ -1079,28 +1067,33 @@ public class ReviewActivity extends AppCompatActivity {
         p.index = session.currentIndex;
         p.result = result;
         p.afterStatus = null;
+        p.afterStreak = q.streak;
         p.afterUpdateTime = q.updateTime;
         p.excludeApplied = false;
         p.redoCopy = false;
 
         switch (result) {
             case ReviewSession.RESULT_KNOW:
-                p.afterStatus = upgradeLevel(q.status);
+                // 记得：连续成功 +1，等级与下次间隔都由 streak 重算（S 之后继续放宽）
+                p.afterStreak = q.streak + 1;
+                p.afterStatus = StreakUtil.statusOf(p.afterStreak);
                 p.afterUpdateTime = now;
                 break;
             case ReviewSession.RESULT_VAGUE: {
-                // 模糊：等级不动，间隔按低一级算（时间往回拨 own-low 天，到期自然提前）
-                String lower = QuestionStorage.lowerLevelOf(q.status);
-                int own = QuestionStorage.intervalDaysOf(q.status);
-                int low = QuestionStorage.intervalDaysOf(lower);
-                p.afterStatus = q.status;
+                // 模糊：连续成功不涨也不掉，等级不动，下次间隔退到低一档（时间往回拨 own-low 天）
+                int own = QuestionStorage.intervalDaysOf(q);
+                int low = StreakUtil.lowerInterval(q.streak);
+                p.afterStreak = q.streak;
+                p.afterStatus = StreakUtil.statusOf(q.streak);
                 p.afterUpdateTime = own > low
                         ? now - (long) (own - low) * 24L * 3600 * 1000
                         : now;
                 break;
             }
             case ReviewSession.RESULT_FORGET:
-                p.afterStatus = "S".equals(q.status) ? "A" : "E";  // 长期题答错降回 A，其余打回 E
+                // 不会：连续成功归零，回到 E 级当天队列；当天回炉答对也只重新进 1 天档
+                p.afterStreak = 0;
+                p.afterStatus = "E";
                 p.afterUpdateTime = now;
                 p.redoCopy = true;
                 break;
@@ -1167,6 +1160,7 @@ public class ReviewActivity extends AppCompatActivity {
         Question q = QuestionStorage.findById(this, item.questionId);
         if (q != null) {
             if (pending.afterStatus != null) q.status = pending.afterStatus;
+            q.streak = pending.afterStreak;
             if (pending.afterUpdateTime != q.updateTime) q.updateTime = pending.afterUpdateTime;
             if (pending.excludeApplied) q.excluded = true;
             if (ReviewSession.countsEncounter(pending.result, item.redo)) q.encounterCount++;

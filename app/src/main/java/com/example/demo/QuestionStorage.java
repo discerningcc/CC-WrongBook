@@ -350,6 +350,7 @@ public class QuestionStorage {
         ensureBankExists(context);
         if (q == null) return;
         q.excluded = false;
+        q.streak = 0;
         q.updateStatus("E");
         write(context);
     }
@@ -358,6 +359,7 @@ public class QuestionStorage {
     public static void restudyQuestion(Context context, Question q) {
         ensureBankExists(context);
         if (q == null) return;
+        q.streak = 0;
         q.updateStatus("E");
         write(context);
     }
@@ -434,6 +436,7 @@ public class QuestionStorage {
             for (Question q : targets) {
                 if (q != null && q.excluded) {
                     q.excluded = false;
+                    q.streak = 0;
                     q.updateStatus("E");
                     changed++;
                 }
@@ -594,39 +597,26 @@ public class QuestionStorage {
         return queue;
     }
 
-    /** 该题今天是否该复习：已斩题永不进队列；E 每天到期；其余按等级间隔 */
+    /** 该题今天是否该复习：已斩题永不进队列；E（streak 0）每天到期；其余按 streak 间隔 */
     public static boolean isDue(Context context, Question q) {
         if (q == null) return false;
         if (q.excluded) return false;
-        int interval = intervalDaysOf(q.status);
-        if (interval == 0) return true;   // E：随时都该复习
-        return daysSince(context, q) >= interval;
+        int interval = intervalDaysOf(q);
+        if (interval <= 0) return true;   // E：随时都该复习
+        if (daysSince(context, q) < interval) return false;
+        // 首档在自然日口径下可能只有几分钟：23:50 答对、过了零点就算「隔了 1 天」。
+        // 这里补一个最短 8 小时间隔，避免同一道题十分钟后又被推上来。
+        if (interval == 1 && q.streak == 1
+                && System.currentTimeMillis() - q.updateTime < 8L * 3600 * 1000) {
+            return false;
+        }
+        return true;
     }
 
-    /** 等级对应的复习间隔（天）：E=0，D=1，C=3，B=7，A=15，S=30（艾宾浩斯节奏） */
-    public static int intervalDaysOf(String status) {
-        if (status == null) return 0;
-        switch (status) {
-            case "D": return 1;
-            case "C": return 3;
-            case "B": return 7;
-            case "A": return 15;
-            case "S": return S_INTERVAL_DAYS;
-            default: return 0;   // E
-        }
-    }
-
-    /** 低一级的等级（模糊档按低一级间隔算） */
-    public static String lowerLevelOf(String status) {
-        if (status == null) return "E";
-        switch (status) {
-            case "D": return "E";
-            case "C": return "D";
-            case "B": return "C";
-            case "A": return "B";
-            case "S": return "A";
-            default: return "E";
-        }
+    /** 等级对应的复习间隔（天）：E 0、D 1、C 3、B 7、A 15、S 30，S 之后继续放宽到 120 */
+    public static int intervalDaysOf(Question q) {
+        if (q == null) return 0;
+        return StreakUtil.intervalOf(q.streak, q.id);
     }
 
     /** 距上次更新过了多少天（跟随设置页的“自然日 / 满 24 小时”开关） */
@@ -652,13 +642,16 @@ public class QuestionStorage {
         long today = dayNumberLocal(System.currentTimeMillis());
         for (Question q : cacheBank.questions) {
             if (q.excluded) continue;
-            int interval = intervalDaysOf(q.status);
+            int interval = intervalDaysOf(q);
             long daysSince = daysSince(context, q);
             if (TodayBreakdownUtil.classify(interval, daysSince, q.encounterCount,
                     addedDayNumber(q.id), today) >= 0) {
-                buckets[0]++;
+                // 今柱只数「此刻真的该做」的题：首档 8 小时护栏拦下的今天不算，
+                // 否则柱高会比「到期 N 道」多出一道，两处对不上
+                if (isDue(context, q)) buckets[0]++;
                 continue;
             }
+            // 未来格本来就还没到期，不能拿 isDue 过滤，否则 1..6 格会被清空
             int bucket = DueBucketUtil.bucketOf(interval, daysSince, false);
             if (bucket > 0 && bucket < size) buckets[bucket]++;
         }
@@ -682,7 +675,8 @@ public class QuestionStorage {
         int[] kinds = new int[TodayBreakdownUtil.KIND_COUNT];
         for (Question q : cacheBank.questions) {
             if (q.excluded) continue;
-            int kind = TodayBreakdownUtil.classify(intervalDaysOf(q.status),
+            if (!isDue(context, q)) continue;   // 与「到期 N 道」同口径，柱高才和副标题对得上
+            int kind = TodayBreakdownUtil.classify(intervalDaysOf(q),
                     daysSince(context, q), q.encounterCount, addedDayNumber(q.id), today);
             if (kind >= 0 && kind < kinds.length) kinds[kind]++;
         }
@@ -716,7 +710,7 @@ public class QuestionStorage {
     /** 题目列表里展示的到期文案 */
     public static String dueText(Context context, Question q) {
         if (q != null && q.excluded) return "已斩";
-        int interval = intervalDaysOf(q.status);
+        int interval = intervalDaysOf(q);
         if (interval == 0) return "待复习";
         long left = interval - daysSince(context, q);
         if (left <= 0) return "今天到期";
@@ -1081,6 +1075,7 @@ public class QuestionStorage {
         for (Question q : bank.questions) {
             if (q == null) continue;
             q.status = "E";
+            q.streak = 0;
             q.excluded = false;
             q.favorite = false;
             q.encounterCount = 0;
@@ -1589,6 +1584,7 @@ public class QuestionStorage {
                     File jsonFile = new File(tmpDir, EXPORT_JSON);
                     bank = new Gson().fromJson(readFile(jsonFile), QuestionBank.class);
                     if (bank == null || bank.questions == null) throw new Exception("题库文件解析失败");
+                    normalizeStreaks(bank);   // 旧包没有 streak：按等级反推后再参与调度
 
                     BackupManifest manifest = readManifest(new File(tmpDir, MANIFEST_JSON));
                     packProgress = manifest == null || manifest.hasProgress;
@@ -1838,7 +1834,9 @@ public class QuestionStorage {
         File f = restoreFile(context);
         if (!f.exists()) return null;
         try {
-            return new Gson().fromJson(readFile(f), RestoreStash.class);
+            RestoreStash stash = new Gson().fromJson(readFile(f), RestoreStash.class);
+            if (stash != null) normalizeStreaks(stash.bank);   // 恢复点可能来自旧备份包
+            return stash;
         } catch (Exception e) {
             return null;
         }
@@ -1986,6 +1984,7 @@ public class QuestionStorage {
             bank.createdAt = now;
             bank.updatedAt = now;
             bank.questions = questions;
+            normalizeStreaks(bank);        // 旧单文件没有 streak，先按等级补齐
             writeBankNow(context, bank);   // 一次性迁移，留在当前线程写完再继续
             setCurrentBankId(context, bank.id);
             cacheBank = bank;
@@ -2255,9 +2254,30 @@ public class QuestionStorage {
 
     private static QuestionBank readBankFile(File f) {
         try {
-            return new Gson().fromJson(readFile(f), QuestionBank.class);
+            QuestionBank bank = new Gson().fromJson(readFile(f), QuestionBank.class);
+            normalizeStreaks(bank);
+            return bank;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /**
+     * 补齐 streak 并把等级对齐到 streak，是最容易出错、也最必须集中处理的一步。
+     *
+     * <p>旧题库（以及旧备份包）没有 streak 字段，Gson 会给 0。新逻辑里 streak 0 只可能是 E，
+     * 所以「streak ≤ 0 但等级不是 E」一定是旧数据，按 D=1/C=2/B=3/A=4/S=5 反推。
+     * 反推后再写回 status，保证磁盘上两个字段永远一致——回退到旧版本时旧代码只读 status，
+     * 也不会看到互相矛盾的组合。
+     */
+    static void normalizeStreaks(QuestionBank bank) {
+        if (bank == null || bank.questions == null) return;
+        for (Question q : bank.questions) {
+            if (q == null) continue;
+            if (q.streak <= 0 && q.status != null && !"E".equals(q.status)) {
+                q.streak = StreakUtil.streakOfStatus(q.status);
+            }
+            q.status = StreakUtil.statusOf(q.streak);
         }
     }
 

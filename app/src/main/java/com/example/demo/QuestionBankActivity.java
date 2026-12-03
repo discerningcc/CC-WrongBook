@@ -443,7 +443,7 @@ public class QuestionBankActivity extends AppCompatActivity {
         for (Question q : allQuestions) {
             added.put(q.id, QuestionSort.addedMillis(q.id));
             if (byDue) {
-                left.put(q.id, QuestionSort.leftDays(QuestionStorage.intervalDaysOf(q.status),
+                left.put(q.id, QuestionSort.leftDays(QuestionStorage.intervalDaysOf(q),
                         QuestionStorage.daysSince(this, q)));
             }
         }

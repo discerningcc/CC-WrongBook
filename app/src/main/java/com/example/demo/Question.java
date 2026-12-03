@@ -18,6 +18,11 @@ public class Question implements Serializable {
     public boolean favorite = false;
     /** 生命周期内累计被作答/抽查次数；旧题库缺字段默认 0，降级、重学都不清零 */
     public int encounterCount = 0;
+    /**
+     * 连续成功次数，唯一决定复习间隔（见 {@link StreakUtil}）：记得 +1、模糊不变、
+     * 不会/恢复斩题/重学归零。等级 {@link #status} 由它反推，旧数据缺字段时按等级补。
+     */
+    public int streak = 0;
 
     public Question(String content, String answer) {
         // 原来的代码
@@ -55,6 +60,7 @@ public class Question implements Serializable {
         c.excluded = excluded;
         c.favorite = favorite;
         c.encounterCount = encounterCount;
+        c.streak = streak;
         c.contentImages = contentImages == null ? null : new ArrayList<>(contentImages);
         c.answerImages = answerImages == null ? null : new ArrayList<>(answerImages);
         return c;

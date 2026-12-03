@@ -10,41 +10,25 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * QuestionStorage 纯静态口径单测：等级间隔、降级顺序、等级颜色。
+ * QuestionStorage 纯静态口径单测：到期文案口径、等级颜色、模型拷贝。
  * 这些方法不依赖 Context / SharedPreferences，可在宿主机 JVM 直接运行。
+ * 间隔阶梯本身在 {@link StreakUtilTest} 里测。
  */
 public class QuestionStorageTest {
 
     @Test
-    public void intervalDaysOf_knownLevels() {
-        assertEquals(1, QuestionStorage.intervalDaysOf("D"));
-        assertEquals(3, QuestionStorage.intervalDaysOf("C"));
-        assertEquals(7, QuestionStorage.intervalDaysOf("B"));
-        assertEquals(15, QuestionStorage.intervalDaysOf("A"));
-        assertEquals(QuestionStorage.S_INTERVAL_DAYS, QuestionStorage.intervalDaysOf("S"));
-    }
+    public void copy_preservesStreak() {
+        Question q = new Question("题干", "答案");
+        q.streak = 4;
+        q.status = StreakUtil.statusOf(4);
 
-    @Test
-    public void intervalDaysOf_eLevelAndUnknownAreZero() {
-        assertEquals(0, QuestionStorage.intervalDaysOf("E"));
-        assertEquals(0, QuestionStorage.intervalDaysOf(null));
-        assertEquals(0, QuestionStorage.intervalDaysOf("X"));
-    }
+        Question c = q.copy();
+        assertEquals(4, c.streak);
+        assertEquals("A", c.status);
 
-    @Test
-    public void lowerLevelOf_stepsDownTheLadder() {
-        assertEquals("A", QuestionStorage.lowerLevelOf("S"));
-        assertEquals("B", QuestionStorage.lowerLevelOf("A"));
-        assertEquals("C", QuestionStorage.lowerLevelOf("B"));
-        assertEquals("D", QuestionStorage.lowerLevelOf("C"));
-        assertEquals("E", QuestionStorage.lowerLevelOf("D"));
-    }
-
-    @Test
-    public void lowerLevelOf_nullAndUnknownFallBackToE() {
-        assertEquals("E", QuestionStorage.lowerLevelOf(null));
-        assertEquals("E", QuestionStorage.lowerLevelOf(""));
-        assertEquals("E", QuestionStorage.lowerLevelOf("X"));
+        // 副本独立：改副本不影响原对象
+        c.streak = 0;
+        assertEquals(4, q.streak);
     }
 
     @Test
@@ -75,11 +59,13 @@ public class QuestionStorageTest {
         q.favorite = true;
         q.excluded = true;
         q.encounterCount = 3;
+        q.streak = 2;
         Question c = q.copy();
 
         assertTrue(c.favorite);
         assertTrue(c.excluded);
         assertEquals(3, c.encounterCount);
+        assertEquals(2, c.streak);
         // 副本与原对象独立：改副本不回写原对象
         c.favorite = false;
         c.encounterCount = 0;

@@ -3,6 +3,7 @@ package com.example.demo;
 import android.app.Dialog;
 import android.content.Intent;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.view.View;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -439,15 +440,21 @@ public class MainActivity extends AppCompatActivity {
 
     private void showHelpDialog() {
         String helpContent =
-                "复习节奏（艾宾浩斯）：E(每天)→D(1天)→C(3天)→B(7天)→A(15天)→S(30天抽查)\n" +
-                "记得：升级；模糊：等级不变但下次提前；不会：E~A打回E、S降回A；答错的题本次会再出现一次。\n" +
-                "每日复习量可在设置里调；到期超过预算时，多出来的顺延到后面几天，S 长期题每天抽 1~2 道。\n\n" +
-                "支持多题库管理，题库可导出zip备份（含图片）。\n" +
-                "两种计时模式：自然日 / 24小时间隔。\n\n" +
-                "⚠️ 全部数据本地存储，卸载会丢失，请记得备份！\n" +
+                "艾宾浩斯复习法（自评调节）\n" +
+                "・E 级：当天到期的题，尽快完整重做一遍；答「不会」的题也打回这里，本次还会再出现一次。\n" +
+                "・间隔由连对次数和自评决定：3 天以内不抖，7 天起按题号小幅抖动，同级题的到期日也不完全一样。\n" +
+                "・S 级：长期题，一两个月抽查一次；觉得已经吃透可以斩题。\n" +
+                "・记得 / 模糊 / 不会 三个按钮自评：记得拉长间隔，模糊下次提前，不会从头再来。\n" +
+                "・新题别一次囤太多，E 级欠账会占掉当天额度，复习和新题要平衡。\n" +
+                "・数据全部存在本机，卸载会丢，记得导出 zip 备份。\n" +
+                "不积跬步，无以至千里\n" +
                 "联系作者：QQ2916388726";
 
-        Dialog dialog = AppDialog.info(this, "CC错题本 · 帮助说明", helpContent);
+        // 帮助文案比通用弹窗长：按屏幕高度放开可显示行数，矮屏仍回落到可滑动的 8 行
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int screenDp = (int) (dm.heightPixels / dm.density);
+        int maxLines = Math.max(8, (screenDp - 220) / 28);
+        Dialog dialog = AppDialog.info(this, "CC错题本 · 帮助说明", helpContent, null, maxLines);
         dialog.setOnDismissListener(d -> helpOpen = false);
         helpOpen = true;
     }

@@ -32,6 +32,9 @@ import java.util.function.Consumer;
  */
 public final class AppDialog {
 
+    /** 正文默认最多显示的行数，超出部分在正文内滑动 */
+    private static final int DEFAULT_MESSAGE_LINES = 8;
+
     private AppDialog() {
     }
 
@@ -58,7 +61,16 @@ public final class AppDialog {
 
     /** 单按钮信息提示，关闭后回调可为 null */
     public static Dialog info(Activity activity, String title, String message, Runnable onClose) {
-        Dialog dialog = build(activity, title, message, null);
+        return info(activity, title, message, onClose, DEFAULT_MESSAGE_LINES);
+    }
+
+    /**
+     * 单按钮信息提示；messageMaxLines 用于长文案（如帮助说明），
+     * 默认 8 行、超出部分在正文里滑动。
+     */
+    public static Dialog info(Activity activity, String title, String message, Runnable onClose,
+                              int messageMaxLines) {
+        Dialog dialog = build(activity, title, message, null, messageMaxLines);
         View root = dialog.findViewById(R.id.ll_card_actions);
         LinearLayout actions = (LinearLayout) root;
         actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -425,6 +437,12 @@ public final class AppDialog {
 
     /** 建卡片：标题必填，正文/输入提示按需 */
     private static Dialog build(Activity activity, String title, String message, String hint) {
+        return build(activity, title, message, hint, DEFAULT_MESSAGE_LINES);
+    }
+
+    /** 正文最多 messageMaxLines 行，超出在正文内滑动，弹窗本体不会被挤出屏幕 */
+    private static Dialog build(Activity activity, String title, String message, String hint,
+                                int messageMaxLines) {
         Dialog dialog = new Dialog(activity);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         View view = LayoutInflater.from(activity).inflate(R.layout.dialog_card, null);
@@ -434,7 +452,8 @@ public final class AppDialog {
             tvMessage.setVisibility(View.GONE);
         } else {
             tvMessage.setText(message);
-            // 文案超长时（例如一长串日期）正文最多 8 行、可上下滑动，弹窗不会被挤出屏幕
+            // 文案超长时（例如一长串日期）正文默认最多 8 行、可上下滑动，弹窗不会被挤出屏幕
+            tvMessage.setMaxLines(messageMaxLines);
             tvMessage.setMovementMethod(ScrollingMovementMethod.getInstance());
         }
         EditText input = view.findViewById(R.id.et_card_input);

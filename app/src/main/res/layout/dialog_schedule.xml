@@ -58,7 +58,7 @@
                 android:textColor="@color/text_secondary" />
         </LinearLayout>
 
-        <!-- 熟练后固定 30 天（旧版） -->
+        <!-- 熟练后 30 天左右抽查（旧版） -->
         <LinearLayout
             android:id="@+id/row_schedule_level"
             android:layout_width="match_parent"
@@ -75,7 +75,7 @@
                 android:id="@+id/row_schedule_level_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="熟练后固定 30 天"
+                android:text="熟练后 30 天左右抽查"
                 android:textSize="@dimen/text_size_emphasis"
                 android:textColor="@color/text_primary" />
 
@@ -84,7 +84,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:text="旧版节奏：升到 S 后固定每 30 天抽查一次，不再拉长"
+                android:text="旧版节奏：升到 S 后每 30 天左右抽查一次，不再拉长"
                 android:textSize="@dimen/text_size_caption"
                 android:textColor="@color/text_secondary" />
         </LinearLayout>

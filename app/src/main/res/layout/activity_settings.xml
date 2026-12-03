@@ -508,7 +508,7 @@
                 android:padding="@dimen/home_info_padding" />
         </androidx.cardview.widget.CardView>
 
-        <!-- 卡片：复习节奏（越熟越少复习 / 熟练后固定 30 天） -->
+        <!-- 卡片：复习节奏（越熟越少复习 / 熟练后 30 天左右抽查） -->
         <androidx.cardview.widget.CardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -539,7 +539,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="答对越多隔越久，最远 120 天；另一种是升到 S 后固定 30 天"
+                    android:text="答对越多隔越久，最远 120 天；另一种是升到 S 后每 30 天左右抽查"
                     android:textSize="@dimen/text_size_caption"
                     android:textColor="@color/text_secondary" />
             </LinearLayout>

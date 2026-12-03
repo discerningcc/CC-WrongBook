@@ -24,9 +24,10 @@ public final class StreakUtil {
     private static final int S_FROM = 5;
     /** 下标 = min(streak, S_FROM) */
     private static final char[] LEVELS = {'E', 'D', 'C', 'B', 'A', 'S'};
-    /** 抖动幅度：只在 30 天及以上的间隔上生效 */
+    /** 抖动幅度：从 7 天档起生效，间隔越长摊得越开 */
     private static final float FUZZ = 0.15f;
-    private static final int FUZZ_FROM = 30;
+    /** 从这一档起启用抖动；3 天档的 15% 不足半天，据此取整后恒为 0，只会有噪声 */
+    private static final int FUZZ_FROM = 7;
 
     private StreakUtil() {
     }
@@ -38,16 +39,17 @@ public final class StreakUtil {
     }
 
     /**
-     * 实际间隔（天）：30 天以下原样返回，30 天及以上按题号确定性加 0~15%。
-     * 短间隔不做抖动——3 天的 15% 不足半天，取整后恒为 0，只会让前几档不可预期。
+     * 实际间隔（天）：3 天及以下原样返回，7 天及以上按题号确定性加 0~15%。
+     * 极短间隔不做抖动——3 天的 15% 不足半天，取整后恒为 0，只会让前几档不可预期。
      */
     public static int intervalOf(int streak, String questionId) {
         return fuzz(baseInterval(streak), questionId);
     }
 
     /**
-     * 抖动：30 天及以上的间隔按题号确定性加 0~15%；更短的间隔原样返回。
+     * 抖动：7 天及以上的间隔按题号确定性加 0~15%；更短的间隔原样返回。
      * 两种复习节奏共用（等级优先模式也走这里，只是 base 由等级查表得到）。
+     * 实际效果：7 → 7..8、15 → 15..17、30 → 30..34、60 → 60..69、120 → 120..138。
      */
     static int fuzz(int base, String questionId) {
         if (base < FUZZ_FROM) return base;

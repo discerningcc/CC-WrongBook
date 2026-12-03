@@ -80,21 +80,43 @@ public class StreakUtilTest {
         assertEquals(0, StreakUtil.lowerInterval(0));    // E 不会更短
     }
 
-    // ==================== S 之后的抖动 ====================
+    // ==================== 抖动（7 天档起） ====================
 
     @Test
     public void intervalOf_shortIntervalsAreNotFuzzed() {
-        // 30 天以下不抖动：3 天的 15% 不足半天，只会让前几档不可预期
-        for (int s = 0; s <= 4; s++) {
+        // 3 天及以下不抖动：15% 不足半天，取整后恒为 0
+        for (int s = 0; s <= 2; s++) {
             assertEquals(StreakUtil.baseInterval(s), StreakUtil.intervalOf(s, "20261203_120000_123"));
         }
     }
 
     @Test
+    public void intervalOf_sevenAndFifteenAreSpreadyByAtMostTwoDays() {
+        String id = "20261203_120000_123";
+        int b = StreakUtil.intervalOf(3, id);    // B 档 7 天
+        assertTrue("7 天档抖动越界：" + b, b >= 7 && b <= 8);
+        int a = StreakUtil.intervalOf(4, id);    // A 档 15 天
+        assertTrue("15 天档抖动越界：" + a, a >= 15 && a <= 17);
+    }
+
+    @Test
+    public void intervalOf_fifteenTierActuallySpreads() {
+        // 同一天批量升到 A 的题，不该全部落在同一天
+        List<Integer> days = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            days.add(StreakUtil.intervalOf(4, "20261203_120000_" + (100 + i)));
+        }
+        boolean spread = false;
+        for (int d : days) {
+            if (d != days.get(0)) spread = true;
+        }
+        assertTrue("20 道 A 档题应至少落在两天", spread);
+    }
+
+    @Test
     public void intervalOf_longIntervalsStayWithinFuzzRange() {
         String id = "20261203_120000_123";
-        for (int s = 5; s <= 7; s++) {
-            int base = StreakUtil.baseInterval(s);
+        for (int s = 5; s <= 7; s++) {            int base = StreakUtil.baseInterval(s);
             int actual = StreakUtil.intervalOf(s, id);
             assertTrue("streak " + s + " 抖动越界：" + actual,
                     actual >= base && actual <= base + (int) (base * 0.15f));

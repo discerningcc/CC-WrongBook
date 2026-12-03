@@ -22,6 +22,8 @@ public class QuestionDetailActivity extends AppCompatActivity {
     private TextView tvEncId, tvEncCount, tvEncTime;
     private LinearLayout encounterBlock, reviewImageLayout, answerImageLayout, answerLayout, actionGroup;
     private View answerImageScroll;
+    /** 题干图横滚容器：题干为空时要压缩它的上外边距 */
+    private View detailImageScroll;
     private View btnExclude, btnRestudy, btnDelete;
     private TextView btnExcludeText;
     private ImageView btnExcludeIcon;
@@ -88,6 +90,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
         tvEncCount = findViewById(R.id.tv_enc_count);
         tvEncTime = findViewById(R.id.tv_enc_time);
         reviewImageLayout = findViewById(R.id.review_image_layout);
+        detailImageScroll = findViewById(R.id.detail_image_scroll);
         answerLayout = findViewById(R.id.answer_layout);
         answerImageLayout = findViewById(R.id.answer_image_layout);
         answerImageScroll = findViewById(R.id.answer_image_scroll);
@@ -234,7 +237,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
         currentQuestion = QuestionStorage.findById(this, currentQid);
 
         if (currentQuestion == null) {
-            tvQuestion.setText("题目不存在");
+            applyQuestionText("题目不存在");
             tvAnswer.setText("");
             tvLevelBadge.setVisibility(View.GONE);
             tvExcludedBadge.setVisibility(View.GONE);
@@ -266,7 +269,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
                 ? R.drawable.ic_star_filled : R.drawable.ic_star_outline);
         btnFavorite.setContentDescription(currentQuestion.favorite ? "取消收藏" : "收藏");
 
-        tvQuestion.setText(currentQuestion.content == null ? "" : currentQuestion.content);
+        applyQuestionText(currentQuestion.content);
         tvAnswer.setText(currentQuestion.answer == null ? "" : currentQuestion.answer);
 
         // 答案文本与答案图都为空时隐藏答案块
@@ -323,6 +326,23 @@ public class QuestionDetailActivity extends AppCompatActivity {
         int n = 0;
         for (String p : paths) if (p != null && !p.isEmpty()) n++;
         return n;
+    }
+
+    /**
+     * 题干为空（纯图片题）时收起文字行、把图片上外边距从 16dp 压到 8dp：
+     * 空 TextView 默认仍按一行字高占位，会让图片上方多出一整行无意义空白。
+     * 有文字时保持原样，图片上下间距与答案块基本对称。
+     */
+    private void applyQuestionText(String text) {
+        boolean blank = text == null || text.trim().isEmpty();
+        tvQuestion.setText(blank ? "" : text);
+        tvQuestion.setVisibility(blank ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) detailImageScroll.getLayoutParams();
+        int top = dp(blank ? 8 : 16);
+        if (lp.topMargin != top) {
+            lp.topMargin = top;
+            detailImageScroll.setLayoutParams(lp);
+        }
     }
 
     /** 药丸点击：切换信息行展开 / 收起 */

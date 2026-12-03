@@ -538,7 +538,7 @@ public class ReviewActivity extends AppCompatActivity {
         applyEncounterVisibility(q, level);
         tvProgress.setText("已完成 " + done + " / " + total + " 题");
         refreshFavoriteIcon();
-        tvQuestion.setText(q.content);
+        applyQuestionText(q.content);
         tvAnswer.setText(q.answer);
         answerLayout.setVisibility(session.answerShown ? View.VISIBLE : View.GONE);
         syncAnswerButton();
@@ -571,6 +571,23 @@ public class ReviewActivity extends AppCompatActivity {
             pendingScrollRatio = 0f;
             pendingScrollQid = null;
             ScrollMemory.scrollTo(questionArea, ratio);
+        }
+    }
+
+    /**
+     * 题干为空（纯图片题）时收起文字行、把图片上外边距从 16dp 压到 8dp：
+     * 空 TextView 默认仍按一行字高占位，会让图片上方多出一整行无意义空白。
+     * 有文字时保持原样。
+     */
+    private void applyQuestionText(String text) {
+        boolean blank = text == null || text.trim().isEmpty();
+        tvQuestion.setText(blank ? "" : text);
+        tvQuestion.setVisibility(blank ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) reviewImageScroll.getLayoutParams();
+        int top = dp(blank ? 8 : 16);
+        if (lp.topMargin != top) {
+            lp.topMargin = top;
+            reviewImageScroll.setLayoutParams(lp);
         }
     }
 
@@ -673,7 +690,7 @@ public class ReviewActivity extends AppCompatActivity {
 
     private void showEmptyState() {
         currentQ = null;
-        tvQuestion.setText("🎉 今天没有需要复习的题目！");
+        applyQuestionText("🎉 今天没有需要复习的题目！");
         tvAnswer.setText("");
         answerLayout.setVisibility(View.GONE);
         syncAnswerButton();
@@ -1390,7 +1407,7 @@ public class ReviewActivity extends AppCompatActivity {
      * 首次完成由 finishSession 调，旋转重建由 onCreate 按留存文案原样重绘。
      */
     private void renderFinishedScreen() {
-        tvQuestion.setText("本次复习已完成\n\n" + (finishStatsText == null ? "" : finishStatsText));
+        applyQuestionText("本次复习已完成\n\n" + (finishStatsText == null ? "" : finishStatsText));
         tvAnswer.setText("");
         answerLayout.setVisibility(View.GONE);
         syncAnswerButton();

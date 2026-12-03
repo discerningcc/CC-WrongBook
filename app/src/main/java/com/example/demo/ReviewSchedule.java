@@ -13,7 +13,7 @@ import android.content.Context;
  *       S 封顶 30 天，等级可以独立升降。</li>
  * </ul>
  *
- * <p>两套阶梯前六档逐档一致（0/1/3/7/15/30），只有连对 6 次以上才分叉
+ * <p>两套阶梯前六档逐档一致（0/1/3/7/15/30），只有升到 S 后再答对 1~2 次才分叉
  * （等级优先卡在 30 天，连续答对优先继续到 60、120 天），所以来回切换不会让整库到期日大跳。
  *
  * <p>抖动和首档 8 小时护栏不属于策略本身，放在公共层：抖动见 {@link StreakUtil#fuzz}，
@@ -155,7 +155,7 @@ abstract class ReviewSchedule {
         @Override
         Outcome apply(String result, Question q, long now) {
             if (ReviewSession.RESULT_KNOW.equals(result)) {
-                // 记得：等级升一级（S 封顶），从今天起按新等级计间隔；streak 照常记录真实连对
+                // 记得：等级升一级（S 封顶），从今天起按新等级计间隔；streak 照常记档位
                 return new Outcome(q.streak + 1, levelAt(indexOf(q.status) + 1), now, false, 0);
             }
             if (ReviewSession.RESULT_VAGUE.equals(result)) {

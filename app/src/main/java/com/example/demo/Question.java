@@ -19,8 +19,11 @@ public class Question implements Serializable {
     /** 生命周期内累计被作答/抽查次数；旧题库缺字段默认 0，降级、重学都不清零 */
     public int encounterCount = 0;
     /**
-     * 连续成功次数，唯一决定复习间隔（见 {@link StreakUtil}）：记得 +1、模糊不变、
-     * 不会/恢复斩题/重学归零。等级 {@link #status} 由它反推，旧数据缺字段时按等级补。
+     * 熟练度档位（0~7），唯一决定复习间隔（见 {@link StreakUtil}）：记得 +1、模糊保号、
+     * 不会/恢复斩题/重学归零。等级 {@link #status} 是它的前六档投影，旧数据缺字段时按等级补。
+     *
+     * <p>字段名沿用 streak（Gson 按字段名落 JSON，改名会让旧题库读不出），
+     * 语义上它是「档位」，不是「连续答对次数」——模糊并不打断它。
      */
     public int streak = 0;
     /**

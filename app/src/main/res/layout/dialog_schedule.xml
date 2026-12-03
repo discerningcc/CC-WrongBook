@@ -93,7 +93,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="切换会按新节奏重新排到期日；两种节奏在前六档完全一致，只有连对 6 次以上才拉开差别"
+            android:text="切换会按新节奏重新排到期日；两种节奏在前六档完全一致，只有升到 S 后再答对 1~2 次才拉开差别"
             android:textSize="@dimen/text_size_caption"
             android:textColor="@color/text_secondary" />
 

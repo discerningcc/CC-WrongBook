@@ -26,7 +26,7 @@ public final class QuestionActions {
     public static final String M_RESTUDY = "确定要重学本题吗？\n将重置为 E 级，重新进入复习计划。";
     public static final String B_RESTUDY = "确认重学";
     public static final String T_RESTORE = "恢复本题";
-    public static final String M_RESTORE = "确定恢复本题吗？\n将保留当前等级与连对次数，重新进入复习计划。";
+    public static final String M_RESTORE = "确定恢复本题吗？\n将保留当前等级与熟练度，重新进入复习计划。";
     public static final String B_RESTORE = "确认恢复";
     public static final String T_EXCLUDE = "斩题";
     public static final String M_EXCLUDE = "本题将退出复习队列和长期抽查，题目本体保留，可在题目列表恢复。\n确定斩题吗？";

@@ -74,7 +74,7 @@ final class ScheduleDialogController {
         if (mode == ReviewSchedule.MODE_STREAK) {
             int changed = QuestionStorage.reprojectStatuses(activity);
             String text = changed > 0
-                    ? "已切回越熟越少复习，" + changed + " 道题的等级已按连对次数重新对齐"
+                    ? "已切回越熟越少复习，" + changed + " 道题的等级已按答对累积重新对齐"
                     : "已切回越熟越少复习";
             Toast.makeText(activity, text, Toast.LENGTH_LONG).show();
         } else {

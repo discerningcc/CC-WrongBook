@@ -345,7 +345,7 @@ public class QuestionStorage {
         write(context);
     }
 
-    /** 恢复斩题：取消标记，保留连对次数与等级，重新进入复习计划 */
+    /** 恢复斩题：取消标记，保留熟练度档位与等级，重新进入复习计划 */
     public static void restoreQuestion(Context context, Question q) {
         ensureBankExists(context);
         if (q == null) return;
@@ -356,8 +356,8 @@ public class QuestionStorage {
     /**
      * 恢复的落点（只改内存，不落盘，便于单测）。
      *
-     * <p>连续答对模式下等级只是 streak 的投影，按当前连对次数对齐；等级优先模式下等级是独立真值，
-     * 原样保留。更新时间一概不动：斩题期间本来就没复习，恢复后按原等级/连对正常排；
+     * <p>连续答对模式下等级只是 streak 的投影，按当前档位对齐；等级优先模式下等级是独立真值，
+     * 原样保留。更新时间一概不动：斩题期间本来就没复习，恢复后按原等级/档位正常排；
      * 若它已经过了到期日，自然就是今天到期，不会丢掉「这道题已经放了多久」这个事实。
      */
     static void restoreInPlace(Question q) {
@@ -2364,7 +2364,7 @@ public class QuestionStorage {
     /**
      * 从「等级优先」切回「连续答对优先」时调用：把全库等级按 streak 重投影一次。
      *
-     * <p>streak 一直记录真实连对次数，所以这一步是单向、幂等的；返回等级发生变化的题数，
+     * <p>streak 一直记录真实档位（记得 +1、模糊保号、不会归零），所以这一步是单向、幂等的；返回等级发生变化的题数，
      * 供切换确认文案使用。
      */
     public static int reprojectStatuses(Context context) {

@@ -87,6 +87,65 @@ public class QuestionStorageTest {
         assertEquals(1, QuestionStorage.nextTodayDone(-1, 0, 100));
     }
 
+    // ==================== 恢复斩题：保留进度，不动时间 ====================
+
+    /** 连续答对模式：等级按 streak 重投影，连对次数与更新时间都不动 */
+    @Test
+    public void restoreInPlace_keepsStreakAndProjectsStatus() {
+        ReviewSchedule.setMode(ReviewSchedule.MODE_STREAK);
+        Question q = new Question("题干", "答案");
+        q.streak = 5;
+        q.status = "A";          // 模拟在等级优先模式下被模糊降过级
+        q.excluded = true;
+        q.updateTime = 1000L;
+
+        QuestionStorage.restoreInPlace(q);
+
+        assertFalse(q.excluded);
+        assertEquals(5, q.streak);
+        assertEquals("S", q.status);
+        assertEquals(1000L, q.updateTime);
+    }
+
+    /** 等级优先模式：等级是独立真值，恢复时原样保留 */
+    @Test
+    public void restoreInPlace_levelModeKeepsStatus() {
+        ReviewSchedule.setMode(ReviewSchedule.MODE_LEVEL);
+        try {
+            Question q = new Question("题干", "答案");
+            q.streak = 1;
+            q.status = "B";
+            q.excluded = true;
+            q.updateTime = 1000L;
+
+            QuestionStorage.restoreInPlace(q);
+
+            assertFalse(q.excluded);
+            assertEquals("B", q.status);
+            assertEquals(1, q.streak);
+            assertEquals(1000L, q.updateTime);
+        } finally {
+            ReviewSchedule.setMode(ReviewSchedule.MODE_STREAK);
+        }
+    }
+
+    /** 等级优先模式下空等级兜底为 E，避免恢复后收到 null */
+    @Test
+    public void restoreInPlace_levelModeFallsBackToE() {
+        ReviewSchedule.setMode(ReviewSchedule.MODE_LEVEL);
+        try {
+            Question q = new Question("题干", "答案");
+            q.status = null;
+            q.excluded = true;
+
+            QuestionStorage.restoreInPlace(q);
+
+            assertEquals("E", q.status);
+        } finally {
+            ReviewSchedule.setMode(ReviewSchedule.MODE_STREAK);
+        }
+    }
+
     // ==================== 解压路径校验（Zip Slip） ====================
 
     @Test

@@ -26,7 +26,7 @@ public final class QuestionActions {
     public static final String M_RESTUDY = "确定要重学本题吗？\n将重置为 E 级，重新进入复习计划。";
     public static final String B_RESTUDY = "确认重学";
     public static final String T_RESTORE = "恢复本题";
-    public static final String M_RESTORE = "确定恢复本题吗？\n将重置为 E 级，重新进入复习计划。";
+    public static final String M_RESTORE = "确定恢复本题吗？\n将保留当前等级与连对次数，重新进入复习计划。";
     public static final String B_RESTORE = "确认恢复";
     public static final String T_EXCLUDE = "斩题";
     public static final String M_EXCLUDE = "本题将退出复习队列和长期抽查，题目本体保留，可在题目列表恢复。\n确定斩题吗？";
@@ -36,7 +36,7 @@ public final class QuestionActions {
     public static final String B_DELETE = "删除";
 
     public static final String TOAST_RESTUDY = "已重置，将重新复习";
-    public static final String TOAST_RESTORE = "已恢复，重新开始复习";
+    public static final String TOAST_RESTORE = "已恢复，重新进入复习计划";
     public static final String TOAST_EXCLUDE = "已斩题，不再进入复习";
     public static final String TOAST_DELETE = "题目已删除";
 
@@ -131,7 +131,7 @@ public final class QuestionActions {
             case BATCH_EXCLUDE:
                 return "选中的 " + count + " 道题将退出复习队列和长期抽查，题目本体保留，可在题目列表恢复。";
             case BATCH_RESTORE:
-                return "选中的 " + count + " 道题将重置为 E 级，重新进入复习计划。";
+                return "选中的 " + count + " 道题将保留当前等级，重新进入复习计划。";
             case BATCH_DELETE:
                 return "选中的 " + count + " 道题将被删除，引用的图片一并清理，删除后无法恢复！";
             default:
@@ -214,7 +214,7 @@ public final class QuestionActions {
         Toast.makeText(activity, TOAST_RESTUDY, Toast.LENGTH_SHORT).show();
     }
 
-    /** 恢复：取消斩题标记并打回 E 级 */
+    /** 恢复：取消斩题标记，保留等级并回到今天 */
     public static void execRestore(Activity activity, Question q) {
         QuestionStorage.restoreQuestion(activity, q);
         Toast.makeText(activity, TOAST_RESTORE, Toast.LENGTH_SHORT).show();

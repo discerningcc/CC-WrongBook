@@ -113,7 +113,7 @@ public class QuestionActionsTest {
     @Test
     public void batchMessagesSayConsequence() {
         assertTrue(QuestionActions.batchMessage(QuestionActions.BATCH_EXCLUDE, 4).contains("退出复习队列"));
-        assertTrue(QuestionActions.batchMessage(QuestionActions.BATCH_RESTORE, 4).contains("E 级"));
+        assertTrue(QuestionActions.batchMessage(QuestionActions.BATCH_RESTORE, 4).contains("保留当前等级"));
         assertTrue(QuestionActions.batchMessage(QuestionActions.BATCH_DELETE, 4).contains("无法恢复"));
     }
 

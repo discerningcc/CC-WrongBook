@@ -345,14 +345,29 @@ public class QuestionStorage {
         write(context);
     }
 
-    /** 恢复斩题：取消标记并打回 E，重新走遗忘曲线 */
+    /** 恢复斩题：取消标记，保留连对次数与等级，重新进入复习计划 */
     public static void restoreQuestion(Context context, Question q) {
         ensureBankExists(context);
         if (q == null) return;
-        q.excluded = false;
-        q.streak = 0;
-        q.updateStatus("E");
+        restoreInPlace(q);
         write(context);
+    }
+
+    /**
+     * 恢复的落点（只改内存，不落盘，便于单测）。
+     *
+     * <p>连续答对模式下等级只是 streak 的投影，按当前连对次数对齐；等级优先模式下等级是独立真值，
+     * 原样保留。更新时间一概不动：斩题期间本来就没复习，恢复后按原等级/连对正常排；
+     * 若它已经过了到期日，自然就是今天到期，不会丢掉「这道题已经放了多久」这个事实。
+     */
+    static void restoreInPlace(Question q) {
+        if (q == null) return;
+        q.excluded = false;
+        if (ReviewSchedule.isLevelMode()) {
+            if (q.status == null) q.status = "E";
+        } else {
+            q.status = StreakUtil.statusOf(q.streak);
+        }
     }
 
     /** 重学本题：打回 E 级并刷新更新时间，重新进入复习计划；斩题标记保持不变 */
@@ -428,16 +443,14 @@ public class QuestionStorage {
         return changed;
     }
 
-    /** 批量恢复：一次落盘，口径与 {@link #restoreQuestion} 一致（打回 E 级） */
+    /** 批量恢复：一次落盘，口径与 {@link #restoreQuestion} 一致（保留等级，回到今天） */
     public static int restoreMany(Context context, List<Question> targets) {
         ensureBankExists(context);
         int changed = 0;
         if (targets != null) {
             for (Question q : targets) {
                 if (q != null && q.excluded) {
-                    q.excluded = false;
-                    q.streak = 0;
-                    q.updateStatus("E");
+                    restoreInPlace(q);
                     changed++;
                 }
             }

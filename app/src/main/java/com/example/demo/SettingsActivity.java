@@ -295,8 +295,8 @@ public class SettingsActivity extends AppCompatActivity {
     private void refreshScheduleRow() {
         TextView row = findViewById(R.id.tv_schedule_row);
         boolean levelMode = getScheduleMode(this) == ReviewSchedule.MODE_LEVEL;
-        row.setText(levelMode ? "复习节奏：熟练后 30 天左右抽查（点此修改）"
-                : "复习节奏：越熟越少复习（点此修改）");
+        row.setText(levelMode ? "S 级题怎么复习：30 天左右抽查（点此修改）"
+                : "S 级题怎么复习：越熟越少（点此修改）");
     }
 
     @Override

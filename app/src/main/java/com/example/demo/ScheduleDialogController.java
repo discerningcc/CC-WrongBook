@@ -38,7 +38,7 @@ final class ScheduleDialogController {
 
         TextView currentView = root.findViewById(R.id.tv_schedule_current);
         currentView.setText(current == ReviewSchedule.MODE_LEVEL
-                ? "当前：熟练后 30 天左右抽查" : "当前：越熟越少复习");
+                ? "当前：30 天左右抽查" : "当前：越熟越少（最长 120 天）");
 
         View rowStreak = root.findViewById(R.id.row_schedule_streak);
         View rowLevel = root.findViewById(R.id.row_schedule_level);
@@ -74,11 +74,11 @@ final class ScheduleDialogController {
         if (mode == ReviewSchedule.MODE_STREAK) {
             int changed = QuestionStorage.reprojectStatuses(activity);
             String text = changed > 0
-                    ? "已切回越熟越少复习，" + changed + " 道题的等级已按答对累积重新对齐"
-                    : "已切回越熟越少复习";
+                    ? "已改为越熟越少，" + changed + " 道题的等级已按答对累积重新对齐"
+                    : "已改为越熟越少";
             Toast.makeText(activity, text, Toast.LENGTH_LONG).show();
         } else {
-            Toast.makeText(activity, "已切换到熟练后 30 天左右抽查，等级从现在起独立升降",
+            Toast.makeText(activity, "已改为 30 天左右抽查，等级从现在起独立升降",
                     Toast.LENGTH_LONG).show();
         }
     }

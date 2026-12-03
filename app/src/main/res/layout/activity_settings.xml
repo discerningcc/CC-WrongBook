@@ -530,7 +530,7 @@
                     android:id="@+id/tv_schedule_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="复习节奏：越熟越少复习（点此修改）"
+                    android:text="S 级题怎么复习：越熟越少（点此修改）"
                     android:textSize="@dimen/text_size_emphasis"
                     android:textColor="@color/text_primary" />
 
@@ -539,7 +539,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="答对越多隔越久，最远 120 天；另一种是升到 S 后每 30 天左右抽查"
+                    android:text="只改升到 S 之后的间隔；S 之前的复习节奏两种方式一样"
                     android:textSize="@dimen/text_size_caption"
                     android:textColor="@color/text_secondary" />
             </LinearLayout>

@@ -9,6 +9,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 
@@ -17,9 +18,14 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_HELP_DIALOG = "help_dialog_open";
     /** 柱图用法弹窗打开态：旋转重建后保留 */
     private static final String KEY_CHART_HELP = "chart_help_open";
+    /** 柱图菜单打开态：旋转重建后保留 */
+    private static final String KEY_CHART_MENU = "chart_menu_open";
     /** 柱图选中格：旋转重建后保留 */
     private static final String KEY_CHART_SELECTED = "chart_selected";
     private static final int DAYS_AHEAD = DueBucketUtil.BUCKET_COUNT;
+    /** 柱图模式：未来 7 天到期 / 过去 7 天复习量，存在设置里跨重启保留 */
+    private static final int CHART_MODE_FUTURE = 0;
+    private static final int CHART_MODE_PAST = 1;
 
     private boolean bankEmpty = false;
     /** 复习量弹窗：与设置页共用同一控制器，变更后回刷今日进度行 */
@@ -28,10 +34,15 @@ public class MainActivity extends AppCompatActivity {
     private boolean helpOpen = false;
     /** 柱图用法弹窗打开态：同上 */
     private boolean chartHelpOpen = false;
+    /** 柱图菜单打开态：同上 */
+    private boolean chartMenuOpen = false;
     /** 未来 7 天柱图选中格；-1 = 未选中 */
     private int chartSelected = -1;
     private DueChartView chart;
     private TextView chartTip;
+    /** 过去 7 天柱图的数据缓存：同一次刷新里柱图和提示条共用一份，别重复解析会话文件 */
+    private List<ReviewDailyBucketUtil.Entry> pastCache;
+    private long pastCacheDay = Long.MIN_VALUE;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,8 +79,13 @@ public class MainActivity extends AppCompatActivity {
 
         findViewById(R.id.btn_help).setOnClickListener(v -> showHelpDialog());
 
-        // 「未来 7 天 · 用法」：点标题看柱子怎么读、新旧题怎么配比
-        findViewById(R.id.tv_due_title).setOnClickListener(v -> showChartHelpDialog());
+        // 「柱图菜单」：切换未来 / 过去，用法说明保留在同一入口里
+        findViewById(R.id.tv_due_title).setOnClickListener(v -> showChartMenu());
+
+        // 旋转重建后恢复柱图菜单；仅系统重建（savedInstanceState 非空）时执行
+        if (savedInstanceState != null && savedInstanceState.getBoolean(KEY_CHART_MENU, false)) {
+            showChartMenu();
+        }
 
         // 旋转重建后恢复柱图用法弹窗；仅系统重建（savedInstanceState 非空）时执行
         if (savedInstanceState != null && savedInstanceState.getBoolean(KEY_CHART_HELP, false)) {
@@ -122,6 +138,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void refreshHome() {
+        pastCache = null;   // 每次刷新重新读会话，别拿上一次的缓存当新数据
         List<Question> all = QuestionStorage.loadAll(this);
         int total = all.size();
         // 两套口径：文案「待复习 N 道」= 今天该复习的全部（含逾期与 E 级）；柱图每格 = 那一天到期的新题
@@ -183,6 +200,53 @@ public class MainActivity extends AppCompatActivity {
         return labels;
     }
 
+    /** 过去 7 天标签：最左是 6 天前、最右「今」，时间从左到右递增，与未来视图方向一致 */
+    private String[] pastLabels() {
+        String[] labels = new String[DAYS_AHEAD];
+        String week = "日一二三四五六";
+        Calendar cal = Calendar.getInstance();
+        cal.add(Calendar.DAY_OF_MONTH, -(DAYS_AHEAD - 1));
+        for (int i = 0; i < DAYS_AHEAD; i++) {
+            if (i == DAYS_AHEAD - 1) {
+                labels[i] = "今";
+                continue;
+            }
+            labels[i] = String.valueOf(week.charAt(cal.get(Calendar.DAY_OF_WEEK) - 1));
+            cal.add(Calendar.DAY_OF_MONTH, 1);
+        }
+        return labels;
+    }
+
+    /** 过去 7 天只统计当前题库的作答；只认记得 / 模糊 / 不会，窗口外的不带进来 */
+    private List<ReviewDailyBucketUtil.Entry> pastEntries() {
+        long today = ReviewDailyBucketUtil.dayOf(System.currentTimeMillis());
+        if (pastCache != null && pastCacheDay == today) return pastCache;
+        List<ReviewDailyBucketUtil.Entry> out = new ArrayList<>();
+        String bankId = QuestionStorage.getCurrentBankId(this);
+        long fromDay = today - (DAYS_AHEAD - 1);
+        if (bankId != null) {
+            for (ReviewSession s : SessionStorage.loadAll(this)) {
+                if (s == null || !bankId.equals(s.bankId) || s.items == null) continue;
+                for (ReviewSession.Item it : s.items) {
+                    if (it == null || it.questionId == null || it.answeredAt <= 0) continue;
+                    ReviewDailyBucketUtil.Entry e = new ReviewDailyBucketUtil.Entry(
+                            it.answeredAt, it.questionId, it.result);
+                    if (e.day < fromDay || e.day > today) continue;
+                    out.add(e);
+                }
+            }
+        }
+        out.sort((a, b) -> Long.compare(a.time, b.time));
+        pastCache = out;
+        pastCacheDay = today;
+        return out;
+    }
+
+    private int[] pastBuckets() {
+        long today = ReviewDailyBucketUtil.dayOf(System.currentTimeMillis());
+        return ReviewDailyBucketUtil.buckets(pastEntries(), today);
+    }
+
     private void renderDueChart(int[] buckets, int total) {
         View section = findViewById(R.id.due_section);
         if (!SettingsActivity.isDueChartEnabled(this)) {
@@ -193,9 +257,12 @@ public class MainActivity extends AppCompatActivity {
             chartTip.setVisibility(View.GONE);
             return;
         }
+        boolean past = SettingsActivity.getDueChartMode(this) == CHART_MODE_PAST;
+        int[] data = past ? pastBuckets() : buckets;
         int sum = 0;
-        for (int c : buckets) sum += c;
-        boolean show = total > 0 && sum > 0;
+        for (int c : data) sum += c;
+        // 未来视图沿用「七天全空就整块收起」；过去视图即使全 0 也要在，否则切过去会整块消失
+        boolean show = total > 0 && (past || sum > 0);
         section.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) {
             chartSelected = -1;
@@ -203,8 +270,13 @@ public class MainActivity extends AppCompatActivity {
             chartTip.setVisibility(View.GONE);
             return;
         }
-        chart.setLabels(chartLabels());
-        chart.setData(buckets);
+        String title = past ? "过去 7 天" : "未来 7 天";
+        TextView tvTitle = findViewById(R.id.tv_due_title);
+        tvTitle.setText(title + " ▾");
+        tvTitle.setContentDescription(title + " · 点此切换或看说明");
+        chart.setContentPrefix(past ? "过去 7 天复习量：" : "未来 7 天到期分布：");
+        chart.setLabels(past ? pastLabels() : chartLabels());
+        chart.setData(data);
         chart.setSelected(chartSelected);
         showChartTip();
     }
@@ -212,6 +284,10 @@ public class MainActivity extends AppCompatActivity {
     private void showChartTip() {
         if (chartSelected < 0 || chartSelected >= DAYS_AHEAD) {
             chartTip.setVisibility(View.GONE);
+            return;
+        }
+        if (SettingsActivity.getDueChartMode(this) == CHART_MODE_PAST) {
+            showPastChartTip();
             return;
         }
         Calendar cal = Calendar.getInstance();
@@ -240,6 +316,31 @@ public class MainActivity extends AppCompatActivity {
             when = "周" + "日一二三四五六".charAt(cal.get(Calendar.DAY_OF_WEEK) - 1);
         }
         chartTip.setText(when + "（" + date + "）· " + chart.countAt(chartSelected) + " 道到期");
+        chartTip.setVisibility(View.VISIBLE);
+    }
+
+    /** 过去视图的提示条：那天复习了几题、三档各多少；没有记录时明说，避免看着像加载失败 */
+    private void showPastChartTip() {
+        long today = ReviewDailyBucketUtil.dayOf(System.currentTimeMillis());
+        long day = today - (DAYS_AHEAD - 1 - chartSelected);
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(ReviewDailyBucketUtil.noonOf(day));
+        String date = (cal.get(Calendar.MONTH) + 1) + "/" + cal.get(Calendar.DAY_OF_MONTH);
+        String when;
+        if (chartSelected == DAYS_AHEAD - 1) {
+            when = "今天";
+        } else if (chartSelected == DAYS_AHEAD - 2) {
+            when = "昨天";
+        } else {
+            when = "周" + "日一二三四五六".charAt(cal.get(Calendar.DAY_OF_WEEK) - 1);
+        }
+        int[] detail = ReviewDailyBucketUtil.detail(pastEntries(), day);
+        if (detail[0] <= 0) {
+            chartTip.setText(when + "（" + date + "）· 没有复习记录");
+        } else {
+            chartTip.setText(when + "（" + date + "）· 复习 " + detail[0] + " 题（记得 "
+                    + detail[1] + " / 模糊 " + detail[2] + " / 不会 " + detail[3] + "）");
+        }
         chartTip.setVisibility(View.VISIBLE);
     }
 
@@ -343,13 +444,40 @@ public class MainActivity extends AppCompatActivity {
         helpOpen = true;
     }
 
-    /** 「未来 7 天 · 用法」：只说明柱子是什么，并给一条安排复习计划的建议 */
+    /** 柱图菜单：未来 / 过去两种视图 + 原来的用法说明，点标题一个入口里完成 */
+    private void showChartMenu() {
+        int mode = SettingsActivity.getDueChartMode(this);
+        String[] labels = new String[]{
+                (mode == CHART_MODE_FUTURE ? "✓ " : "") + "未来 7 天到期",
+                (mode == CHART_MODE_PAST ? "✓ " : "") + "过去 7 天复习量",
+                "用法说明"
+        };
+        Runnable[] runs = new Runnable[]{
+                () -> switchChartMode(CHART_MODE_FUTURE),
+                () -> switchChartMode(CHART_MODE_PAST),
+                this::showChartHelpDialog
+        };
+        Dialog dialog = AppDialog.actions(this, "主页柱图", "选择柱子显示的内容", labels, runs, null);
+        dialog.setOnDismissListener(d -> chartMenuOpen = false);
+        chartMenuOpen = true;
+    }
+
+    private void switchChartMode(int mode) {
+        if (SettingsActivity.getDueChartMode(this) == mode) return;
+        SettingsActivity.setDueChartMode(this, mode);
+        chartSelected = -1;
+        pastCache = null;
+        refreshHome();
+    }
+
+    /** 「柱图 · 用法」：两种视图各表示什么，并给一条安排复习计划的建议 */
     private void showChartHelpDialog() {
         String content =
-                "表示未来几天预计会到期的题目数量\n" +
+                "未来 7 天：每格是那天预计到期的题目数量；点某一格看当天构成（今天会拆成到期 / 添加 / 未过 / 逾期）。\n" +
+                "过去 7 天：每格是那天实际复习过的题目数量，同一题当天只算一次、跳过不计；点某一格看记得 / 模糊 / 不会。\n" +
                 "建议结合具体复习情况安排复习计划";
 
-        Dialog dialog = AppDialog.info(this, "未来 7 天", content);
+        Dialog dialog = AppDialog.info(this, "柱图怎么读", content);
         dialog.setOnDismissListener(d -> chartHelpOpen = false);
         chartHelpOpen = true;
     }
@@ -366,6 +494,7 @@ public class MainActivity extends AppCompatActivity {
         budgetController.saveInstanceState(outState);
         outState.putBoolean(KEY_HELP_DIALOG, helpOpen);
         outState.putBoolean(KEY_CHART_HELP, chartHelpOpen);
+        outState.putBoolean(KEY_CHART_MENU, chartMenuOpen);
         outState.putInt(KEY_CHART_SELECTED, chartSelected);
     }
 }

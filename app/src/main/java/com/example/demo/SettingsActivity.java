@@ -30,6 +30,8 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_STITCH_DELETE_SOURCE = "stitch_delete_source";
     /** 允许删除打卡记录（默认关）：单天删除与日历里的清空入口都由它控制 */
     public static final String KEY_CHECKIN_DELETE = "checkin_delete_enabled";
+    /** 主页柱图显示模式：0 = 未来 7 天到期（默认），1 = 过去 7 天复习量 */
+    public static final String KEY_DUE_CHART_MODE = "due_chart_mode";
 
     /** 设置项的存储位置，编辑页等别处读同一份 */
     private static final String SP_SETTINGS = "settings";
@@ -38,6 +40,17 @@ public class SettingsActivity extends AppCompatActivity {
     public static boolean isDueChartEnabled(android.content.Context context) {
         return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
                 .getBoolean(KEY_SHOW_DUE_CHART, true);
+    }
+
+    /** 主页柱图模式：0 = 未来 7 天到期，1 = 过去 7 天复习量；跨重启与旋转保留 */
+    public static int getDueChartMode(android.content.Context context) {
+        return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getInt(KEY_DUE_CHART_MODE, 0);
+    }
+
+    public static void setDueChartMode(android.content.Context context, int mode) {
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putInt(KEY_DUE_CHART_MODE, mode).apply();
     }
 
     /** 主页备份提示开关 */

@@ -119,8 +119,8 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:foreground="?attr/selectableItemBackground"
-                        android:contentDescription="未来 7 天 · 点此看说明"
-                        android:text="未来 7 天"
+                        android:contentDescription="未来 7 天 · 点此切换或看说明"
+                        android:text="未来 7 天 ▾"
                         android:textSize="@dimen/text_size_caption"
                         android:textColor="@color/text_secondary" />
 

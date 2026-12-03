@@ -39,6 +39,8 @@ public class DueChartView extends View {
     private final String[] labels = new String[COUNT];
     private int selected = -1;
     private OnBucketSelectedListener listener;
+    /** 读屏前缀：柱图会切换含义，描述要跟着模式走 */
+    private String contentPrefix = "未来 7 天到期分布：";
 
     public DueChartView(Context context) {
         this(context, null);
@@ -104,9 +106,15 @@ public class DueChartView extends View {
         listener = l;
     }
 
+    /** 设置读屏前缀（例如「过去 7 天复习量：」），切换模式时调用 */
+    public void setContentPrefix(String prefix) {
+        contentPrefix = prefix == null ? "" : prefix;
+        updateContentDescription();
+    }
+
     /** 整块给一句描述，否则读屏只念到一个空 View */
     private void updateContentDescription() {
-        StringBuilder sb = new StringBuilder("未来 7 天到期分布：");
+        StringBuilder sb = new StringBuilder(contentPrefix);
         for (int i = 0; i < COUNT; i++) {
             if (i > 0) sb.append('，');
             sb.append(labels[i] == null ? "" : labels[i])

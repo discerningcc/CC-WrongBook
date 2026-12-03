@@ -176,6 +176,24 @@ public class QuestionStorageTest {
         }
     }
 
+    // ==================== 逾期判定与倍率排序 ====================
+
+    @Test
+    public void isOverdue_countsOnlyPastDue() {
+        assertFalse(QuestionStorage.isOverdue(3, 3));    // 正好今天到期
+        assertFalse(QuestionStorage.isOverdue(2, 3));
+        assertTrue(QuestionStorage.isOverdue(4, 3));
+        assertFalse(QuestionStorage.isOverdue(99, 0));   // E 没有到期日，不算逾期
+    }
+
+    @Test
+    public void overdueRatio_shortIntervalOverdueWins() {
+        // D 拖 5 天（倍率 5）比 A 拖 5 天（倍率 1.33）更急
+        assertTrue(QuestionStorage.overdueRatio(5, 1) > QuestionStorage.overdueRatio(20, 15));
+        assertEquals(2f, QuestionStorage.overdueRatio(14, 7), 0.0001f);
+        assertEquals(0f, QuestionStorage.overdueRatio(10, 0), 0.0001f);
+    }
+
     // ==================== 今日队列额度切分 ====================
 
     @Test

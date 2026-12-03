@@ -562,22 +562,32 @@ public class QuestionStorage {
     /**
      * 今日实际进 session 的队列：
      * 1) E 级旧债有上限（预算的 60%），免得一堆没做完的题把所有额度吃光；
-     * 2) 逾期 D、C、B、A 补位，按最久没更新先；
-     * 3) S 级长期抽查补位：至少 1 道、至多预算的 5%，但绝不抢走最后 1 个额度；
+     * 2) 逾期 D、C、B、A 和「已经拖过到期日」的 S 一起排，按逾期倍率从高到低；
+     * 3) 只有正好今天到期的 S 才走长期抽位：至多预算的 5%，且绝不抢走最后 1 个额度；
      * 4) 总量不超过日预算，多出来的顺延到后面几天（不丢）。
+     *
+     * <p>逾期 S 不占抽位名额：它已经拖过一轮，等于自我证明「可能忘了」，再限量只会让它一直排队。
      */
     public static List<Question> buildTodayQueue(Context context) {
         int budget = getDailyBudget(context);
         List<Question> eList = new ArrayList<>();
         List<Question> young = new ArrayList<>();
         List<Question> sList = new ArrayList<>();
+        final Map<String, Float> ratios = new HashMap<>();
         for (Question q : loadAll(context)) {
             if (!isDue(context, q)) continue;
-            if ("S".equals(q.status)) sList.add(q);
-            else if ("E".equals(q.status)) eList.add(q);
-            else young.add(q);
+            int interval = effectiveIntervalOf(q);
+            long since = daysSince(context, q);
+            if ("S".equals(q.status) && !isOverdue(since, interval)) {
+                sList.add(q);
+            } else if ("E".equals(q.status)) {
+                eList.add(q);
+            } else {
+                young.add(q);
+                ratios.put(q.id, overdueRatio(since, interval));
+            }
         }
-        // 组内统一按 updateTime 升序（最久没碰的先）
+        // E 组按最久没碰的先；其余按逾期倍率降序，倍率相同再比谁更久没碰
         Comparator<Question> byUpdateTime = new Comparator<Question>() {
             @Override
             public int compare(Question a, Question b) {
@@ -585,8 +595,18 @@ public class QuestionStorage {
             }
         };
         Collections.sort(eList, byUpdateTime);
-        Collections.sort(young, byUpdateTime);
         Collections.sort(sList, byUpdateTime);
+        Collections.sort(young, new Comparator<Question>() {
+            @Override
+            public int compare(Question a, Question b) {
+                Float ra = ratios.get(a.id);
+                Float rb = ratios.get(b.id);
+                float va = ra == null ? 0f : ra;
+                float vb = rb == null ? 0f : rb;
+                if (va != vb) return Float.compare(vb, va);
+                return Long.compare(a.updateTime, b.updateTime);
+            }
+        });
 
         List<Question> queue = new ArrayList<>();
 
@@ -609,10 +629,24 @@ public class QuestionStorage {
         return queue;
     }
 
+    /** 是否已经拖过到期日：正好今天到期（daysSince == interval）不算逾期 */
+    static boolean isOverdue(long daysSince, int intervalDays) {
+        return intervalDays > 0 && daysSince > intervalDays;
+    }
+
+    /**
+     * 逾期倍率 = 已过天数 / 间隔。同为逾期时，间隔 1 天拖了 5 天的 D（倍率 5）
+     * 比间隔 15 天拖了 5 天的 A（倍率 1.33）更该先补。
+     */
+    static float overdueRatio(long daysSince, int intervalDays) {
+        if (intervalDays <= 0) return 0f;
+        return daysSince / (float) intervalDays;
+    }
+
     /**
      * 预算切分：返回 {E 题数, 非 E 年轻题数, S 题数}。抽成纯函数便于宿主机单测。
      *
-     * <p>规则：S 最多拿 5% 且不碰最后 1 个额度；E 旧债最多拿剩余额度的 60%；
+     * <p>规则：正好今天到期的 S 最多拿 5% 且不碰最后 1 个额度；E 旧债最多拿剩余额度的 60%；
      * 非 E 不够时把余额还给 E；只剩 S 可做时全部给 S。
      */
     static int[] allocate(int remaining, int eSize, int youngSize, int sSize) {

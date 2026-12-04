@@ -913,8 +913,9 @@ public class ReviewActivity extends AppCompatActivity {
         if (!timerOn || session == null || finished) return;
         long nowWall = System.currentTimeMillis();
         if (leaveWallAt > 0) {
-            long gap = nowWall - leaveWallAt;
-            if (gap <= IDLE_GAP_LIMIT_MS) totalBaseMs += gap;
+            // 手动暂停期间离开不补，超过 30 分钟的空档整段丢弃
+            totalBaseMs += ReviewTimerUtil.chargeableGapMs(
+                    session.timerPaused, leaveWallAt, nowWall, IDLE_GAP_LIMIT_MS);
             leaveWallAt = 0;
         }
         if (!session.timerPaused) {

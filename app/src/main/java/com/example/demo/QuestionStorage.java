@@ -570,6 +570,25 @@ public class QuestionStorage {
      */
     public static List<Question> buildTodayQueue(Context context) {
         int budget = getDailyBudget(context);
+        // 不限量：今天到期多少做多少
+        if (budget <= 0) return buildQueue(context, 0);
+        // 预算 = 今日目标：队列只装到「预算 - 今日已完成」为止；答满目标返回空队列
+        int remaining = getRemainingBudget(context);
+        if (remaining <= 0) return new ArrayList<>();
+        return buildQueue(context, remaining);
+    }
+
+    /**
+     * 超额轮队列：今日目标答满后「继续多做」用，一轮最多 limit 道，配额规则与今日队列一致
+     * （E 旧债仍只占 60%、正好今天到期的 S 仍走长期抽位）。
+     * limit <= 0 视为不限量，全部到期题都给；多出来的题不丢，下次继续多做还会排到。
+     */
+    public static List<Question> buildExtraQueue(Context context, int limit) {
+        return buildQueue(context, limit);
+    }
+
+    /** 装队列：分类、排序、按 limit 切额度；limit <= 0 不限量 */
+    private static List<Question> buildQueue(Context context, int limit) {
         List<Question> eList = new ArrayList<>();
         List<Question> young = new ArrayList<>();
         List<Question> sList = new ArrayList<>();
@@ -610,19 +629,15 @@ public class QuestionStorage {
 
         List<Question> queue = new ArrayList<>();
 
-        // budget <= 0 = 不限量：今天到期多少做多少（仍按 E → 其他 → S 排序）
-        if (budget <= 0) {
+        // limit <= 0 = 不限量：今天到期多少做多少（仍按 E → 其他 → S 排序）
+        if (limit <= 0) {
             queue.addAll(eList);
             queue.addAll(young);
             queue.addAll(sList);
             return queue;
         }
 
-        // 预算 = 今日目标：队列只装到「预算 - 今日已完成」为止；答满目标返回空队列
-        int remaining = getRemainingBudget(context);
-        if (remaining <= 0) return queue;
-
-        int[] take = allocate(remaining, eList.size(), young.size(), sList.size());
+        int[] take = allocate(limit, eList.size(), young.size(), sList.size());
         queue.addAll(eList.subList(0, take[0]));
         queue.addAll(young.subList(0, take[1]));
         queue.addAll(sList.subList(0, take[2]));

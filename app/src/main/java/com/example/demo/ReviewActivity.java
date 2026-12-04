@@ -421,7 +421,8 @@ public class ReviewActivity extends AppCompatActivity {
                 String goalMsg = "今日目标 " + budget + " 道，已完成 " + done + " 道；\n还有 " + dueAll
                         + " 道待复习，要继续多做一些吗？" + checkinReminderIfEligible();
                 showPrompt("今日目标已完成", goalMsg,
-                        "继续多做（" + dueAll + " 道）", this::launchExtraSession,
+                        "继续多做（" + (budget > 0 ? Math.min(dueAll, budget) : dueAll) + " 道）",
+                        this::launchExtraSession,
                         "回首页", this::finish,
                         null, null,
                         null);
@@ -446,15 +447,28 @@ public class ReviewActivity extends AppCompatActivity {
         showCurrentQuestion();
     }
 
-    /** 今日目标已答满后，用户选择「继续多做」：把全部到期题塞进来 */
+    /**
+     * 今日目标已答满后，用户选择「继续多做」：按今日目标再开一轮，剩下的题顺延到下一轮。
+     * 不限量（budget<=0）时仍把到期题全给。配额规则走 buildExtraQueue，与今日队列一致。
+     */
     private void launchExtraSession() {
         commitPending();
-        List<Question> all = QuestionStorage.getTodayReview(this);
-        Collections.shuffle(all);
-        session = SessionStorage.create(this, bankId, bankName, all);
+        int budget = QuestionStorage.getDailyBudget(this);
+        int dueAll = QuestionStorage.getTodayReview(this).size();
+        List<Question> picked = QuestionStorage.buildExtraQueue(this, budget);
+        Collections.shuffle(picked);
+        session = SessionStorage.create(this, bankId, bankName, picked);
         finished = false;
         startTimerSession();
-        showBanner("今日目标已超额，复习全部剩余到期题：共 " + all.size() + " 题");
+        String tip;
+        if (budget <= 0) {
+            tip = "继续多做：本轮 " + picked.size() + " 题（不限量）";
+        } else if (dueAll > picked.size()) {
+            tip = "继续多做：本轮 " + picked.size() + " 题（还有 " + (dueAll - picked.size()) + " 道顺延）";
+        } else {
+            tip = "继续多做：本轮 " + picked.size() + " 题";
+        }
+        showBanner(tip);
         showCurrentQuestion();
     }
 
@@ -530,6 +544,8 @@ public class ReviewActivity extends AppCompatActivity {
         int done = displayClosedCount();
         int total = session.originalTotal();
         metaRow.setVisibility(View.VISIBLE);
+        // 完成态会把收藏入口藏起来；从完成弹窗直接再开一轮时要恢复
+        if (btnFavorite != null) btnFavorite.setVisibility(View.VISIBLE);
         String level = q.status == null ? "E" : q.status;
         // 换题即重新遮盖：揭示只在本題内保持，旋转重建时同 id 才能续上
         if (ReviewLevelMask.differsFromRendered(levelRevealedQid, q.id)) {
@@ -1413,24 +1429,32 @@ public class ReviewActivity extends AppCompatActivity {
         }
     }
 
-    /** 完成弹窗：有跳过题时多给一个「重做跳过」入口；弹窗一关就清掉留存标记，避免旋转后复活 */
+    /**
+     * 完成弹窗：还有到期题时给「再继续 N 道」（与今日目标同量），有跳过题时再加「重做跳过」。
+     * 弹窗一关就清掉留存标记，避免旋转后复活。
+     */
     private void promptFinish() {
         if (session == null || finishStatsText == null) return;
         int skip = session.uniqueStats()[3];
-        Dialog dialog;
-        if (skip > 0) {
-            dialog = showPrompt("复习完成", finishStatsText,
-                    "重做跳过的 " + skip + " 题", this::redoSkpped,
-                    "查看本次记录", this::openHistory,
-                    "返回首页", this::finish,
-                    null);
-        } else {
-            dialog = showPrompt("复习完成", finishStatsText,
-                    "查看本次记录", this::openHistory,
-                    "返回首页", this::finish,
-                    null, null,
-                    null);
+        int budget = QuestionStorage.getDailyBudget(this);
+        int dueLeft = QuestionStorage.getTodayReview(this).size();
+        List<String> labels = new ArrayList<>();
+        List<Runnable> runs = new ArrayList<>();
+        if (dueLeft > 0) {
+            int take = budget > 0 ? Math.min(dueLeft, budget) : dueLeft;
+            labels.add("再继续 " + take + " 道");
+            runs.add(this::launchExtraSession);
         }
+        if (skip > 0) {
+            labels.add("重做跳过的 " + skip + " 题");
+            runs.add(this::redoSkpped);
+        }
+        labels.add("查看本次记录");
+        runs.add(this::openHistory);
+        labels.add("返回首页");
+        runs.add(this::finish);
+        Dialog dialog = AppDialog.actions(this, "复习完成", finishStatsText,
+                labels.toArray(new String[0]), runs.toArray(new Runnable[0]), null);
         finishPromptOpen = true;
         dialog.setOnDismissListener(d -> finishPromptOpen = false);
     }

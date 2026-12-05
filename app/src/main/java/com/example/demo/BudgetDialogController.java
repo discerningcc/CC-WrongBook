@@ -21,7 +21,7 @@ final class BudgetDialogController {
     /** 快捷档位；自定义输入会夹紧到 [MIN_CUSTOM, MAX_CUSTOM] */
     static final int[] OPTIONS = {20, 30, 50, 80, 120, 200};
     static final int MIN_CUSTOM = 1;
-    static final int MAX_CUSTOM = 500;
+    static final int MAX_CUSTOM = 999;
     /** budget <= 0 表示不限量 */
     static final int UNLIMITED = 0;
 

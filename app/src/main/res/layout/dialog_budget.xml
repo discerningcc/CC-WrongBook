@@ -336,7 +336,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="到期题全部进入队列"
+                android:text="每天不设上限，有多少做多少"
                 android:textSize="@dimen/text_size_caption"
                 android:textColor="@color/text_secondary" />
         </LinearLayout>

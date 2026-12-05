@@ -286,7 +286,7 @@ public class SettingsActivity extends AppCompatActivity {
     private void refreshBudgetRow(TextView row) {
         int budget = QuestionStorage.getDailyBudget(this);
         if (budget <= 0) {
-            row.setText("每日复习量：不限量（到期多少做多少）（点此修改）");
+            row.setText("每日复习量：不限量（有多少做多少）（点此修改）");
         } else {
             row.setText("每日复习量：" + budget + " 题/天（点此修改）");
         }

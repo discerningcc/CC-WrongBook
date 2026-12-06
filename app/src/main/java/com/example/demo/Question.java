@@ -35,6 +35,15 @@ public class Question implements Serializable {
      * 偏移是相对量，所以切换复习节奏、开关自然日都会自动跟随，不需要批量重算。
      */
     public int dueShiftDays = 0;
+    /**
+     * 上一次作答结果（{@link ReviewSession} 里的 RESULT_* 常量），null = 从未作答。
+     *
+     * <p>只用于详情/复习页展示「上次：记得 / 模糊 / 不会 / 跳过」。
+     * 以前这一行是现查当前会话的 items，跨轮次就查不到，永远显示「首次复习」；
+     * 现在作答提交时顺手落一个字段，跨会话、跨重启都能读到。
+     * 斩题（EXCLUDED）不写：那是退出队列的动作，不是作答结果。
+     */
+    public String lastResult;
 
     public Question(String content, String answer) {
         // 原来的代码
@@ -76,6 +85,7 @@ public class Question implements Serializable {
         c.encounterCount = encounterCount;
         c.streak = streak;
         c.dueShiftDays = dueShiftDays;
+        c.lastResult = lastResult;
         c.contentImages = contentImages == null ? null : new ArrayList<>(contentImages);
         c.answerImages = answerImages == null ? null : new ArrayList<>(answerImages);
         return c;

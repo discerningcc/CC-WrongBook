@@ -7,6 +7,7 @@ import java.io.File;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -71,6 +72,65 @@ public class QuestionStorageTest {
         c.encounterCount = 0;
         assertTrue(q.favorite);
         assertEquals(3, q.encounterCount);
+    }
+
+    // ==================== 上次结果：跨会话取最近一次 ====================
+
+    @Test
+    public void copy_preservesLastResult() {
+        Question q = new Question("题干", "答案");
+        assertNull(q.lastResult);
+        q.lastResult = ReviewSession.RESULT_VAGUE;
+        assertEquals(ReviewSession.RESULT_VAGUE, q.copy().lastResult);
+    }
+
+    @Test
+    public void latestResults_takesNewestAcrossSessions() {
+        ReviewSession a = session(item("q1", ReviewSession.RESULT_KNOW, 100),
+                item("q2", ReviewSession.RESULT_SKIP, 120));
+        ReviewSession b = session(item("q1", ReviewSession.RESULT_VAGUE, 200));
+
+        java.util.Map<String, String> m = QuestionStorage.latestResultsByQuestion(java.util.Arrays.asList(a, b));
+
+        assertEquals(ReviewSession.RESULT_VAGUE, m.get("q1"));   // 100 的记得被 200 的模糊盖掉
+        assertEquals(ReviewSession.RESULT_SKIP, m.get("q2"));
+    }
+
+    @Test
+    public void latestResults_ignoresUnansweredAndExcluded() {
+        ReviewSession s = session(
+                item("q1", null, 0),                              // 未作答
+                item("q2", ReviewSession.RESULT_KNOW, 0),         // 有结果没时间戳：不算
+                item("q3", ReviewSession.RESULT_EXCLUDED, 300),   // 斩题不是作答结果
+                item("q4", ReviewSession.RESULT_FORGET, 400));
+
+        java.util.Map<String, String> m = QuestionStorage.latestResultsByQuestion(java.util.Collections.singletonList(s));
+
+        assertNull(m.get("q1"));
+        assertNull(m.get("q2"));
+        assertNull(m.get("q3"));
+        assertEquals(ReviewSession.RESULT_FORGET, m.get("q4"));
+    }
+
+    @Test
+    public void latestResults_emptyInputIsEmpty() {
+        assertTrue(QuestionStorage.latestResultsByQuestion(null).isEmpty());
+        assertTrue(QuestionStorage.latestResultsByQuestion(java.util.Collections.emptyList()).isEmpty());
+    }
+
+    private static ReviewSession session(ReviewSession.Item... items) {
+        ReviewSession s = new ReviewSession();
+        s.id = "s" + System.nanoTime();
+        for (ReviewSession.Item it : items) s.items.add(it);
+        return s;
+    }
+
+    private static ReviewSession.Item item(String questionId, String result, long answeredAt) {
+        ReviewSession.Item it = new ReviewSession.Item();
+        it.questionId = questionId;
+        it.result = result;
+        it.answeredAt = answeredAt;
+        return it;
     }
 
     @Test

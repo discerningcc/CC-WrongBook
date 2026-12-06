@@ -674,20 +674,28 @@ public class ReviewActivity extends AppCompatActivity {
         tvEncTime.setText(days <= 0 ? "今天更新" : days + " 天前更新");
     }
 
-    /** 当前会话内同题最近一次已提交作答结果；无记录返回「首次复习」 */
+    /** 上次作答结果：先看本会话内同题最近一次已提交，再退到题上落盘的 lastResult，都没有则「首次复习」 */
     private String lastResultText(Question q) {
-        if (session == null || q == null || q.id == null) return "首次复习";
-        String latest = null;
-        long latestAt = 0;
-        for (ReviewSession.Item it : session.items) {
-            if (q.id.equals(it.questionId) && it.result != null && it.answeredAt > 0
-                    && it.answeredAt > latestAt) {
-                latest = it.result;
-                latestAt = it.answeredAt;
+        if (q == null) return "首次复习";
+        if (session != null && q.id != null) {
+            String latest = null;
+            long latestAt = 0;
+            for (ReviewSession.Item it : session.items) {
+                if (q.id.equals(it.questionId) && it.result != null && it.answeredAt > 0
+                        && it.answeredAt > latestAt) {
+                    latest = it.result;
+                    latestAt = it.answeredAt;
+                }
             }
+            if (latest != null) return resultText(latest);
         }
-        if (latest == null) return "首次复习";
-        switch (latest) {
+        return resultText(q.lastResult);
+    }
+
+    /** 结果常量 → 界面文案；null / 未知值按「首次复习」 */
+    private String resultText(String result) {
+        if (result == null) return "首次复习";
+        switch (result) {
             case ReviewSession.RESULT_KNOW: return "记得";
             case ReviewSession.RESULT_VAGUE: return "模糊";
             case ReviewSession.RESULT_FORGET: return "不会";
@@ -1172,6 +1180,8 @@ public class ReviewActivity extends AppCompatActivity {
             if (pending.afterShift != q.dueShiftDays) q.dueShiftDays = pending.afterShift;
             if (pending.excludeApplied) q.excluded = true;
             if (ReviewSession.countsEncounter(pending.result, item.redo)) q.encounterCount++;
+            // 上次结果跨会话保留；斩题是退出动作不是作答，不改这一行
+            if (!ReviewSession.RESULT_EXCLUDED.equals(pending.result)) q.lastResult = pending.result;
             QuestionStorage.update(this);
         }
 

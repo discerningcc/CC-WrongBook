@@ -55,6 +55,7 @@ public class QuestionStorage {
     private static final String KEY_MIGRATED_V3 = "data_migrated_v3";
     private static final String KEY_MIGRATED_V4 = "data_migrated_v4";
     private static final String KEY_MIGRATED_V5 = "data_migrated_v5";
+    private static final String KEY_MIGRATED_V6 = "data_migrated_v6";
     /** 上次扫孤儿图/缩略图的时间戳：一天最多跑一次，别每次进主页都读一遍全部题库 */
     private static final String KEY_IMAGE_SWEEP_AT = "image_sweep_at";
     /** 上次导出备份的时间戳；0 表示本机还没有记录（主页备份提示用） */
@@ -1183,6 +1184,7 @@ public class QuestionStorage {
             q.excluded = false;
             q.favorite = false;
             q.encounterCount = 0;
+            q.lastResult = null;
             q.updateTime = now;
         }
     }
@@ -2044,6 +2046,7 @@ public class QuestionStorage {
         migrateV3AllBanks(context);   // 老 A（永久毕业）→ S 长期抽查，只跑一次
         migrateV4AllBanks(context);   // 把 v3 批量升 S 的题到期时间错峰打散，只跑一次
         migrateV5AllBanks(context);   // 修正 v4 错峰方向（updateTime=上次复习时间），只跑一次
+        migrateV6AllBanks(context);   // 从历史会话回填「上次结果」，只跑一次
 
         String currentId = readCurrentBankId(context);
         if (currentId != null && bankFile(context, currentId).exists()) {
@@ -2194,6 +2197,65 @@ public class QuestionStorage {
         sp.edit().putBoolean(KEY_MIGRATED_V5, true).apply();
     }
 
+    /**
+     * v6 迁移：从历史复习会话回填 {@link Question#lastResult}。
+     *
+     * <p>「上次：」以前只现查当前会话，跨轮次查不到就永远显示「首次复习」。
+     * 新版本改为作答时落字段，但老题库的历史结果只在会话记录里，这里一次性回填：
+     * 取每道题所有会话里 answeredAt 最新的那条，斩题（EXCLUDED）不算作答结果、跳过。
+     * 只跑一次；之后由作答提交维护。
+     */
+    private static void migrateV6AllBanks(Context context) {
+        SharedPreferences sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (sp.getBoolean(KEY_MIGRATED_V6, false)) return;
+
+        Map<String, String> resultById = latestResultsByQuestion(SessionStorage.loadAll(context));
+        if (!resultById.isEmpty()) {
+            File[] files = savesDir(context).listFiles((d, n) -> n.endsWith(".json"));
+            if (files != null) {
+                for (File f : files) {
+                    QuestionBank b = readBankFile(f);
+                    if (b == null || b.questions == null) continue;
+                    boolean changed = false;
+                    for (Question q : b.questions) {
+                        if (q == null || q.id == null) continue;
+                        if (q.lastResult != null && !q.lastResult.isEmpty()) continue;
+                        String r = resultById.get(q.id);
+                        if (r != null) {
+                            q.lastResult = r;
+                            changed = true;
+                        }
+                    }
+                    if (changed) writeBankNow(context, b);
+                }
+            }
+        }
+        sp.edit().putBoolean(KEY_MIGRATED_V6, true).apply();
+    }
+
+    /**
+     * 把历史会话压成「每题最近一次作答结果」：questionId → RESULT_*。
+     * 未作答（result/answeredAt 空）与斩题（EXCLUDED，退出动作不是作答）都不计入。
+     */
+    static Map<String, String> latestResultsByQuestion(List<ReviewSession> sessions) {
+        Map<String, String> resultById = new HashMap<>();
+        if (sessions == null) return resultById;
+        Map<String, Long> atById = new HashMap<>();
+        for (ReviewSession s : sessions) {
+            if (s == null || s.items == null) continue;
+            for (ReviewSession.Item it : s.items) {
+                if (it == null || it.questionId == null || it.answeredAt <= 0) continue;
+                if (it.result == null || ReviewSession.RESULT_EXCLUDED.equals(it.result)) continue;
+                Long prev = atById.get(it.questionId);
+                if (prev == null || it.answeredAt > prev) {
+                    atById.put(it.questionId, it.answeredAt);
+                    resultById.put(it.questionId, it.result);
+                }
+            }
+        }
+        return resultById;
+    }
+
     private static QuestionBank createBankInternal(Context context, String name) {
         QuestionBank b = new QuestionBank();
         b.id = UUID.randomUUID().toString();
@@ -2251,6 +2313,7 @@ public class QuestionStorage {
         nq.excluded = q.excluded;
         nq.favorite = q.favorite;
         nq.encounterCount = q.encounterCount;
+        nq.lastResult = q.lastResult;
         nq.contentImages = new ArrayList<>();
         if (q.contentImages != null) {
             for (String p : q.contentImages) nq.contentImages.add(toRelativePath(p, imageMap));

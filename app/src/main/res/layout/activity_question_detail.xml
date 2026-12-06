@@ -132,7 +132,28 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="@dimen/text_size_caption"
                     android:singleLine="true" />
+
+                <TextView
+                    android:id="@+id/tv_enc_history"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="@dimen/text_size_caption"
+                    android:singleLine="true"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    android:visibility="gone" />
             </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/attempt_block"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginBottom="15dp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/tv_question"

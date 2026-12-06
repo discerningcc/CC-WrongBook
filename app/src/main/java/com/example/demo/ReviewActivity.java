@@ -1205,6 +1205,16 @@ public class ReviewActivity extends AppCompatActivity {
         item.result = pending.result;
         item.answeredAt = System.currentTimeMillis();
         item.dwellMs = pending.dwellMs;
+        // 逐次作答流水：结果与用时各记一条，独立文件追加；斩题是退出动作，不入流水
+        if (!ReviewSession.RESULT_EXCLUDED.equals(pending.result)) {
+            AttemptStore.Attempt att = new AttemptStore.Attempt();
+            att.qid = item.questionId;
+            att.t = item.answeredAt;
+            att.r = pending.result;
+            att.ms = pending.dwellMs;
+            att.redo = item.redo;
+            AttemptStore.append(this, QuestionStorage.getCurrentBankId(this), att);
+        }
         pending = null;
         if (persist) persistSession();
     }

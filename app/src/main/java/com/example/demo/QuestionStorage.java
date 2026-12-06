@@ -56,6 +56,7 @@ public class QuestionStorage {
     private static final String KEY_MIGRATED_V4 = "data_migrated_v4";
     private static final String KEY_MIGRATED_V5 = "data_migrated_v5";
     private static final String KEY_MIGRATED_V6 = "data_migrated_v6";
+    private static final String KEY_MIGRATED_V7 = "data_migrated_v7";
     /** 上次扫孤儿图/缩略图的时间戳：一天最多跑一次，别每次进主页都读一遍全部题库 */
     private static final String KEY_IMAGE_SWEEP_AT = "image_sweep_at";
     /** 上次导出备份的时间戳；0 表示本机还没有记录（主页备份提示用） */
@@ -954,6 +955,7 @@ public class QuestionStorage {
             pendingWrites.remove(bankId);
         }
         bankFile(context, bankId).delete();
+        AttemptStore.deleteBank(context, bankId);
         // 被删的题库正好是恢复点的对象：恢复点一并作废，别让「撤销」把已删题库拉回来
         RestoreStash stash = readRestoreStash(context);
         if (stash != null && bankId.equals(stash.bankId)) deleteRecursive(restoreDir(context));
@@ -2047,6 +2049,7 @@ public class QuestionStorage {
         migrateV4AllBanks(context);   // 把 v3 批量升 S 的题到期时间错峰打散，只跑一次
         migrateV5AllBanks(context);   // 修正 v4 错峰方向（updateTime=上次复习时间），只跑一次
         migrateV6AllBanks(context);   // 从历史会话回填「上次结果」，只跑一次
+        migrateV7Attempts(context);   // 历史会话拆成逐次作答流水，只跑一次
 
         String currentId = readCurrentBankId(context);
         if (currentId != null && bankFile(context, currentId).exists()) {
@@ -2231,6 +2234,19 @@ public class QuestionStorage {
             }
         }
         sp.edit().putBoolean(KEY_MIGRATED_V6, true).apply();
+    }
+
+    /**
+     * v7 迁移：把历史复习会话里的逐次作答拆进流水文件（{@code attempts_<bankId>.jsonl}）。
+     * 会话按每库 100 条裁剪、只随「带会话」备份导出，流水则是只追加、按题可查；
+     * 回填后老数据不必等下一次作答才出现。只跑一次。
+     */
+    private static void migrateV7Attempts(Context context) {
+        SharedPreferences sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (sp.getBoolean(KEY_MIGRATED_V7, false)) return;
+        int n = AttemptStore.backfill(context, SessionStorage.loadAll(context));
+        sp.edit().putBoolean(KEY_MIGRATED_V7, true).apply();
+        if (n > 0) Log.i(TAG, "v7 backfill attempts: " + n);
     }
 
     /**

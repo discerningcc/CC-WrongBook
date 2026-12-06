@@ -6,6 +6,8 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -19,8 +21,8 @@ import java.util.List;
 public class QuestionDetailActivity extends AppCompatActivity {
 
     private TextView tvQuestion, tvAnswer, tvLevelBadge, tvExcludedBadge;
-    private TextView tvEncId, tvEncCount, tvEncTime;
-    private LinearLayout encounterBlock, reviewImageLayout, answerImageLayout, answerLayout, actionGroup;
+    private TextView tvEncId, tvEncCount, tvEncTime, tvEncHistory;
+    private LinearLayout encounterBlock, attemptBlock, reviewImageLayout, answerImageLayout, answerLayout, actionGroup;
     private View answerImageScroll;
     /** 题干图横滚容器：题干为空时要压缩它的上外边距 */
     private View detailImageScroll;
@@ -41,6 +43,12 @@ public class QuestionDetailActivity extends AppCompatActivity {
     private boolean actionBusy;
     /** 药丸信息行是否展开；详情页进入默认展开，旋转重建后据此恢复 */
     private boolean encounterExpanded = true;
+    /** 作答历史是否展开（信息行里的「作答历史 N 条」，默认收起） */
+    private boolean attemptExpanded;
+    /** 本题流水缓存，进页面读一次；折叠态只算条数 */
+    private final List<AttemptStore.Attempt> attemptCache = new ArrayList<>();
+    /** 展开时最多列这么多行，再多折叠成一行「共 N 条」 */
+    private static final int MAX_ATTEMPT_ROWS = 20;
     /** 打开中的操作弹窗类型；旋转重建后据此重显，null 表示无弹窗 */
     private String pendingDialog;
     private static final String KEY_FS_PATHS = "fullscreen_paths";
@@ -50,6 +58,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
     private static final String KEY_DIALOG = "action_dialog";
     private static final String KEY_INLINE_MENU_PATH = "inline_menu_path";
     private static final String KEY_ENCOUNTER_EXPANDED = "encounter_expanded";
+    private static final String KEY_ATTEMPT_EXPANDED = "attempt_expanded";
     private static final String KEY_SCROLL_Y = "detail_scroll_y";
     private static final String DIALOG_RESTUDY = "restudy";
     private static final String DIALOG_EXCLUDE = "exclude";
@@ -89,6 +98,8 @@ public class QuestionDetailActivity extends AppCompatActivity {
         tvEncId = findViewById(R.id.tv_enc_id);
         tvEncCount = findViewById(R.id.tv_enc_count);
         tvEncTime = findViewById(R.id.tv_enc_time);
+        tvEncHistory = findViewById(R.id.tv_enc_history);
+        attemptBlock = findViewById(R.id.attempt_block);
         reviewImageLayout = findViewById(R.id.review_image_layout);
         detailImageScroll = findViewById(R.id.detail_image_scroll);
         answerLayout = findViewById(R.id.answer_layout);
@@ -106,6 +117,8 @@ public class QuestionDetailActivity extends AppCompatActivity {
         currentQid = getIntent().getStringExtra("qid");
         encounterExpanded = savedInstanceState == null
                 || savedInstanceState.getBoolean(KEY_ENCOUNTER_EXPANDED, true);
+        attemptExpanded = savedInstanceState != null
+                && savedInstanceState.getBoolean(KEY_ATTEMPT_EXPANDED, false);
         loadQuestionData(); // 加载题目
         // 旋转重建后把页面滚回原处；等这次布局量完再滚，否则会被夹回顶部
         ScrollMemory.scrollTo(detailScroll, ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y));
@@ -157,6 +170,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
         // 等级药丸：点击展开 / 收起题目信息行
         tvLevelBadge.setOnClickListener(v -> onLevelBadgeClick());
         tvEncId.setOnClickListener(v -> copyCurrentQuestionId());
+        tvEncHistory.setOnClickListener(v -> onAttemptHistoryClick());
     }
 
     private void confirmRestudy() {
@@ -262,6 +276,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
         tvExcludedBadge.setVisibility(currentQuestion.excluded ? View.VISIBLE : View.GONE);
         tvExcludedBadge.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.text_secondary)));
 
+        loadAttempts();
         applyEncounterVisibility(currentQuestion, status);
 
         btnFavorite.setVisibility(View.VISIBLE);
@@ -352,11 +367,66 @@ public class QuestionDetailActivity extends AppCompatActivity {
         applyEncounterVisibility(currentQuestion, currentQuestion.status);
     }
 
+    /** 信息行里的「作答历史 N 条」：就地展开 / 收起流水 */
+    private void onAttemptHistoryClick() {
+        attemptExpanded = !attemptExpanded;
+        if (currentQuestion != null) applyEncounterVisibility(currentQuestion, currentQuestion.status);
+    }
+
+    /** 进页面读一次流水，折叠态只用来算条数，展开再渲染 */
+    private void loadAttempts() {
+        attemptCache.clear();
+        if (currentQuestion == null || currentQuestion.id == null) return;
+        try {
+            attemptCache.addAll(AttemptStore.listFor(
+                    this, QuestionStorage.getCurrentBankId(this), currentQuestion.id));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 作答历史逐行渲染：同一题最近的在前，最多 MAX_ATTEMPT_ROWS 行 */
+    private void renderAttempts() {
+        attemptBlock.removeAllViews();
+        if (attemptCache.isEmpty()) {
+            attemptBlock.setVisibility(View.GONE);
+            return;
+        }
+        attemptBlock.setVisibility(View.VISIBLE);
+        int show = Math.min(attemptCache.size(), MAX_ATTEMPT_ROWS);
+        for (int i = 0; i < show; i++) {
+            AttemptStore.Attempt a = attemptCache.get(i);
+            StringBuilder sb = new StringBuilder();
+            sb.append(AttemptStore.formatTime(a.t)).append(" · ").append(AttemptStore.label(a.r))
+                    .append(" · ").append(AttemptStore.formatMs(a.ms));
+            if (a.redo) sb.append(" · 重做");
+            attemptBlock.addView(attemptRow(sb.toString()));
+        }
+        if (attemptCache.size() > show) {
+            attemptBlock.addView(attemptRow("仅显示最近 " + show + " 条，共 " + attemptCache.size() + " 条"));
+        }
+    }
+
+    private TextView attemptRow(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                getResources().getDimension(R.dimen.text_size_caption));
+        tv.setTextColor(getColor(R.color.text_secondary));
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        int pad = dp(3);
+        tv.setPadding(0, pad, 0, pad);
+        return tv;
+    }
+
     /** 按展开态刷新折叠信息行：展开时可见，分三行展示 ID / 累计次数 / 更新时间 */
     private void applyEncounterVisibility(Question q, String level) {
         boolean show = encounterExpanded;
         encounterBlock.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (!show) return;
+        if (!show) {
+            attemptBlock.setVisibility(View.GONE);
+            return;
+        }
         tvEncId.setText(q.id == null ? "" : q.id);
         if ("S".equals(level)) {
             tvEncCount.setText("抽查 " + q.encounterCount + " 次");
@@ -365,6 +435,16 @@ public class QuestionDetailActivity extends AppCompatActivity {
         }
         long days = QuestionStorage.daysSince(this, q);
         tvEncTime.setText(days <= 0 ? "今天更新" : days + " 天前更新");
+        tvEncHistory.setVisibility(attemptCache.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!attemptCache.isEmpty()) {
+            tvEncHistory.setText((attemptExpanded ? "收起作答历史（" : "查看作答历史（")
+                    + attemptCache.size() + " 条）");
+        }
+        if (attemptExpanded) {
+            renderAttempts();
+        } else {
+            attemptBlock.setVisibility(View.GONE);
+        }
     }
 
     /** 复制本题 ID 到剪贴板并提示 */
@@ -503,6 +583,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         outState.putString(KEY_DIALOG, pendingDialog);
         outState.putBoolean(KEY_ENCOUNTER_EXPANDED, encounterExpanded);
+        outState.putBoolean(KEY_ATTEMPT_EXPANDED, attemptExpanded);
         ScrollMemory.save(outState, KEY_SCROLL_Y, detailScroll);
         if (fullscreenOpen) {
             outState.putStringArrayList(KEY_FS_PATHS, new ArrayList<>(fullscreenPaths));

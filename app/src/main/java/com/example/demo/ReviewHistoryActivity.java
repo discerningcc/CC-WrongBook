@@ -138,7 +138,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
                     getResources().getDimension(R.dimen.text_size_body));
             empty.setTextColor(getColor(R.color.text_hint));
             empty.setGravity(android.view.Gravity.CENTER);
-            empty.setPadding(dp(24), dp(64), dp(24), dp(24));
+            // 空态文案的上边距：手机上顶栏已经很高，64dp 会显得中间空一大片，收到 32dp
+            int emptyTop = getResources().getConfiguration().screenWidthDp < 600 ? 32 : 64;
+            empty.setPadding(dp(24), dp(emptyTop), dp(24), dp(24));
             container.addView(empty);
             return;
         }

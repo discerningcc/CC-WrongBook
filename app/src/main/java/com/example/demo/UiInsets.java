@@ -43,7 +43,16 @@ final class UiInsets {
         final int rootRight = root.getPaddingRight();
         final int rootBottom = root.getPaddingBottom();
 
-        final int barHeight = topBar == null ? 0 : topBar.getLayoutParams().height;
+        // 手机状态栏本身就有 47dp 左右（挖孔屏），顶栏再撑满 56dp，顶部纯白区会高到 100dp 以上，
+        // 看着上方空一大块。窄屏把顶栏内容区收到 44dp，标题仍在栏内垂直居中；平板保持 56dp 不动。
+        final int barHeight;
+        if (topBar == null) {
+            barHeight = 0;
+        } else if (activity.getResources().getConfiguration().screenWidthDp < 600) {
+            barHeight = Math.round(44 * activity.getResources().getDisplayMetrics().density);
+        } else {
+            barHeight = topBar.getLayoutParams().height;
+        }
         final int barLeft = topBar == null ? 0 : topBar.getPaddingLeft();
         final int barTop = topBar == null ? 0 : topBar.getPaddingTop();
         final int barRight = topBar == null ? 0 : topBar.getPaddingRight();

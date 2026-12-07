@@ -160,13 +160,16 @@ public class ReviewActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_review);
-        // 手机上状态栏本身就有 47dp 左右，再叠 16dp 内边距，顶部会空出一大条；收到 6dp。平板保持 16dp。
+        // 复习页顶部直接是题目卡片，原本 16dp 的内边距叠在状态栏下面，手机和平板上都显得空。
+        // 手机贴到 0（卡片紧接状态栏下沿），平板收到 8dp。
         // 必须在 UiInsets.apply 之前改：apply 以当时的 padding 作为基准，之后 insets 回调不会覆盖回去。
-        if (getResources().getConfiguration().screenWidthDp < 600) {
+        {
             android.view.ViewGroup content = findViewById(android.R.id.content);
             View reviewRoot = content.getChildAt(0);
-            int pad = Math.round(6 * getResources().getDisplayMetrics().density);
-            reviewRoot.setPadding(reviewRoot.getPaddingLeft(), pad,
+            int topPad = getResources().getConfiguration().screenWidthDp < 600
+                    ? 0
+                    : Math.round(8 * getResources().getDisplayMetrics().density);
+            reviewRoot.setPadding(reviewRoot.getPaddingLeft(), topPad,
                     reviewRoot.getPaddingRight(), reviewRoot.getPaddingBottom());
         }
         UiInsets.apply(this);

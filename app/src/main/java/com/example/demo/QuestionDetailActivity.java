@@ -88,6 +88,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_question_detail);
+        UiInsets.apply(this);
 
         tvQuestion = findViewById(R.id.tv_question);
         tvAnswer = findViewById(R.id.tv_answer);

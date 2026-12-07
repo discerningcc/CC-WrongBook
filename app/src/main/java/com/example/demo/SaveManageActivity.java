@@ -83,6 +83,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_save_manage);
+        UiInsets.apply(this);
 
         recycler = findViewById(R.id.recycler_banks);
         recycler.setLayoutManager(new LinearLayoutManager(this));

@@ -160,6 +160,7 @@ public class ReviewActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_review);
+        UiInsets.apply(this);
 
         bankId = QuestionStorage.getCurrentBankId(this);
         bankName = QuestionStorage.getCurrentBankName(this);

@@ -10,7 +10,9 @@
         android:orientation="vertical">
 
         <!-- 标题栏：标题居中于整栏；右侧只放「垃圾桶」清空全部 -->
-        <FrameLayout style="@style/TopBarOverlay">
+        <FrameLayout
+            android:id="@+id/top_bar"
+            style="@style/TopBarOverlay">
 
             <TextView
                 android:id="@+id/btn_checkin_back"

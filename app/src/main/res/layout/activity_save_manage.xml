@@ -6,7 +6,9 @@
     android:background="@color/page_bg">
 
     <!-- 标题栏：标题居中于整栏，右侧三个文字动作 -->
-    <FrameLayout style="@style/TopBarOverlay">
+    <FrameLayout
+        android:id="@+id/top_bar"
+        style="@style/TopBarOverlay">
 
         <TextView
             android:layout_width="wrap_content"

@@ -5,7 +5,9 @@
     android:orientation="vertical"
     android:background="@color/page_bg">
 
-    <LinearLayout style="@style/TopBar">
+    <LinearLayout
+        android:id="@+id/top_bar"
+        style="@style/TopBar">
 
         <TextView
             android:id="@+id/btn_history_back"

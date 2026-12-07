@@ -6,7 +6,9 @@
     android:orientation="vertical">
 
     <!-- 标题栏：显示当前题库名，点击进题库管理；标题居中于整栏 -->
-    <FrameLayout style="@style/TopBarOverlay">
+    <FrameLayout
+        android:id="@+id/top_bar"
+        style="@style/TopBarOverlay">
 
         <TextView
             android:id="@+id/tv_bank_title"

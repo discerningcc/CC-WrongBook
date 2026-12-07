@@ -106,6 +106,7 @@ public class ImageEditActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_image_edit);
+        UiInsets.apply(this);
 
         imageView = findViewById(R.id.edit_image);
         overlay = findViewById(R.id.crop_overlay);

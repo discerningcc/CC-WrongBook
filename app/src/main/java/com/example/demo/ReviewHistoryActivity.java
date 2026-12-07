@@ -52,6 +52,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_review_history);
+        UiInsets.apply(this);
         container = findViewById(R.id.history_container);
         scroll = findViewById(R.id.history_scroll);
         findViewById(R.id.btn_history_back).setOnClickListener(v -> finish());

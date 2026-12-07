@@ -8,7 +8,9 @@
     android:background="@color/page_bg">
 
     <!-- 统一顶栏：← + 居中标题 + 56dp 占位 -->
-    <LinearLayout style="@style/TopBar">
+    <LinearLayout
+        android:id="@+id/top_bar"
+        style="@style/TopBar">
 
         <TextView
             android:id="@+id/btn_back"

@@ -95,6 +95,7 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_checkin_calendar);
+        UiInsets.apply(this);
 
         monthTitle = findViewById(R.id.tv_month_title);
         summaryView = findViewById(R.id.tv_checkin_summary);

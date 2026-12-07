@@ -9,7 +9,9 @@
     android:background="@color/page_bg">
 
     <!-- 标题栏：返回 + 居中标题 -->
-    <LinearLayout style="@style/TopBar">
+    <LinearLayout
+        android:id="@+id/top_bar"
+        style="@style/TopBar">
 
         <TextView
             android:id="@+id/btn_back"

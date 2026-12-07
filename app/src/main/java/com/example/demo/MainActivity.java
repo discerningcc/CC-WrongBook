@@ -50,6 +50,14 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         UiInsets.apply(this);
+        // 手机状态栏本身就有 47dp 左右（挖孔屏），状态栏下面再留 16dp 会显得上方空一大块；
+        // 收一档顶部内边距，让信息卡更贴近状态栏。平板状态栏只有 24dp，保持原样。
+        if (getResources().getConfiguration().screenWidthDp < 600) {
+            View homeContent = findViewById(R.id.home_content);
+            int pad = Math.round(6 * getResources().getDisplayMetrics().density);
+            homeContent.setPadding(homeContent.getPaddingLeft(), pad,
+                    homeContent.getPaddingRight(), homeContent.getPaddingBottom());
+        }
 
         // 启动维护（会话文件名迁移、孤儿图/缩略图清理，后者一天最多一次）全放后台线程，别拖慢首屏
         new Thread(() -> {

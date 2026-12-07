@@ -58,18 +58,26 @@ final class UiInsets {
         final int barRight = topBar == null ? 0 : topBar.getPaddingRight();
         final int barBottom = topBar == null ? 0 : topBar.getPaddingBottom();
 
+        final boolean narrow =
+                activity.getResources().getConfiguration().screenWidthDp < 600;
+
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            int top = topBar == null ? bars.top : 0;
+            // 窄屏顶栏页：状态栏那一条让给页面底色，白色顶栏从状态栏下方开始。
+            // 手机上状态栏本身就有 47dp，再和白顶栏连成一片，顶部会是一整块 90dp 以上的白；
+            // 拆成「灰的状态栏 + 白色工具栏一条」后，白块减半，观感接近平板的系统栏分层。
+            final boolean barBelowStatus = topBar != null && narrow;
+            int top = (topBar == null || barBelowStatus) ? bars.top : 0;
             view.setPadding(rootLeft + bars.left, rootTop + top,
                     rootRight + bars.right, rootBottom + bars.bottom);
 
             if (topBar != null) {
-                topBar.setPadding(barLeft + bars.left, barTop + bars.top,
+                int padTop = barBelowStatus ? barTop : barTop + bars.top;
+                topBar.setPadding(barLeft + bars.left, padTop,
                         barRight + bars.right, barBottom);
                 ViewGroup.LayoutParams lp = topBar.getLayoutParams();
-                int want = barHeight + bars.top;
+                int want = barHeight + (barBelowStatus ? 0 : bars.top);
                 if (lp.height != want) {
                     lp.height = want;
                     topBar.setLayoutParams(lp);

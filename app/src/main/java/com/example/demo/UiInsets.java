@@ -1,8 +1,12 @@
 package com.example.demo;
 
 import android.app.Activity;
+import android.content.res.Configuration;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -65,5 +69,33 @@ final class UiInsets {
             return windowInsets;
         });
         ViewCompat.requestApplyInsets(root);
+    }
+
+    /**
+     * 顶栏标题在窄屏（手机竖屏）改为左对齐。
+     *
+     * 顶栏标题原本居中于整栏，右侧还有不等宽的动作区；屏幕宽到 600dp 以上（平板）完全放得下，
+     * 手机只有 390dp 左右时居中标题会和动作叠在一起。这里只在窄屏改版面，
+     * 同时限制标题最大宽度给右侧动作让位，宽屏不做任何修改。
+     */
+    static void leftAlignOnNarrow(View title) {
+        Configuration cfg = title.getContext().getResources().getConfiguration();
+        if (cfg.screenWidthDp >= 600) {
+            return;
+        }
+        if (!(title.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        float density = title.getResources().getDisplayMetrics().density;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) title.getLayoutParams();
+        lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        lp.setMarginStart(Math.round(56 * density));
+        title.setLayoutParams(lp);
+
+        if (title instanceof TextView) {
+            // 56dp 左让位 + 约 180dp 右侧动作区，剩余部分给标题，超出省略
+            int maxDp = Math.max(80, cfg.screenWidthDp - 236);
+            ((TextView) title).setMaxWidth(Math.round(maxDp * density));
+        }
     }
 }

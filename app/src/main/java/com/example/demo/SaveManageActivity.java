@@ -84,6 +84,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_save_manage);
         UiInsets.apply(this);
+        UiInsets.leftAlignOnNarrow(findViewById(R.id.tv_top_title));
 
         recycler = findViewById(R.id.recycler_banks);
         recycler.setLayoutManager(new LinearLayoutManager(this));

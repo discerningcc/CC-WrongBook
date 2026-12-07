@@ -11,12 +11,14 @@
         style="@style/TopBarOverlay">
 
         <TextView
+            android:id="@+id/tv_top_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:padding="8dp"
             android:gravity="center"
             android:singleLine="true"
+            android:ellipsize="end"
             android:text="题库管理"
             android:textSize="@dimen/text_size_title"
             android:textStyle="bold"

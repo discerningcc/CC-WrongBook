@@ -143,6 +143,7 @@ public class QuestionBankActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_question_bank);
         UiInsets.apply(this);
+        UiInsets.leftAlignOnNarrow(findViewById(R.id.tv_bank_title));
 
         recyclerView = findViewById(R.id.recyclerView);
         searchView = findViewById(R.id.search_view);

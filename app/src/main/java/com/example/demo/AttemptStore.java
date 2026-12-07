@@ -236,6 +236,100 @@ public final class AttemptStore {
         }
     }
 
+    // ==================== 备份包 ====================
+
+    /**
+     * 导出成 jsonl 文本：只保留 qid 在 allowed 里的行（null = 全留），按时间正序。
+     *
+     * <p>导出与导入共用同一套序列化口径，字段不会多也不会少；已删题的历史不跟着走。
+     */
+    public static String exportJson(Context context, String bankId, java.util.Set<String> allowedQids) {
+        if (context == null || bankId == null) return "";
+        List<Attempt> kept = parseText(
+                String.join("\n", readLines(fileOf(context, bankId))), allowedQids);
+        if (kept.isEmpty()) return "";
+        Gson gson = new Gson();
+        StringBuilder sb = new StringBuilder();
+        for (Attempt a : kept) sb.append(gson.toJson(a)).append('\n');
+        return sb.toString();
+    }
+
+    /** 包内合法的流水条数（不做题号过滤），用于导入摘要展示 */
+    public static int countOf(String text) {
+        return parseText(text, null).size();
+    }
+
+    /**
+     * 用给定文本整份替换该库流水：只留 allowed 里的题，按「题号+时刻+结果+用时」去重。
+     * 导入还原与撤销回滚都走这里。
+     *
+     * @return 实际写入条数；写盘失败返回 0
+     */
+    public static int replaceWith(Context context, String bankId, String text,
+                                  java.util.Set<String> allowedQids) {
+        if (context == null || bankId == null) return 0;
+        flush();   // 排队中的旧行先落盘，否则替换完又会被追加进来
+        synchronized (LOCK) {
+            pending.remove(bankId);
+        }
+        List<Attempt> list = parseText(text, allowedQids);
+        LinkedHashMap<String, Attempt> uniq = new LinkedHashMap<>();
+        for (Attempt a : list) uniq.putIfAbsent(keyOf(a), a);
+        List<Attempt> out = new ArrayList<>(uniq.values());
+        out.sort((x, y) -> Long.compare(x.t, y.t));
+        Gson gson = new Gson();
+        StringBuilder sb = new StringBuilder();
+        for (Attempt a : out) sb.append(gson.toJson(a)).append('\n');
+
+        File f = fileOf(context, bankId);
+        File dir = f.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
+            Log.w(TAG, "create attempt dir failed: " + dir);
+            return 0;
+        }
+        File tmp = new File(dir, f.getName() + ".tmp");
+        try {
+            FileOutputStream fos = new FileOutputStream(tmp, false);
+            try {
+                fos.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            } finally {
+                fos.close();
+            }
+            if (!tmp.renameTo(f)) throw new IOException("rename failed");
+        } catch (IOException e) {
+            tmp.delete();
+            Log.w(TAG, "replace attempts failed: " + f, e);
+            return 0;
+        }
+        return out.size();
+    }
+
+    /** 解析 jsonl 文本：坏行跳过，只留题号/时刻/结果齐的；allowed 非空时按题过滤 */
+    static List<Attempt> parseText(String text, java.util.Set<String> allowedQids) {
+        List<Attempt> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) return out;
+        Gson gson = new Gson();
+        for (String line : text.split("\n")) {
+            String s = line.trim();
+            if (s.isEmpty()) continue;
+            try {
+                Attempt a = gson.fromJson(s, Attempt.class);
+                if (a == null || a.qid == null || a.qid.isEmpty()) continue;
+                if (a.t <= 0 || a.r == null || a.r.isEmpty()) continue;
+                if (allowedQids != null && !allowedQids.contains(a.qid)) continue;
+                out.add(a);
+            } catch (Exception ignored) {
+                // 坏行跳过，不影响其它记录
+            }
+        }
+        out.sort((x, y) -> Long.compare(x.t, y.t));
+        return out;
+    }
+
+    private static String keyOf(Attempt a) {
+        return a.qid + "|" + a.t + "|" + a.r + "|" + a.ms;
+    }
+
     // ==================== 展示口径 ====================
 
     /** 结果常量 → 界面文案；null / 未知值按「首次复习」 */

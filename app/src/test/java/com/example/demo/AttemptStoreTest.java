@@ -59,4 +59,40 @@ public class AttemptStoreTest {
         String s = AttemptStore.formatTime(0L);
         assertTrue(s.matches("\\d{2}-\\d{2} \\d{2}:\\d{2}"));
     }
+
+    // ==================== 备份包文本口径 ====================
+
+    private static final String LINE_A =
+            "{\"qid\":\"q1\",\"t\":1000,\"r\":\"KNOW\",\"ms\":7000,\"redo\":false}";
+    private static final String LINE_B =
+            "{\"qid\":\"q2\",\"t\":2000,\"r\":\"VAGUE\",\"ms\":0,\"redo\":false}";
+
+    @Test
+    public void parseText_skipsBadAndSortsByTime() {
+        // 坏行、半行、缺字段一律跳过；输出统一按时间正序
+        String text = LINE_B + "\n" + "{broken" + "\n" + "\"qid\":\"q3\"}" + "\n" + LINE_A + "\n";
+        java.util.List<AttemptStore.Attempt> list = AttemptStore.parseText(text, null);
+        assertEquals(2, list.size());
+        assertEquals("q1", list.get(0).qid);
+        assertEquals("q2", list.get(1).qid);
+        assertEquals(2, AttemptStore.countOf(text));
+    }
+
+    @Test
+    public void parseText_filtersByAllowedQids() {
+        String text = LINE_A + "\n" + LINE_B + "\n";
+        java.util.Set<String> allowed = new java.util.HashSet<>();
+        allowed.add("q2");
+        java.util.List<AttemptStore.Attempt> list = AttemptStore.parseText(text, allowed);
+        // 已删题的历史不跟着包走
+        assertEquals(1, list.size());
+        assertEquals("q2", list.get(0).qid);
+    }
+
+    @Test
+    public void parseText_emptyTextIsEmpty() {
+        assertEquals(0, AttemptStore.parseText(null, null).size());
+        assertEquals(0, AttemptStore.parseText("", null).size());
+        assertEquals(0, AttemptStore.parseText("\n \n", null).size());
+    }
 }

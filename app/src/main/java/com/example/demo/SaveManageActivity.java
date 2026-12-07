@@ -451,6 +451,7 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
                 .append("」：").append(info.questionCount).append(" 题");
         if (info.imageCount > 0) message.append(" / ").append(info.imageCount).append(" 图");
         if (info.exportedAt > 0) message.append("\n导出于 ").append(formatTime(info.exportedAt));
+        if (info.hasAttempts) message.append("\n包含逐次作答记录 ").append(info.attemptCount).append(" 条");
         message.append("\n只导入你勾选的内容，没勾的不会动本机数据。");
 
         String[] optionTexts = {
@@ -510,10 +511,13 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
         boolean withProgress = info.hasProgress && importSel[0];
         if (withProgress) {
             message.append("覆盖后复习进度回到导出时点，导出之后新增或改动的题目会丢。");
+            if (info.hasAttempts) {
+                message.append("\n作答历史也会回到导出时点（").append(info.attemptCount).append(" 条）。");
+            }
         } else if (info.hasProgress) {
-            message.append("你选择了不带复习进度，覆盖后该题库的等级、斩题与收藏会被清空，全部回到 E 级。");
+            message.append("你选择了不带复习进度，覆盖后该题库的等级、斩题、收藏与作答历史会被清空，全部回到 E 级。");
         } else {
-            message.append("这份备份不含复习进度，覆盖后该题库的等级、斩题与收藏会被清空，全部回到 E 级。");
+            message.append("这份备份不含复习进度，覆盖后该题库的等级、斩题、收藏与作答历史会被清空，全部回到 E 级。");
         }
         boolean replaceCheckins = importSel[2] && info.hasCheckins && info.checkinCount > 0;
         if (replaceCheckins) {

@@ -61,6 +61,9 @@ public class ReviewActivity extends AppCompatActivity {
     private String inlineMenuPath;
     private String bankId;
     private String bankName;
+    /** 作答流水索引：题号 → 最近一条；懒加载，仅供「上次用时」跨会话取值 */
+    private java.util.Map<String, AttemptStore.Attempt> attemptIndex;
+    private boolean attemptIndexLoading;
     private boolean finished;
     /** S 药丸点击后是否展开抽查次数行；旋转重建后据此恢复 */
     private boolean encounterExpanded;
@@ -570,7 +573,7 @@ public class ReviewActivity extends AppCompatActivity {
         tvProgress.setText("已完成 " + done + " / " + total + " 题");
         refreshFavoriteIcon();
         applyQuestionText(q.content);
-        tvAnswer.setText(q.answer);
+        applyAnswerText(q.answer);
         answerLayout.setVisibility(session.answerShown ? View.VISIBLE : View.GONE);
         syncAnswerButton();
 
@@ -619,6 +622,22 @@ public class ReviewActivity extends AppCompatActivity {
         if (lp.topMargin != top) {
             lp.topMargin = top;
             reviewImageScroll.setLayoutParams(lp);
+        }
+    }
+
+    /**
+     * 答案区与题干同口径：无答案文字时整行收起，答案图上外边距 16dp 压到 0，
+     * 标题到图片之间只剩图容器自身 8dp 内边距。有文字时保持原样。
+     */
+    private void applyAnswerText(String answer) {
+        boolean hasText = AnswerSpacing.hasAnswerText(answer);
+        tvAnswer.setText(hasText ? answer : "");
+        tvAnswer.setVisibility(hasText ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) answerImageScroll.getLayoutParams();
+        int top = dp(AnswerSpacing.imageTopMarginDp(hasText));
+        if (lp.topMargin != top) {
+            lp.topMargin = top;
+            answerImageScroll.setLayoutParams(lp);
         }
     }
 
@@ -682,40 +701,81 @@ public class ReviewActivity extends AppCompatActivity {
         } else {
             tvEncCount.setText("复习 " + q.encounterCount + " 次");
         }
-        tvEncResult.setText("上次：" + lastResultText(q));
+        tvEncResult.setText(AttemptStore.lastAnswerLine(lastResultRaw(q), lastResultMs(q)));
         long days = QuestionStorage.daysSince(this, q);
         tvEncTime.setText(days <= 0 ? "今天更新" : days + " 天前更新");
     }
 
-    /** 上次作答结果：先看本会话内同题最近一次已提交，再退到题上落盘的 lastResult，都没有则「首次复习」 */
-    private String lastResultText(Question q) {
-        if (q == null) return "首次复习";
-        if (session != null && q.id != null) {
-            String latest = null;
-            long latestAt = 0;
-            for (ReviewSession.Item it : session.items) {
-                if (q.id.equals(it.questionId) && it.result != null && it.answeredAt > 0
-                        && it.answeredAt > latestAt) {
-                    latest = it.result;
-                    latestAt = it.answeredAt;
-                }
-            }
-            if (latest != null) return resultText(latest);
-        }
-        return resultText(q.lastResult);
+    /**
+     * 上次作答结果：先看本会话内同题最近一次已提交，再退到题上落盘的 lastResult；
+     * 都没有则 null（渲染成「首次复习」）。
+     */
+    private String lastResultRaw(Question q) {
+        ReviewSession.Item inSession = latestAnsweredInSession(q);
+        if (inSession != null) return inSession.result;
+        return q == null ? null : q.lastResult;
     }
 
-    /** 结果常量 → 界面文案；null / 未知值按「首次复习」 */
-    private String resultText(String result) {
-        if (result == null) return "首次复习";
-        switch (result) {
-            case ReviewSession.RESULT_KNOW: return "记得";
-            case ReviewSession.RESULT_VAGUE: return "模糊";
-            case ReviewSession.RESULT_FORGET: return "不会";
-            case ReviewSession.RESULT_SKIP: return "跳过";
-            case ReviewSession.RESULT_EXCLUDED: return "斩题";
-            default: return "首次复习";
+    /**
+     * 「上次」那次的用时：结果与用时必须出自同一条记录，宁可缺也不串行。
+     *
+     * <p>本会话内直接取那条已提交的停留时长；跨会话则查作答流水里该题最近一条，
+     * 且只有当它的结果与题目上落盘的 lastResult 一致时才采用——流水是异步写的，
+     * 最后一条可能还没落盘，此时宁可不显示用时，也不能把「不会」配上「上次记得」的时间。
+     */
+    private long lastResultMs(Question q) {
+        if (q == null || q.id == null) return 0;
+        ReviewSession.Item inSession = latestAnsweredInSession(q);
+        if (inSession != null) return inSession.dwellMs;
+        AttemptStore.Attempt last = attemptIndex().get(q.id);
+        if (last == null || last.r == null) return 0;
+        return last.r.equals(q.lastResult) ? last.ms : 0;
+    }
+
+    /** 本会话内该题最近一次已提交的条目；没有则 null */
+    private ReviewSession.Item latestAnsweredInSession(Question q) {
+        if (session == null || q == null || q.id == null) return null;
+        ReviewSession.Item latest = null;
+        for (ReviewSession.Item it : session.items) {
+            if (q.id.equals(it.questionId) && it.result != null && it.answeredAt > 0
+                    && (latest == null || it.answeredAt > latest.answeredAt)) {
+                latest = it;
+            }
         }
+        return latest;
+    }
+
+    /**
+     * 作答流水索引：题号 → 最近一条，整库读一次后常驻，切题只做内存查表。
+     *
+     * <p>读盘放后台线程；还没读完时先返回空表（那一瞬只少了用时，结果照常显示），
+     * 读完后若信息行仍展开则补刷那一行。
+     */
+    private java.util.Map<String, AttemptStore.Attempt> attemptIndex() {
+        if (attemptIndex != null) return attemptIndex;
+        if (!attemptIndexLoading) {
+            attemptIndexLoading = true;
+            final String bank = bankId != null ? bankId : QuestionStorage.getCurrentBankId(this);
+            Thread t = new Thread(() -> {
+                java.util.Map<String, AttemptStore.Attempt> map = new java.util.HashMap<>();
+                if (bank != null) {
+                    for (AttemptStore.Attempt a : AttemptStore.listForBank(this, bank)) {
+                        if (a.qid != null && !map.containsKey(a.qid)) map.put(a.qid, a);
+                    }
+                }
+                runOnUiThread(() -> {
+                    attemptIndexLoading = false;
+                    attemptIndex = map;
+                    Question q = currentQuestion();
+                    if (q != null && tvEncResult != null && encounterExpanded && !isLevelMasked()) {
+                        tvEncResult.setText(AttemptStore.lastAnswerLine(lastResultRaw(q), lastResultMs(q)));
+                    }
+                });
+            }, "attempt-index");
+            t.setDaemon(true);
+            t.start();
+        }
+        return Collections.emptyMap();
     }
 
     /** 复制本题 ID 到剪贴板并提示 */

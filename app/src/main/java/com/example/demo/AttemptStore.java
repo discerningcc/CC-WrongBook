@@ -350,6 +350,18 @@ public final class AttemptStore {
         return new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(new Date(ts));
     }
 
+    /**
+     * 「上次」整行文案：结果必出，用时仅在 &gt; 0 时追加。
+     *
+     * <p>计时关闭时 dwellMs 按 0 落盘，这里就不写「用时」——不然整行变成「上次：记得 · 用时 —」，
+     * 既没信息量又占地方。
+     */
+    public static String lastAnswerLine(String result, long ms) {
+        String text = "上次：" + label(result);
+        if (ms > 0) text += " · 用时 " + formatMs(ms);
+        return text;
+    }
+
     /** 用时文案：0（计时关闭 / 旧记录）显示「—」；不足 1 分钟只到秒；超过 1 小时显示时分 */
     public static String formatMs(long ms) {
         if (ms <= 0) return "—";

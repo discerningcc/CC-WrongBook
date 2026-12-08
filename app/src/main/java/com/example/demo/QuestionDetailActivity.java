@@ -286,7 +286,7 @@ public class QuestionDetailActivity extends AppCompatActivity {
         btnFavorite.setContentDescription(currentQuestion.favorite ? "取消收藏" : "收藏");
 
         applyQuestionText(currentQuestion.content);
-        tvAnswer.setText(currentQuestion.answer == null ? "" : currentQuestion.answer);
+        applyAnswerText(currentQuestion.answer);
 
         // 答案文本与答案图都为空时隐藏答案块
         boolean hasAnswerText = currentQuestion.answer != null && !currentQuestion.answer.trim().isEmpty();
@@ -358,6 +358,22 @@ public class QuestionDetailActivity extends AppCompatActivity {
         if (lp.topMargin != top) {
             lp.topMargin = top;
             detailImageScroll.setLayoutParams(lp);
+        }
+    }
+
+    /**
+     * 答案区与题干同口径：无答案文字时整行收起，答案图上外边距 16dp 压到 0，
+     * 标题到图片之间只剩图容器自身 8dp 内边距。有文字时保持原样。
+     */
+    private void applyAnswerText(String answer) {
+        boolean hasText = AnswerSpacing.hasAnswerText(answer);
+        tvAnswer.setText(hasText ? answer : "");
+        tvAnswer.setVisibility(hasText ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) answerImageScroll.getLayoutParams();
+        int top = dp(AnswerSpacing.imageTopMarginDp(hasText));
+        if (lp.topMargin != top) {
+            lp.topMargin = top;
+            answerImageScroll.setLayoutParams(lp);
         }
     }
 

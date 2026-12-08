@@ -55,6 +55,25 @@ public class AttemptStoreTest {
     }
 
     @Test
+    public void lastAnswerLine_joinsResultAndTime() {
+        // 取整为向下截断：40822ms → 40 秒，104761ms → 1 分 44 秒
+        assertEquals("上次：记得 · 用时 40秒", AttemptStore.lastAnswerLine(ReviewSession.RESULT_KNOW, 40_822));
+        assertEquals("上次：不会 · 用时 1分44秒", AttemptStore.lastAnswerLine(ReviewSession.RESULT_FORGET, 104_761));
+    }
+
+    @Test
+    public void lastAnswerLine_omitsTimeWhenZero() {
+        // 计时关闭时 dwellMs 按 0 落盘，只出结果，不写「用时 —」
+        assertEquals("上次：模糊", AttemptStore.lastAnswerLine(ReviewSession.RESULT_VAGUE, 0));
+        assertEquals("上次：模糊", AttemptStore.lastAnswerLine(ReviewSession.RESULT_VAGUE, -1));
+    }
+
+    @Test
+    public void lastAnswerLine_nullResultIsFirstReview() {
+        assertEquals("上次：首次复习", AttemptStore.lastAnswerLine(null, 0));
+    }
+
+    @Test
     public void formatTime_matchesMinutePattern() {
         String s = AttemptStore.formatTime(0L);
         assertTrue(s.matches("\\d{2}-\\d{2} \\d{2}:\\d{2}"));

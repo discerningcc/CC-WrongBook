@@ -746,7 +746,10 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     /**
-     * 作答流水索引：题号 → 最近一条，整库读一次后常驻，切题只做内存查表。
+     * 作答流水索引：题号 → 最近一条「作答」，整库读一次后常驻，切题只做内存查表。
+     *
+     * <p>重学这类生命周期事件也写在流水里，但不是作答，索引里跳过它们，
+     * 否则「上次」的用时会被一条重学记录挡掉。
      *
      * <p>读盘放后台线程；还没读完时先返回空表（那一瞬只少了用时，结果照常显示），
      * 读完后若信息行仍展开则补刷那一行。
@@ -757,12 +760,9 @@ public class ReviewActivity extends AppCompatActivity {
             attemptIndexLoading = true;
             final String bank = bankId != null ? bankId : QuestionStorage.getCurrentBankId(this);
             Thread t = new Thread(() -> {
-                java.util.Map<String, AttemptStore.Attempt> map = new java.util.HashMap<>();
-                if (bank != null) {
-                    for (AttemptStore.Attempt a : AttemptStore.listForBank(this, bank)) {
-                        if (a.qid != null && !map.containsKey(a.qid)) map.put(a.qid, a);
-                    }
-                }
+                java.util.Map<String, AttemptStore.Attempt> map = bank != null
+                        ? AttemptStore.indexAnswers(AttemptStore.listForBank(this, bank))
+                        : java.util.Collections.emptyMap();
                 runOnUiThread(() -> {
                     attemptIndexLoading = false;
                     attemptIndex = map;

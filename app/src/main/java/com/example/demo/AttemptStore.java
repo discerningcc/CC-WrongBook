@@ -47,12 +47,18 @@ public final class AttemptStore {
         return t;
     });
 
-    /** 一次作答 */
+    /**
+     * 非作答类事件：重学。写进流水只为了让作答历史反映完整的学习轨迹，
+     * 不参与「上次」用时，也不计入任何作答统计。
+     */
+    public static final String RESULT_RESTUDY = "RESTUDY";
+
+    /** 一条流水记录：作答一次，或一次生命周期事件（目前只有重学） */
     public static final class Attempt {
         public String qid;
-        /** 提交时刻（毫秒） */
+        /** 事件时刻（毫秒） */
         public long t;
-        /** {@link ReviewSession} 的 RESULT_* 常量 */
+        /** {@link ReviewSession} 的 RESULT_* 常量，或 {@link #RESULT_RESTUDY} */
         public String r;
         /** 本题停留时长；计时关闭时为 0 */
         public long ms;
@@ -341,8 +347,28 @@ public final class AttemptStore {
             case ReviewSession.RESULT_FORGET: return "不会";
             case ReviewSession.RESULT_SKIP: return "跳过";
             case ReviewSession.RESULT_EXCLUDED: return "斩题";
+            case RESULT_RESTUDY: return "重学";
             default: return "首次复习";
         }
+    }
+
+    /** 是否为一次作答；重学这类生命周期事件返回 false（旧记录缺 r 时按作答处理） */
+    public static boolean isAnswer(String result) {
+        return !RESULT_RESTUDY.equals(result);
+    }
+
+    /**
+     * 题号 → 最近一条「作答」。输入须为时间倒序（{@link #listForBank} 的返回），
+     * 重学记录跳过，否则「上次」的用时会被一条重学挡掉。
+     */
+    public static Map<String, Attempt> indexAnswers(List<Attempt> attempts) {
+        Map<String, Attempt> map = new LinkedHashMap<>();
+        if (attempts == null) return map;
+        for (Attempt a : attempts) {
+            if (a == null || a.qid == null || !isAnswer(a.r)) continue;
+            if (!map.containsKey(a.qid)) map.put(a.qid, a);
+        }
+        return map;
     }
 
     /** 作答时刻：MM-dd HH:mm */

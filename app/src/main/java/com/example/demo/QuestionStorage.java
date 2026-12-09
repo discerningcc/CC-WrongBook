@@ -381,6 +381,13 @@ public class QuestionStorage {
         q.streak = 0;
         q.updateStatus("E");
         write(context);
+        // 重学是学习轨迹上的节点，与斩题/恢复这类纯标记不同，记进流水供详情页作答历史展示
+        AttemptStore.Attempt a = new AttemptStore.Attempt();
+        a.qid = q.id;
+        a.t = System.currentTimeMillis();
+        a.r = AttemptStore.RESULT_RESTUDY;
+        a.ms = 0;
+        AttemptStore.append(context, getCurrentBankId(context), a);
     }
 
     /** 收藏 / 取消收藏：仅翻转星标，不影响等级、斩题与复习队列 */

@@ -413,8 +413,9 @@ public class QuestionDetailActivity extends AppCompatActivity {
         for (int i = 0; i < show; i++) {
             AttemptStore.Attempt a = attemptCache.get(i);
             StringBuilder sb = new StringBuilder();
-            sb.append(AttemptStore.formatTime(a.t)).append(" · ").append(AttemptStore.label(a.r))
-                    .append(" · ").append(AttemptStore.formatMs(a.ms));
+            sb.append(AttemptStore.formatTime(a.t)).append(" · ").append(AttemptStore.label(a.r));
+            // 重学这类事件没有用时，别拼出一个假的「—」
+            if (AttemptStore.isAnswer(a.r)) sb.append(" · ").append(AttemptStore.formatMs(a.ms));
             if (a.redo) sb.append(" · 重做");
             attemptBlock.addView(attemptRow(sb.toString()));
         }

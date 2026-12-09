@@ -89,6 +89,14 @@ public class ReviewSession implements Serializable {
         return RESULT_KNOW.equals(result) || RESULT_VAGUE.equals(result) || RESULT_FORGET.equals(result);
     }
 
+    /**
+     * 复习页当前条目是否该越过：题已被斩，且这条还没作答。
+     * 已作答过的条目（例如斩前就答过、后面还跟着重做副本）只越过，不把结果改写成斩题。
+     */
+    public static boolean skipBecauseExcluded(boolean excluded, boolean answered) {
+        return excluded && !answered;
+    }
+
     /** 剩余未处理的题数 */
     public int remainingCount() {
         if (items == null) return 0;

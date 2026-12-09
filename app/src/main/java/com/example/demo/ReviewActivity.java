@@ -538,12 +538,32 @@ public class ReviewActivity extends AppCompatActivity {
 
     private void showCurrentQuestion() {
         if (session == null) return;
+        int skippedExcluded = 0;   // 连续跳过的已斩题数，跳完再提示一次，避免连弹
         while (session.currentIndex < session.items.size()) {
             ReviewSession.Item item = session.items.get(session.currentIndex);
             Question q = QuestionStorage.findById(this, item.questionId);
             if (q != null) {
-                renderQuestion(q);
-                return;
+                if (!ReviewSession.skipBecauseExcluded(q.excluded, item.answeredAt > 0)) {
+                    if (skippedExcluded > 0) {
+                        Toast.makeText(this, skippedExcluded == 1
+                                ? "本题已斩，已跳到下一题"
+                                : "已跳过 " + skippedExcluded + " 道已斩的题",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    renderQuestion(q);
+                    return;
+                }
+                // 会话进行中被斩（多半是从「管理本题」进详情页斩的）：按斩题收尾这条，
+                // 不再停留在这道已退出队列的题上；已作答过的条目只越过、不覆盖结果
+                if (item.answeredAt <= 0) {
+                    item.result = ReviewSession.RESULT_EXCLUDED;
+                    item.answeredAt = System.currentTimeMillis();
+                    item.dwellMs = dwellNow();
+                }
+                session.currentIndex++;
+                persistSession();
+                skippedExcluded++;
+                continue;
             }
             // 原题已被删除：标记跳过并前进，不让复习卡住
             item.result = ReviewSession.RESULT_SKIP;

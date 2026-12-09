@@ -188,6 +188,16 @@ public class ReviewSessionTest {
     }
 
     @Test
+    public void skipBecauseExcluded_onlySkipsUnanswered() {
+        // 会话中被斩：这条还没答，越过并按斩题收尾
+        assertTrue(ReviewSession.skipBecauseExcluded(true, false));
+        // 已作答的条目（例如斩前答过）只越过，不把结果改写成斩题
+        assertFalse(ReviewSession.skipBecauseExcluded(true, true));
+        // 没斩的题照常显示
+        assertFalse(ReviewSession.skipBecauseExcluded(false, false));
+    }
+
+    @Test
     public void isFinished_onlyFinishedStatusCounts() {
         ReviewSession active = session(item("q1", ReviewSession.RESULT_KNOW, 1));
         active.status = ReviewSession.STATUS_ACTIVE;

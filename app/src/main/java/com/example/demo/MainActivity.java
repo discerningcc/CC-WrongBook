@@ -173,7 +173,7 @@ public class MainActivity extends AppCompatActivity {
             progress.setProgress(Math.min(done, due));
         } else if (done >= budget) {
             main.setText("今日目标已完成 " + done + " / " + budget);
-            sub.setText("待复习还剩 " + due + " 道，可继续多做");
+            sub.setText(HomeSubtitleUtil.dueLine(due));
             progress.setMax(budget);
             progress.setProgress(budget);
         } else {

@@ -82,6 +82,19 @@
                 android:paddingTop="0dp"
                 android:paddingBottom="12dp">
 
+                <!-- 空态专用：没有题目时 ⋮ 里除退出外都不可用，换成左上角唯一的返回入口，
+                     视觉沿用其他页面的 TopBarBack（20sp / text_primary / 56dp 宽热区） -->
+                <TextView
+                    android:id="@+id/btn_empty_back"
+                    android:layout_width="56dp"
+                    android:layout_height="44dp"
+                    android:gravity="center"
+                    android:text="←"
+                    android:textSize="@dimen/text_size_display"
+                    android:textColor="@color/text_primary"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:visibility="gone" />
+
                 <LinearLayout
                     android:id="@+id/timer_row"
                     android:layout_width="0dp"
@@ -117,18 +130,6 @@
                     android:textSize="@dimen/text_size_body"
                     android:textColor="@color/detail_primary" />
 
-                <!-- 空态专用：没有题目时 ⋮ 里除退出外都不可用，换成唯一的返回入口 -->
-                <TextView
-                    android:id="@+id/btn_empty_back"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="end"
-                    android:paddingLeft="12dp"
-                    android:paddingRight="12dp"
-                    android:text="←"
-                    android:textSize="@dimen/text_size_body"
-                    android:textColor="@color/detail_primary"
-                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- 工具栏与正文分隔线 -->

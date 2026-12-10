@@ -18,7 +18,7 @@
 
         <TextView
             style="@style/TopBarTitle"
-            android:text="题目详情" />
+            android:text="题目管理" />
 
         <View
             android:layout_width="56dp"

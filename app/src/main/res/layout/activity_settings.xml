@@ -453,40 +453,138 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
+                android:orientation="vertical"
                 android:padding="@dimen/home_info_padding">
 
                 <LinearLayout
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
 
-                    <TextView
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="自动去白边"
+                            android:textSize="@dimen/text_size_emphasis"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="点裁剪时自动把选框收紧到题目内容上，仍可手动微调"
+                            android:textSize="@dimen/text_size_caption"
+                            android:textColor="@color/text_secondary"
+                            android:layout_marginTop="2dp" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/switch_auto_trim"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="自动去白边"
+                        android:layout_marginStart="12dp"
+                        android:thumbTint="@color/switch_thumb"
+                        android:trackTint="@color/switch_track" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@color/divider" />
+
+                <!-- 裁剪框留白 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="10dp">
+
+                    <TextView
+                        android:id="@+id/tv_trim_crop_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="裁剪框留白"
                         android:textSize="@dimen/text_size_emphasis"
                         android:textStyle="bold"
                         android:textColor="@color/text_primary" />
 
                     <TextView
+                        android:id="@+id/tv_trim_crop_value"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="点裁剪时自动把选框收紧到题目内容上，仍可手动微调"
-                        android:textSize="@dimen/text_size_caption"
-                        android:textColor="@color/text_secondary"
-                        android:layout_marginTop="2dp" />
+                        android:text="4%"
+                        android:textSize="@dimen/text_size_emphasis"
+                        android:textColor="@color/text_primary" />
                 </LinearLayout>
 
-                <Switch
-                    android:id="@+id/switch_auto_trim"
-                    android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/tv_trim_crop_hint"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:thumbTint="@color/switch_thumb"
-                    android:trackTint="@color/switch_track" />
+                    android:text="收紧后四周保留的白边，0% 紧贴内容"
+                    android:textSize="@dimen/text_size_caption"
+                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="2dp" />
+
+                <SeekBar
+                    android:id="@+id/seek_trim_crop"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:max="10" />
+
+                <!-- 列表缩略图留白 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="10dp">
+
+                    <TextView
+                        android:id="@+id/tv_trim_thumb_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="列表缩略图留白"
+                        android:textSize="@dimen/text_size_emphasis"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:id="@+id/tv_trim_thumb_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="4%"
+                        android:textSize="@dimen/text_size_emphasis"
+                        android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_trim_thumb_hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="列表卡片首图裁白边后保留的边，0% 紧贴内容"
+                    android:textSize="@dimen/text_size_caption"
+                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="2dp" />
+
+                <SeekBar
+                    android:id="@+id/seek_trim_thumb"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:max="10" />
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 

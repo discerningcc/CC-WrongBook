@@ -39,6 +39,12 @@ public class AutoTrimTest {
         return r;
     }
 
+    private static AutoTrim.Result find(int[] px, int w, int h, float margin) {
+        AutoTrim.Result r = AutoTrim.find(px, w, h, margin);
+        assertNotNull(r);
+        return r;
+    }
+
     // ==================== 阈值 ====================
 
     @Test
@@ -52,8 +58,8 @@ public class AutoTrimTest {
         px[25 * 50 + 25] = 0xFFEDEDED;
         AutoTrim.Result r = find(px, 50, 50);
         assertTrue(r.changed);
-        assertEquals(25 - AutoTrim.PAD, r.left);
-        assertEquals(25 + AutoTrim.PAD, r.right);
+        assertEquals(25 - AutoTrim.padFor(50, AutoTrim.DEFAULT_MARGIN), r.left);
+        assertEquals(25 + AutoTrim.padFor(50, AutoTrim.DEFAULT_MARGIN), r.right);
     }
 
     @Test
@@ -68,13 +74,14 @@ public class AutoTrimTest {
 
     @Test
     public void box_growsByPadOnEverySide() {
-        // 200x100，内容 40..119 / 20..59
+        // 200x100，内容 40..119 / 20..59，默认 4% 留白按宽度算 = 8
+        int pad = AutoTrim.padFor(200, AutoTrim.DEFAULT_MARGIN);
         AutoTrim.Result r = find(image(200, 100, 40, 20, 119, 59), 200, 100);
         assertTrue(r.changed);
-        assertEquals(40 - AutoTrim.PAD, r.left);
-        assertEquals(20 - AutoTrim.PAD, r.top);
-        assertEquals(119 + AutoTrim.PAD, r.right);
-        assertEquals(59 + AutoTrim.PAD, r.bottom);
+        assertEquals(40 - pad, r.left);
+        assertEquals(20 - pad, r.top);
+        assertEquals(119 + pad, r.right);
+        assertEquals(59 + pad, r.bottom);
         assertEquals(200, r.width);
         assertEquals(100, r.height);
     }
@@ -94,9 +101,10 @@ public class AutoTrimTest {
 
     @Test
     public void box_singlePixelGetsPadSquare() {
+        int pad = AutoTrim.padFor(100, AutoTrim.DEFAULT_MARGIN);
         AutoTrim.Result r = find(image(100, 100, 50, 50, 50, 50), 100, 100);
-        assertEquals(50 - AutoTrim.PAD, r.left);
-        assertEquals(50 + AutoTrim.PAD, r.bottom);
+        assertEquals(50 - pad, r.left);
+        assertEquals(50 + pad, r.bottom);
     }
 
     // ==================== 免裁门槛 ====================
@@ -118,21 +126,54 @@ public class AutoTrimTest {
 
     @Test
     public void contentAtExactly92Percent_isTreatedAsClean() {
-        // 100 宽 100 高，内容 100x84，加留白后 100x92 = 恰好 92%，卡在门槛上 → 免裁
-        AutoTrim.Result r = find(image(100, 100, 0, 0, 99, 83), 100, 100);
+        // 100 宽 100 高，内容 100x84，加 8% 留白后 100x92 = 恰好 92%，卡在门槛上 → 免裁
+        AutoTrim.Result r = find(image(100, 100, 0, 0, 99, 83), 100, 100, 0.08f);
         assertFalse(r.changed);
         assertEquals(0, r.left);
         assertEquals(99, r.right);
-        assertEquals(83 + AutoTrim.PAD, r.bottom);
+        assertEquals(83 + AutoTrim.padFor(100, 0.08f), r.bottom);
     }
 
     @Test
     public void contentJustBelow92Percent_stillCrops() {
-        // 内容 100x83（0..82），加留白 100x91 = 91% < 92% → 还是要裁
-        AutoTrim.Result r = find(image(100, 100, 0, 0, 99, 82), 100, 100);
+        // 内容 100x83（0..82），加 8% 留白 100x91 = 91% < 92% → 还是要裁
+        AutoTrim.Result r = find(image(100, 100, 0, 0, 99, 82), 100, 100, 0.08f);
         assertTrue(r.changed);
         assertEquals(99, r.right);
-        assertEquals(82 + AutoTrim.PAD, r.bottom);
+        assertEquals(82 + AutoTrim.padFor(100, 0.08f), r.bottom);
+    }
+
+    // ==================== 留白比例 ====================
+
+    @Test
+    public void padFor_scalesWithWidth() {
+        // 200 宽的 4% = 8，10% = 20，0% = 0
+        assertEquals(8, AutoTrim.padFor(200, 0.04f));
+        assertEquals(20, AutoTrim.padFor(200, 0.10f));
+        assertEquals(0, AutoTrim.padFor(200, 0f));
+    }
+
+    @Test
+    public void padFor_dirtyRatioIsSafe() {
+        // NaN / 负数按 0；超过上限按 0.10；非常小的图不能超过半宽
+        assertEquals(0, AutoTrim.padFor(200, Float.NaN));
+        assertEquals(0, AutoTrim.padFor(200, -0.5f));
+        assertEquals(20, AutoTrim.padFor(200, 0.99f));
+        assertTrue(AutoTrim.padFor(2, 0.10f) <= 1);
+        assertEquals(0, AutoTrim.padFor(0, 0.04f));
+    }
+
+    @Test
+    public void marginChangesBoxSize() {
+        // 内容固定 40..119 / 20..59，比例越大框越大
+        int[] px = image(200, 100, 40, 20, 119, 59);
+        AutoTrim.Result none = find(px, 200, 100, 0f);
+        AutoTrim.Result wide = find(px, 200, 100, 0.10f);
+        assertEquals(40, none.left);
+        assertEquals(119, none.right);
+        assertEquals(40 - 20, wide.left);
+        assertEquals(119 + 20, wide.right);
+        assertTrue(wide.toCrop()[2] > none.toCrop()[2]);
     }
 
     // ==================== 归一化换算 ====================

@@ -3,6 +3,7 @@ package com.example.demo;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
@@ -14,6 +15,13 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_CHECKIN_ENABLED = "checkin_enabled";
     /** 图片编辑：点裁剪时是否自动把选框收紧到内容上（默认开） */
     public static final String KEY_AUTO_TRIM = "auto_trim_enabled";
+    /** 去白边后在裁剪框四周保留的白边百分比（0..10，默认 4） */
+    public static final String KEY_TRIM_MARGIN_CROP = "trim_margin_crop_percent";
+    /** 去白边后在列表卡片缩略图四周保留的白边百分比（0..10，默认 4） */
+    public static final String KEY_TRIM_MARGIN_THUMB = "trim_margin_thumb_percent";
+    /** 留白百分比的默认值与上限 */
+    public static final int DEFAULT_TRIM_MARGIN_PERCENT = 4;
+    public static final int MAX_TRIM_MARGIN_PERCENT = 10;
     /** 主页是否显示「未来 7 天到期柱」（默认开） */
     public static final String KEY_SHOW_DUE_CHART = "show_due_chart";
     /** 主页是否显示「备份提醒」一行（默认开） */
@@ -76,10 +84,40 @@ public class SettingsActivity extends AppCompatActivity {
                 .getBoolean(KEY_SHOW_BACKUP_HINT, true);
     }
 
-    /** 自动去白边是否开启；编辑页进裁剪前读它决定选框是收紧还是四边内缩 */
+    /** 自动去白边是否开启；编辑页进裁剪前读它决定选框是收紧还是整图 */
     public static boolean isAutoTrimEnabled(android.content.Context context) {
         return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
                 .getBoolean(KEY_AUTO_TRIM, true);
+    }
+
+    /** 裁剪框的留白百分比（0..10），编辑页进裁剪前读它换算成留白像素 */
+    public static int getTrimMarginCropPercent(android.content.Context context) {
+        return clampMargin(context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getInt(KEY_TRIM_MARGIN_CROP, DEFAULT_TRIM_MARGIN_PERCENT));
+    }
+
+    /** 列表缩略图的留白百分比（0..10），ImageLoader 裁白边时读它 */
+    public static int getTrimMarginThumbPercent(android.content.Context context) {
+        return clampMargin(context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getInt(KEY_TRIM_MARGIN_THUMB, DEFAULT_TRIM_MARGIN_PERCENT));
+    }
+
+    /** 写裁剪框留白百分比；越界值夹到 0..10 */
+    public static void setTrimMarginCropPercent(android.content.Context context, int percent) {
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putInt(KEY_TRIM_MARGIN_CROP, clampMargin(percent)).apply();
+    }
+
+    /** 写列表缩略图留白百分比；越界值夹到 0..10 */
+    public static void setTrimMarginThumbPercent(android.content.Context context, int percent) {
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putInt(KEY_TRIM_MARGIN_THUMB, clampMargin(percent)).apply();
+    }
+
+    /** 留白百分比统一定界：0..{@link #MAX_TRIM_MARGIN_PERCENT} */
+    private static int clampMargin(int percent) {
+        if (percent < 0) return 0;
+        return Math.min(percent, MAX_TRIM_MARGIN_PERCENT);
     }
 
     /** 复习页单图自适应（默认开）：单张题目图按可用宽度放大 */
@@ -129,6 +167,15 @@ public class SettingsActivity extends AppCompatActivity {
     private final ScheduleDialogController scheduleController = new ScheduleDialogController();
     /** 程序化刷新开关时屏蔽监听回写，避免禁用态误落盘 */
     private boolean refreshingCheckin = false;
+    /** 去白边留白两条滑杆：裁剪框 / 列表缩略图，各自独立存盘 */
+    private SeekBar seekTrimCrop;
+    private SeekBar seekTrimThumb;
+    private TextView tvTrimCropTitle;
+    private TextView tvTrimCropHint;
+    private TextView tvTrimCropValue;
+    private TextView tvTrimThumbTitle;
+    private TextView tvTrimThumbHint;
+    private TextView tvTrimThumbValue;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -207,12 +254,30 @@ public class SettingsActivity extends AppCompatActivity {
             applySwitchState(switchHideLevel, isChecked, true);
         });
 
-        Switch switchAutoTrim = findViewById(R.id.switch_auto_trim);        boolean autoTrim = sp.getBoolean(KEY_AUTO_TRIM, true);
+        Switch switchAutoTrim = findViewById(R.id.switch_auto_trim);
+        boolean autoTrim = sp.getBoolean(KEY_AUTO_TRIM, true);
         switchAutoTrim.setChecked(autoTrim);
         applySwitchState(switchAutoTrim, autoTrim, true);
+
+        // 两条留白滑杆：裁剪框与列表缩略图各调各的，随「自动去白边」开合置灰
+        seekTrimCrop = findViewById(R.id.seek_trim_crop);
+        tvTrimCropTitle = findViewById(R.id.tv_trim_crop_title);
+        tvTrimCropHint = findViewById(R.id.tv_trim_crop_hint);
+        tvTrimCropValue = findViewById(R.id.tv_trim_crop_value);
+        seekTrimThumb = findViewById(R.id.seek_trim_thumb);
+        tvTrimThumbTitle = findViewById(R.id.tv_trim_thumb_title);
+        tvTrimThumbHint = findViewById(R.id.tv_trim_thumb_hint);
+        tvTrimThumbValue = findViewById(R.id.tv_trim_thumb_value);
+        bindTrimMarginRow(seekTrimCrop, tvTrimCropValue,
+                getTrimMarginCropPercent(this), true);
+        bindTrimMarginRow(seekTrimThumb, tvTrimThumbValue,
+                getTrimMarginThumbPercent(this), false);
+        refreshTrimMarginRows(autoTrim);
+
         switchAutoTrim.setOnCheckedChangeListener((buttonView, isChecked) -> {
             sp.edit().putBoolean(KEY_AUTO_TRIM, isChecked).apply();
             applySwitchState(switchAutoTrim, isChecked, true);
+            refreshTrimMarginRows(isChecked);
         });
 
         Switch switchDueChart = findViewById(R.id.switch_due_chart);
@@ -259,8 +324,54 @@ public class SettingsActivity extends AppCompatActivity {
         });
     }
 
-    /** 打卡行可用性跟随自然日模式：自然日关 → 灰置禁用，不回写持久值 */
-    private void refreshCheckinRow() {
+    /** 绑定一条留白滑杆：拖动即时写盘并刷新右侧百分比，程序化 setProgress 不落盘 */
+    private void bindTrimMarginRow(SeekBar seek, TextView value, int initial, boolean crop) {
+        final int start = clampMargin(initial);
+        seek.setMax(MAX_TRIM_MARGIN_PERCENT);
+        seek.setProgress(start);
+        value.setText(start + "%");
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int percent = clampMargin(progress);
+                value.setText(percent + "%");
+                if (!fromUser) return;
+                if (crop) setTrimMarginCropPercent(SettingsActivity.this, percent);
+                else setTrimMarginThumbPercent(SettingsActivity.this, percent);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+            }
+        });
+    }
+
+    /** 留白行的可用性跟随「自动去白边」：关掉后两行一起置灰，已存的比例保留 */
+    private void refreshTrimMarginRows(boolean autoTrimOn) {
+        seekTrimCrop.setEnabled(autoTrimOn);
+        seekTrimThumb.setEnabled(autoTrimOn);
+        int titleColor = getColor(autoTrimOn ? R.color.text_primary : R.color.text_secondary);
+        int valueColor = getColor(autoTrimOn ? R.color.text_primary : R.color.text_secondary);
+        int hintColor = getColor(autoTrimOn ? R.color.text_secondary : R.color.text_secondary);
+        tvTrimCropTitle.setTextColor(titleColor);
+        tvTrimCropValue.setTextColor(valueColor);
+        tvTrimCropHint.setTextColor(hintColor);
+        tvTrimThumbTitle.setTextColor(titleColor);
+        tvTrimThumbValue.setTextColor(valueColor);
+        tvTrimThumbHint.setTextColor(hintColor);
+        tvTrimCropHint.setText(autoTrimOn
+                ? "收紧后四周保留的白边，0% 紧贴内容"
+                : "自动去白边已关闭，此项暂不生效");
+        tvTrimThumbHint.setText(autoTrimOn
+                ? "列表卡片首图裁白边后保留的边，0% 紧贴内容"
+                : "自动去白边已关闭，此项暂不生效");
+    }
+
+    /** 打卡行可用性跟随自然日模式：自然日关 → 灰置禁用，不回写持久值 */    private void refreshCheckinRow() {
         SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
         boolean naturalOn = sp.getBoolean(KEY_NATURAL_DAY, true);
         boolean checked = sp.getBoolean(KEY_CHECKIN_ENABLED, true);

@@ -170,7 +170,9 @@ public final class ImageLoader {
      */
     public static void bindGridThumb(Context context, ImageView iv, String path, int targetWidthPx) {
         if (iv == null) return;
-        String key = (path == null ? "" : path) + "@g" + targetWidthPx;
+        // 留白比例进 key 与缓存名：设置一改就能拿到新图，不必等清理
+        final int marginPercent = SettingsActivity.getTrimMarginThumbPercent(context);
+        String key = (path == null ? "" : path) + "@g" + targetWidthPx + "@m" + marginPercent;
         iv.setTag(R.id.thumb, key);
 
         if (path == null || path.isEmpty()) {
@@ -187,7 +189,7 @@ public final class ImageLoader {
         iv.setImageDrawable(null);
         final Context app = context.getApplicationContext();
         POOL.execute(() -> {
-            final Bitmap bmp = getOrCreateGridThumb(app, path, targetWidthPx);
+            final Bitmap bmp = getOrCreateGridThumb(app, path, targetWidthPx, marginPercent);
             if (bmp == null) return;
             MAIN.post(() -> {
                 if (key.equals(iv.getTag(R.id.thumb))) {
@@ -203,15 +205,15 @@ public final class ImageLoader {
         iv.setImageDrawable(null);
     }
 
-    private static Bitmap getOrCreateGridThumb(Context context, String path, int targetW) {
-        String key = path + "@g" + targetW;
+    private static Bitmap getOrCreateGridThumb(Context context, String path, int targetW, int marginPercent) {
+        String key = path + "@g" + targetW + "@m" + marginPercent;
         Bitmap mem = MEM.get(key);
         if (mem != null) return mem;
 
         File src = new File(path);
         if (!src.isFile()) return null;
 
-        File cache = new File(gridDir(context), gridCacheName(src, targetW));
+        File cache = new File(gridDir(context), gridCacheName(src, targetW, marginPercent));
         if (cache.isFile()) {
             Bitmap fromDisk = BitmapFactory.decodeFile(cache.getAbsolutePath());
             if (fromDisk != null) {
@@ -221,7 +223,7 @@ public final class ImageLoader {
             cache.delete();   // 缩略文件坏了，重建
         }
 
-        Bitmap thumb = makeGridThumb(src, targetW);
+        Bitmap thumb = makeGridThumb(src, targetW, marginPercent);
         if (thumb == null) return null;
         MEM.put(key, thumb);
         writeGridThumb(cache, thumb);
@@ -229,7 +231,7 @@ public final class ImageLoader {
     }
 
     /** 采样解码 -> 裁白边 -> 按宽度等比缩放，避免 OOM */
-    private static Bitmap makeGridThumb(File src, int targetW) {
+    private static Bitmap makeGridThumb(File src, int targetW, int marginPercent) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(src.getAbsolutePath(), bounds);
@@ -253,7 +255,7 @@ public final class ImageLoader {
         }
         if (bmp == null) return null;
 
-        Bitmap trimmed = trimWhite(bmp);
+        Bitmap trimmed = trimWhite(bmp, marginPercent);
         int tw = trimmed.getWidth();
         int th = trimmed.getHeight();
         int newH = Math.max(1, Math.round(th * (float) targetW / tw));
@@ -266,16 +268,17 @@ public final class ImageLoader {
 
     /**
      * 裁掉四周接近纯白的边。口径与编辑页的自动去白边完全一致，都在 {@link AutoTrim} 里，
-     * 这里只负责把分析框换算回原图坐标裁出位图。内容已经占满（白边很少）时原样返回。
+     * 这里只负责把分析框换算回原图坐标裁出位图。四周保留的白边按 marginPercent（0..10）算，
+     * 内容已经占满（白边很少）时原样返回。
      */
-    private static Bitmap trimWhite(Bitmap src) {
+    private static Bitmap trimWhite(Bitmap src, int marginPercent) {
         int aw = Math.min(AutoTrim.ANALYSIS_WIDTH, src.getWidth());
         int ah = Math.max(1, src.getHeight() * aw / src.getWidth());
         Bitmap small = Bitmap.createScaledBitmap(src, aw, ah, false);
         int[] px = new int[aw * ah];
         small.getPixels(px, 0, aw, 0, 0, aw, ah);
 
-        AutoTrim.Result res = AutoTrim.find(px, aw, ah);
+        AutoTrim.Result res = AutoTrim.find(px, aw, ah, marginPercent / 100f);
         if (!res.changed) {
             if (small != src) small.recycle();
             return src;
@@ -310,9 +313,9 @@ public final class ImageLoader {
         if (!tmp.renameTo(cache)) tmp.delete();
     }
 
-    /** 缩略文件名：<原图名去扩展>_<原图修改时间>_w<列宽>.jpg —— 原图一变名字就变，也能反查原图 */
-    private static String gridCacheName(File src, int targetW) {
-        return ThumbNameUtil.nameOf(src.getName(), src.lastModified(), targetW);
+    /** 缩略文件名：<原图名去扩展>_<原图修改时间>_w<列宽>_m<留白百分比>.jpg —— 原图或比例一变名字就变，也能反查原图 */
+    private static String gridCacheName(File src, int targetW, int marginPercent) {
+        return ThumbNameUtil.nameOf(src.getName(), src.lastModified(), targetW, marginPercent);
     }
 
     /** 某张原图被删掉后，把它各个列宽的缩略图缓存一起删掉（按文件名里的原图名匹配） */
@@ -351,7 +354,13 @@ public final class ImageLoader {
                 if (t.delete()) removed++;
                 continue;
             }
-            String key = p[0] + "@" + p[2];
+            // 老格式（没有 _m 比例段）的新 key 永远不会命中，直接回收，免得白占缓存
+            if (p[3].isEmpty()) {
+                if (t.delete()) removed++;
+                continue;
+            }
+            // 同一原图、同一列宽、同一留白比例只留最新那份；比例不同是不同档，各自保留
+            String key = p[0] + "@" + p[2] + "@" + p[3];
             String prev = keepMtime.get(key);
             if (prev == null || Long.parseLong(p[1]) > Long.parseLong(prev)) {
                 keepMtime.put(key, p[1]);
@@ -361,7 +370,7 @@ public final class ImageLoader {
             if (!t.isFile()) continue;
             String[] p = ThumbNameUtil.parse(t.getName());
             if (p == null || !alive.contains(p[0])) continue;
-            String best = keepMtime.get(p[0] + "@" + p[2]);
+            String best = keepMtime.get(p[0] + "@" + p[2] + "@" + p[3]);
             if (best != null && !best.equals(p[1])) {
                 if (t.delete()) removed++;
             }

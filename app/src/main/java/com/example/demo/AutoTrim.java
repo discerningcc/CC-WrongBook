@@ -3,10 +3,11 @@ package com.example.demo;
 /**
  * 自动去白边：在缩小的分析图上找"非白内容"的外接框。
  *
- * 口径与列表网格缩略图一致（{@link ImageLoader} 的 trimWhite 也走这里）：
+ * 口径（编辑页裁剪框与列表缩略图共用同一套算法，各自传自己的留白比例）：
  * 1. 图先缩到 {@link #ANALYSIS_WIDTH} 宽再逐像素扫，200 宽已经够看清内容边界，又快。
  * 2. 任一通道低于 {@link #THRESHOLD}（238）就算内容，浅灰字、阴影都能兜住。
- * 3. 框四周留 {@link #PAD} 个分析像素，回原图约 10~20px，避免贴字裁。
+ * 3. 框四周按"分析图宽度的百分比"留白，见 {@link #padFor}；默认 {@link #DEFAULT_MARGIN}（4%），
+ *    分析宽 200 时等于旧版固定 8 像素。
  * 4. 内容框已占 {@link #MAX_CONTENT_RATIO}（92%）以上，说明白的部分不足 8%，裁了也没收益，按"不用裁"处理。
  *
  * 纯逻辑，不碰 Bitmap，便于单测；两个调用方各自把结果换算成自己的坐标。
@@ -17,8 +18,10 @@ public final class AutoTrim {
     public static final int ANALYSIS_WIDTH = 200;
     /** 任一通道低于它就算内容 */
     public static final int THRESHOLD = 238;
-    /** 分析图坐标上的留白 */
-    public static final int PAD = 8;
+    /** 默认留白比例：分析图宽度的 4%（200 宽时等于旧版固定 8 像素） */
+    public static final float DEFAULT_MARGIN = 0.04f;
+    /** 留白比例上限：再大基本等于没裁 */
+    public static final float MAX_MARGIN = 0.10f;
     /** 内容框占比达到它就认为没有白边可裁 */
     public static final float MAX_CONTENT_RATIO = 0.92f;
 
@@ -26,7 +29,23 @@ public final class AutoTrim {
     }
 
     /**
-     * 找内容外接框。
+     * 留白比例换算成分析图上的像素数。
+     *
+     * @param w           分析图宽
+     * @param marginRatio 四周各留的比例（相对宽度），负值按 0、超过 {@link #MAX_MARGIN} 按上限
+     * @return 四边各自的留白像素，不小于 0、不超过半宽
+     */
+    public static int padFor(int w, float marginRatio) {
+        if (w <= 0) return 0;
+        float ratio = marginRatio;
+        if (Float.isNaN(ratio) || ratio < 0f) ratio = 0f;
+        if (ratio > MAX_MARGIN) ratio = MAX_MARGIN;
+        int pad = Math.round(ratio * w);
+        return Math.max(0, Math.min(pad, w / 2));
+    }
+
+    /**
+     * 找内容外接框，用默认留白比例。
      *
      * @param px ARGB 像素数组，长度不小于 w*h
      * @param w  分析图宽
@@ -34,6 +53,15 @@ public final class AutoTrim {
      * @return 结果永不为 null；{@link Result#changed} 为 false 表示不用裁（全白或本来就没多少白边）
      */
     public static Result find(int[] px, int w, int h) {
+        return find(px, w, h, DEFAULT_MARGIN);
+    }
+
+    /**
+     * 找内容外接框，可指定留白比例。
+     *
+     * @param marginRatio 四周各留的比例（相对分析图宽），0 表示紧贴内容边界
+     */
+    public static Result find(int[] px, int w, int h, float marginRatio) {
         if (px == null || w <= 0 || h <= 0 || px.length < w * h) {
             return new Result(false, 0, 0, -1, -1, Math.max(w, 0), Math.max(h, 0));
         }
@@ -58,10 +86,11 @@ public final class AutoTrim {
         // 整图都是白的：没有任何内容，谈不上裁
         if (bottom < 0) return new Result(false, 0, 0, -1, -1, w, h);
 
-        left = Math.max(0, left - PAD);
-        top = Math.max(0, top - PAD);
-        right = Math.min(w - 1, right + PAD);
-        bottom = Math.min(h - 1, bottom + PAD);
+        int pad = padFor(w, marginRatio);
+        left = Math.max(0, left - pad);
+        top = Math.max(0, top - pad);
+        right = Math.min(w - 1, right + pad);
+        bottom = Math.min(h - 1, bottom + pad);
 
         float box = (float) ((right - left + 1) * (bottom - top + 1)) / (w * h);
         if (box >= MAX_CONTENT_RATIO) return new Result(false, left, top, right, bottom, w, h);

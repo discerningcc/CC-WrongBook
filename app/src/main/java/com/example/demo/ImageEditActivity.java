@@ -243,7 +243,8 @@ public class ImageEditActivity extends AppCompatActivity {
 
     /**
      * 进裁剪。设置里「图片自动去白边」开着（默认开）时，先在后台按当前显示方向分析像素，
-     * 把选框收紧到内容上再进裁剪态；关掉就直接给整图的初始框。
+     * 把选框收紧到内容上再进裁剪态，四周保留的白边按「裁剪框留白」比例（默认 4%）；
+     * 关掉就直接给整图的初始框。
      * 白边本来就少（内容已占 92% 以上）、整图全白或分析失败时，同样退回整图框，不打断、不提示。
      */
     private void enterCrop() {
@@ -254,6 +255,8 @@ public class ImageEditActivity extends AppCompatActivity {
         }
         final Bitmap src = source;
         final int a = angle;
+        // 比例在进裁剪那一刻定住，避免分析途中去设置里拖动导致同一帧两套口径
+        final float margin = SettingsActivity.getTrimMarginCropPercent(this) / 100f;
         setBusy(true);
         BG.execute(() -> {
             float[] trimmed = null;
@@ -277,7 +280,7 @@ public class ImageEditActivity extends AppCompatActivity {
                 int oh = oriented.getHeight();
                 int[] px = new int[ow * oh];
                 oriented.getPixels(px, 0, ow, 0, 0, ow, oh);
-                AutoTrim.Result res = AutoTrim.find(px, ow, oh);
+                AutoTrim.Result res = AutoTrim.find(px, ow, oh, margin);
                 if (res.changed) trimmed = res.toCrop();
             } catch (Exception e) {
                 Log.w(TAG, "去白边分析失败", e);

@@ -46,9 +46,6 @@ public class ImageEditActivity extends AppCompatActivity {
     private static final String KEY_CROPPING = "edit_cropping";
     private static final String KEY_PENDING = "edit_pending";
     private static final String KEY_SOURCE_PATH = "edit_source_path";
-
-    /** 进裁剪时选框四边内缩的比例：手柄贴边不好抓 */
-    private static final float CROP_INSET = 0.10f;
     private static final String CACHE_DIR = "edit";
 
     private ImageView imageView;
@@ -246,13 +243,13 @@ public class ImageEditActivity extends AppCompatActivity {
 
     /**
      * 进裁剪。设置里「图片自动去白边」开着（默认开）时，先在后台按当前显示方向分析像素，
-     * 把选框收紧到内容上再进裁剪态；关掉就直接给四边内缩的初始框。
-     * 白边本来就少（内容已占 92% 以上）或整图全白时，退回内缩框，不打断、不提示。
+     * 把选框收紧到内容上再进裁剪态；关掉就直接给整图的初始框。
+     * 白边本来就少（内容已占 92% 以上）、整图全白或分析失败时，同样退回整图框，不打断、不提示。
      */
     private void enterCrop() {
         if (source == null || busy || cropping) return;
         if (!SettingsActivity.isAutoTrimEnabled(this)) {
-            enterCropWith(ImageEditGeometry.insetRect(CROP_INSET));
+            enterCropWith(ImageEditGeometry.fullRect());
             return;
         }
         final Bitmap src = source;
@@ -295,7 +292,7 @@ public class ImageEditActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 setBusy(false);
                 if (isFinishing() || isDestroyed()) return;
-                enterCropWith(box != null ? box : ImageEditGeometry.insetRect(CROP_INSET));
+                enterCropWith(box != null ? box : ImageEditGeometry.fullRect());
             });
         });
     }
@@ -317,7 +314,7 @@ public class ImageEditActivity extends AppCompatActivity {
 
     private void onCropReset() {
         if (!cropping) return;
-        crop = ImageEditGeometry.insetRect(CROP_INSET);
+        crop = ImageEditGeometry.fullRect();
         overlay.setCrop(crop);
     }
 

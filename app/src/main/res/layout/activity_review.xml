@@ -116,6 +116,19 @@
                     android:text="⋮"
                     android:textSize="@dimen/text_size_body"
                     android:textColor="@color/detail_primary" />
+
+                <!-- 空态专用：没有题目时 ⋮ 里除退出外都不可用，换成唯一的返回入口 -->
+                <TextView
+                    android:id="@+id/btn_empty_back"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"
+                    android:text="←"
+                    android:textSize="@dimen/text_size_body"
+                    android:textColor="@color/detail_primary"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- 工具栏与正文分隔线 -->

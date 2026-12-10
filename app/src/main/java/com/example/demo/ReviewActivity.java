@@ -80,6 +80,10 @@ public class ReviewActivity extends AppCompatActivity {
     private boolean menuOpen;
     /** 当前展开的右上角菜单；null 表示未展开 */
     private PopupWindow reviewMenu;
+    /** 右上角 ⋮；空态时隐藏，换成 btnEmptyBack */
+    private TextView btnMenu;
+    /** 空态专用的 ← ：没有题目可操作时唯一的退出入口 */
+    private TextView btnEmptyBack;
     /** 右上角菜单的选项，顺序与 onReviewMenuPick 的下标一致；末项为危险动作 */
     private static final String[] REVIEW_MENU_LABELS = {"上一题", "跳过", "斩题", "管理本题", "退出复习"};
     /** 复习页菜单标签最多四字，卡片比列表页排序菜单窄一些 */
@@ -383,9 +387,9 @@ public class ReviewActivity extends AppCompatActivity {
         findViewById(R.id.btn_know).setOnClickListener(v -> onKnow());
         findViewById(R.id.btn_unknown).setOnClickListener(v -> onUnknown());
         findViewById(R.id.btn_forget).setOnClickListener(v -> onForget());
-        View menuBtn = findViewById(R.id.btn_menu);
-        menuBtn.setOnClickListener(v -> openReviewMenu(v));
-        menuBtn.post(() -> {
+        View menuBtn = btnMenu = findViewById(R.id.btn_menu);
+        btnMenu.setOnClickListener(v -> openReviewMenu(v));
+        btnMenu.post(() -> {
             Rect hit = new Rect();
             menuBtn.getHitRect(hit);
             int pad = (int) (12 * getResources().getDisplayMetrics().density);
@@ -395,6 +399,8 @@ public class ReviewActivity extends AppCompatActivity {
             hit.right += pad;
             ((View) menuBtn.getParent()).setTouchDelegate(new TouchDelegate(hit, menuBtn));
         });
+        btnEmptyBack = findViewById(R.id.btn_empty_back);
+        btnEmptyBack.setOnClickListener(v -> finish());
         findViewById(R.id.btn_answer).setOnClickListener(v -> toggleAnswer());
         findViewById(R.id.btn_banner_close).setOnClickListener(v -> hideBanner());
         findViewById(R.id.btn_banner_new).setOnClickListener(v -> confirmRestart());
@@ -576,6 +582,7 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     private void renderQuestion(Question q) {
+        setEmptyChrome(false);
         currentQ = q;
         int done = displayClosedCount();
         int total = session.originalTotal();
@@ -808,6 +815,7 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     private void showEmptyState() {
+        setEmptyChrome(true);
         currentQ = null;
         applyQuestionText("🎉 今天没有需要复习的题目！");
         tvAnswer.setText("");
@@ -960,8 +968,18 @@ public class ReviewActivity extends AppCompatActivity {
         findViewById(R.id.btn_unknown).setEnabled(enabled);
         findViewById(R.id.btn_forget).setEnabled(enabled);
         findViewById(R.id.btn_answer).setEnabled(enabled);
-        findViewById(R.id.btn_menu).setEnabled(enabled);
+        if (btnMenu != null) btnMenu.setEnabled(enabled);
+        else findViewById(R.id.btn_menu).setEnabled(enabled);
         if (btnFavorite != null) btnFavorite.setEnabled(enabled);
+    }
+
+    /**
+     * 空态与有题态切换右上角入口：空态没有题可作用，⋮ 里除「退出复习」外全是灰的，
+     * 直接换成唯一的 ← ，避免落到空页时没有任何可见出口。
+     */
+    private void setEmptyChrome(boolean empty) {
+        if (btnMenu != null) btnMenu.setVisibility(empty ? View.GONE : View.VISIBLE);
+        if (btnEmptyBack != null) btnEmptyBack.setVisibility(empty ? View.VISIBLE : View.GONE);
     }
 
     // ==================== 计时实现 ====================

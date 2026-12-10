@@ -82,13 +82,15 @@
                 android:paddingTop="0dp"
                 android:paddingBottom="12dp">
 
-                <!-- 空态专用：没有题目时 ⋮ 里除退出外都不可用，换成左上角唯一的返回入口，
-                     视觉沿用其他页面的 TopBarBack（20sp / text_primary / 56dp 宽热区） -->
+                <!-- 空态专用：没有题目时 ⋮ 里除退出外都不可用，换成左上角唯一的返回入口。
+                     高度锁定 20dp（与 ⋮ 实测行高一致）＋ 关掉字体上下留白，20sp 字形仍能完整显示，
+                     这样空态这一栏的高度与有题时完全相同，不会把正文往下顶 -->
                 <TextView
                     android:id="@+id/btn_empty_back"
                     android:layout_width="56dp"
-                    android:layout_height="44dp"
+                    android:layout_height="20dp"
                     android:gravity="center"
+                    android:includeFontPadding="false"
                     android:text="←"
                     android:textSize="@dimen/text_size_display"
                     android:textColor="@color/text_primary"

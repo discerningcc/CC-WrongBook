@@ -1032,10 +1032,13 @@ public class ReviewActivity extends AppCompatActivity {
             timerSessionId = null;
             return;
         }
-        // 只有换到另一个会话才清空各题累计；旋转重建、重做跳过、从详情返回都沿用本次会话的累计
+        // 只有换到另一个会话才清空各题累计；旋转重建、重做跳过、从详情返回都沿用本次会话的累计。
+        // 真正换了会话（新一轮、换题库）时用会话里存过的快照初始化：
+        // 退出复习重进、进程被杀重开、跨日选继续都还是同一个会话 id，这里能接回本题计时。
         if (session.id != null && !session.id.equals(timerSessionId)) {
             dwell.clear();
             timerSessionId = session.id;
+            dwell.restore(session.dwellMap);
         }
         totalBaseMs = session.totalElapsedMs;
         long now = elapsedNow();
@@ -1351,6 +1354,8 @@ public class ReviewActivity extends AppCompatActivity {
     /** 落盘当前会话：记录若已被历史页外部删除（磁盘文件不存在），就不再写回，避免复活已删记录 */
     private void persistSession() {
         if (session != null && SessionStorage.exists(this, session.id)) {
+            // 各题累计随会话落盘：退出复习重进、进程被杀重开后据此接回本题计时
+            session.dwellMap = dwell.snapshot(elapsedNow());
             SessionStorage.save(this, session);
         }
     }

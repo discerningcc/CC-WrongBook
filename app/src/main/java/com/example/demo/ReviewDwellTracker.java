@@ -63,7 +63,7 @@ public final class ReviewDwellTracker {
         return qid;
     }
 
-    /** 会话整体切换（新一轮、继续多做、退出重进）时清空全部累计 */
+    /** 会话整体切换（新一轮、换题库、继续多做）时清空全部累计；同一会话退出重进走 restore 接回 */
     public void clear() {
         bases.clear();
         qid = null;
@@ -83,8 +83,7 @@ public final class ReviewDwellTracker {
         return sb.toString();
     }
 
-    /** 恢复 serialize() 的产物；格式不对的片段直接跳过，不影响其余题 */
-    public void restore(String raw) {
+    /** 恢复 serialize() 的产物；格式不对的片段直接跳过，不影响其余题 */    public void restore(String raw) {
         bases.clear();
         qid = null;
         segStart = -1;
@@ -101,6 +100,26 @@ public final class ReviewDwellTracker {
                 // 坏片段丢弃
             }
         }
+    }
+
+    /**
+     * 会话落盘用：连当前没结算的这一段一起算进来，输出与 {@link #serialize()} 同格式。
+     * 只读快照，不改内部状态——保存后界面仍继续走秒。
+     */
+    public String snapshot(long now) {
+        Map<String, Long> all = new HashMap<>(bases);
+        if (segStart >= 0 && qid != null) {
+            all.put(qid, baseOf(qid) + Math.max(0, now - segStart));
+        }
+        if (all.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Long> e : all.entrySet()) {
+            String id = e.getKey();
+            if (id == null || id.isEmpty() || e.getValue() == null || e.getValue() <= 0) continue;
+            if (sb.length() > 0) sb.append(';');
+            sb.append(id).append('=').append(e.getValue());
+        }
+        return sb.toString();
     }
 
     private long baseOf(String id) {

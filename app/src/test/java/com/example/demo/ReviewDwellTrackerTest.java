@@ -119,6 +119,32 @@ public class ReviewDwellTrackerTest {
     }
 
     @Test
+    public void snapshotIncludesRunningSegmentWithoutChangingState() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        t.begin(Q1, 0, false);
+        assertEquals("q1=30000", t.snapshot(30_000));
+        // 快照不改状态：界面继续走秒
+        assertEquals(30_000, t.now(30_000));
+        assertEquals(40_000, t.now(40_000));
+    }
+
+    @Test
+    public void snapshotCoversAllQuestionsForSessionRestore() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        t.begin(Q1, 0, false);
+        t.settle(20_000);
+        t.credit(Q1, 5_000);
+        t.begin(Q2, 20_000, false);
+        String snap = t.snapshot(50_000);      // Q1 已结算 25 秒，Q2 当前段 30 秒
+        ReviewDwellTracker back = new ReviewDwellTracker();
+        back.restore(snap);
+        back.begin(Q1, 0, false);
+        assertEquals(25_000, back.now(0));
+        back.begin(Q2, 0, false);
+        assertEquals(30_000, back.now(0));
+    }
+
+    @Test
     public void clearDropsEverything() {
         ReviewDwellTracker t = new ReviewDwellTracker();
         t.begin(Q1, 0, false);

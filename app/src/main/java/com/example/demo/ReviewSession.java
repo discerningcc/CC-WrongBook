@@ -45,6 +45,11 @@ public class ReviewSession implements Serializable {
     public long totalElapsedMs;
     /** 用户手动暂停计时中（点时间行切换） */
     public boolean timerPaused;
+    /**
+     * 本次会话各题的累计停留快照，格式同 ReviewDwellTracker.serialize()（id=毫秒;...）。
+     * 退出复习重进、进程被杀重开后据此接回本题计时；旧会话缺字段为 null，按 0 处理。
+     */
+    public String dwellMap;
 
     /** 会话中的一道题 */
     public static class Item implements Serializable {

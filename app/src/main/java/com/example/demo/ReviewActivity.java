@@ -938,18 +938,32 @@ public class ReviewActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 离开这段时间：总时长与本题按同一套口径结算，30 分钟以内补，超过整段丢弃
+        String leaveQid = dwell.currentQuestionId();
+        long leaveGap = takeLeaveGap();
         // 复习记录在历史页被删掉后，本页面可能仍持有那次会话的内存副本；
         // 磁盘上已不存在就丢弃内存会话与缓冲，按全新一轮开始，避免后续切后台/退出又写回复活
         if (session != null && !SessionStorage.exists(this, session.id)) {
             abandonDeletedSession();
+            leaveGap = 0;              // 会话已换，旧会话的空档不再补
         }
         // 从题目管理页（修改/重学/斩题/删除）返回时，按题库本体重载当前题；
         // 题目已被删除则走 showCurrentQuestion 的删除兜底，标记跳过并前进。
         if (session != null && !finished) {
             showCurrentQuestion();
         }
-        resumeTimer();
+        resumeTimer(leaveGap, leaveQid);
         ScreenOn.apply(this);   // 做题时常亮：按设置项给窗口加/清标记，旋转重建后也要重新加
+    }
+
+    /** 取走离开空档并清零记录；手动暂停期间离开、超 30 分钟、时钟回拨都返回 0 */
+    private long takeLeaveGap() {
+        if (leaveWallAt <= 0) return 0;
+        long nowWall = System.currentTimeMillis();
+        long gap = ReviewTimerUtil.chargeableGapMs(
+                session != null && session.timerPaused, leaveWallAt, nowWall, IDLE_GAP_LIMIT_MS);
+        leaveWallAt = 0;
+        return gap;
     }
 
     /** 磁盘记录已被外部删除：丢弃内存会话与未提交缓冲，重新拉起一轮复习 */
@@ -1049,15 +1063,12 @@ public class ReviewActivity extends AppCompatActivity {
         dwell.begin(questionId, elapsedNow(), session.timerPaused);
     }
 
-    /** 回前台：短于 30 分钟的空档计入总时长，超长空档剔除后另起一段 */
-    private void resumeTimer() {
+    /** 回前台：短于 30 分钟的空档计入总时长与离开时那道题，超长空档剔除后另起一段 */
+    private void resumeTimer(long leaveGapMs, String leaveQuestionId) {
         if (!timerOn || session == null || finished) return;
-        long nowWall = System.currentTimeMillis();
-        if (leaveWallAt > 0) {
-            // 手动暂停期间离开不补，超过 30 分钟的空档整段丢弃
-            totalBaseMs += ReviewTimerUtil.chargeableGapMs(
-                    session.timerPaused, leaveWallAt, nowWall, IDLE_GAP_LIMIT_MS);
-            leaveWallAt = 0;
+        if (leaveGapMs > 0) {
+            totalBaseMs += leaveGapMs;
+            dwell.credit(leaveQuestionId, leaveGapMs);
         }
         if (!session.timerPaused) {
             totalStampMs = elapsedNow();

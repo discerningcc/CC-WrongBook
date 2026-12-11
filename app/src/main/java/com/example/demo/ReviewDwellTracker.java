@@ -32,6 +32,15 @@ public final class ReviewDwellTracker {
         return base + (segStart >= 0 ? Math.max(0, now - segStart) : 0);
     }
 
+    /**
+     * 把一段不足 30 分钟的外出空档补进指定题的累计（离开管理页、切后台这类短离开）。
+     * 只改累计，不动当前段起点；空档归属离开时那道题，即便回来时已换题。
+     */
+    public void credit(String questionId, long ms) {
+        if (questionId == null || questionId.isEmpty() || ms <= 0) return;
+        bases.put(questionId, baseOf(questionId) + ms);
+    }
+
     /** 把当前段结算进累计并冻结；重复调用幂等 */
     public void settle(long now) {
         if (segStart >= 0 && qid != null) {

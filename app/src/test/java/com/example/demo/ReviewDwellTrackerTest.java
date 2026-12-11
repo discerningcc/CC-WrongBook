@@ -130,4 +130,39 @@ public class ReviewDwellTrackerTest {
         assertEquals(10_000, t.now(60_000));
         assertTrue(t.serialize().isEmpty());
     }
+
+    @Test
+    public void creditAddsLeaveGapToCurrentQuestion() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        t.begin(Q1, 0, false);
+        assertEquals(20_000, t.now(20_000));
+        t.pause(20_000);                 // 离开页面：冻结
+        t.credit(Q1, 60_000);            // 管理页待了 60 秒，补回这道题
+        t.resume(20_000);
+        assertEquals(80_000, t.now(20_000));
+        assertEquals(90_000, t.now(30_000));
+    }
+
+    @Test
+    public void creditGoesToQuestionLeftBehind() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        t.begin(Q1, 0, false);
+        t.settle(30_000);
+        t.begin(Q2, 30_000, false);      // 回来时已经换到第二题
+        t.credit(Q1, 45_000);            // 空档仍算给了离开时的第一题
+        assertEquals(0, t.now(30_000));  // 当前题是第二题，没被串上
+        t.begin(Q1, 30_000, false);
+        assertEquals(75_000, t.now(30_000));
+    }
+
+    @Test
+    public void creditIgnoresEmptyOrNonPositive() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        t.begin(Q1, 0, false);
+        t.credit(null, 60_000);
+        t.credit("", 60_000);
+        t.credit(Q1, 0);
+        t.credit(Q1, -5);
+        assertEquals(10_000, t.now(10_000));
+    }
 }

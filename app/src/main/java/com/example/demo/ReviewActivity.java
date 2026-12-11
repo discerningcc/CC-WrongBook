@@ -410,6 +410,11 @@ public class ReviewActivity extends AppCompatActivity {
         findViewById(R.id.btn_banner_close).setOnClickListener(v -> hideBanner());
         findViewById(R.id.btn_banner_new).setOnClickListener(v -> confirmRestart());
         timerRow.setOnClickListener(v -> onTimerRowClick());
+        // 长按时间行：只把当前这道题的累计清零，总时长与已提交的作答用时都不动
+        timerRow.setOnLongClickListener(v -> {
+            resetCurrentDwell();
+            return true;
+        });
         tvLevelBadge.setOnClickListener(v -> onLevelBadgeClick());
         tvEncId.setOnClickListener(v -> copyCurrentQuestionId());
         encounterBlock.setOnClickListener(v -> collapseEncounterBlock());
@@ -1079,6 +1084,15 @@ public class ReviewActivity extends AppCompatActivity {
         }
         refreshTimerText();
         startTicker();
+    }
+
+    /** 长按时间行：静默清零当前这道题的累计；总时长、其他题、已提交的作答用时都不受影响 */
+    private void resetCurrentDwell() {
+        if (session == null || !timerOn || finished) return;
+        long now = elapsedNow();
+        dwell.reset(dwell.currentQuestionId(), now);
+        persistSession();
+        refreshTimerText();
     }
 
     /** 点击时间行：暂停 / 继续，不清零；暂停态总时长与本题同时冻结 */

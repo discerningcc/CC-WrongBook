@@ -41,6 +41,18 @@ public final class ReviewDwellTracker {
         bases.put(questionId, baseOf(questionId) + ms);
     }
 
+    /**
+     * 长按重置：把某道题的累计清零，之后从 0 重新计。
+     * 正在计时就换段起点到 {@code now}，冻结态保持冻结；别的题一概不动。
+     */
+    public void reset(String questionId, long now) {
+        if (questionId == null || questionId.isEmpty()) return;
+        bases.remove(questionId);
+        if (qid != null && qid.equals(questionId) && segStart >= 0) {
+            segStart = now;
+        }
+    }
+
     /** 把当前段结算进累计并冻结；重复调用幂等 */
     public void settle(long now) {
         if (segStart >= 0 && qid != null) {

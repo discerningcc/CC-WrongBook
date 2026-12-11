@@ -145,6 +145,32 @@ public class ReviewDwellTrackerTest {
     }
 
     @Test
+    public void resetCurrentQuestionStartsFromZeroAndKeepsRunning() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        t.begin(Q1, 0, false);
+        assertEquals(80_000, t.now(80_000));
+        t.reset(Q1, 80_000);
+        assertEquals(0, t.now(80_000));
+        assertEquals(10_000, t.now(90_000));   // 重置后继续走
+    }
+
+    @Test
+    public void resetKeepsOtherQuestionsAndFrozenState() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        t.begin(Q1, 0, false);
+        t.settle(30_000);
+        t.begin(Q2, 30_000, false);
+        t.settle(50_000);                       // 冻结在 Q2
+        t.reset(Q2, 10_000);
+        t.reset(null, 10_000);
+        t.reset("", 10_000);
+        assertEquals(0, t.now(10_000));         // 冻结态仍是 0，不会因重置开始走秒
+        assertEquals(0, t.now(20_000));
+        t.begin(Q1, 20_000, false);
+        assertEquals(30_000, t.now(20_000));    // 别的题不受影响
+    }
+
+    @Test
     public void clearDropsEverything() {
         ReviewDwellTracker t = new ReviewDwellTracker();
         t.begin(Q1, 0, false);

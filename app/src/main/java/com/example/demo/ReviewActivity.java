@@ -96,18 +96,19 @@ public class ReviewActivity extends AppCompatActivity {
     private boolean timerOn;
     private long totalBaseMs;       // 总时长已累计部分（毫秒）
     private long totalStampMs = -1;  // 当前总时长段起始戳（elapsedRealtime），-1=冻结
-    private long dwellBaseMs;        // 本题已累计停留
-    private long dwellStampMs = -1;  // 本题当前段起始戳，-1=冻结
     private long leaveWallAt;        // 离开时墙钟戳，0=在页面上
     private final Handler timerHandler = new Handler(Looper.getMainLooper());
     private Runnable timerRefresh;
     private TextView tvTimer;
     private ImageView ivTimerState;
     private LinearLayout timerRow;
-    /** 旋转重建后需要恢复的本题已累计停留（毫秒） */
-    private long retainedDwellBase;
-    /** 当前本题对应的 items 下标；换题才重置本题累计，同题重绘保留 */
-    private int dwellIndex = -1;
+    /**
+     * 本题停留计时：按题目 id 归属，同一道题反复进入（上一题退回、旋转重建、从题目管理页返回）累计保留，
+     * 只有会话整体切换才清空。总时长仍按会话单独累计，两者互不影响。
+     */
+    private final ReviewDwellTracker dwell = new ReviewDwellTracker();
+    /** 当前各题累计绑定的会话 id；换成另一个会话才清空，重建、重做跳过都沿用 */
+    private String timerSessionId;
 
     /**
      * 待提交的上一道作答（延迟提交缓冲）：作答先只入内存，
@@ -127,7 +128,8 @@ public class ReviewActivity extends AppCompatActivity {
     private static final String KEY_BANNER_RESTART = "banner_restart";
     private static final String KEY_BANNER_REMAINING = "banner_remaining_ms";
     private static final String KEY_MENU_OPEN = "menu_open";
-    private static final String KEY_DWELL_BASE = "dwell_base_ms";
+    private static final String KEY_DWELL_MAP = "dwell_map";
+    private static final String KEY_DWELL_SESSION = "dwell_session_id";
     private static final String KEY_SCROLL_Y = "question_scroll_y";
     private static final String KEY_SCROLL_QID = "question_scroll_qid";
     private static final String KEY_FS_PATHS = "fullscreen_paths";
@@ -190,9 +192,11 @@ public class ReviewActivity extends AppCompatActivity {
 
         ReviewSession active = SessionStorage.getActive(this, bankId);
         restoreDialog = savedInstanceState != null ? savedInstanceState.getString(KEY_RESTORE_DIALOG) : null;
-        retainedDwellBase = savedInstanceState != null
-                ? savedInstanceState.getLong(KEY_DWELL_BASE, 0) : 0;
-        crossdayResumed = savedInstanceState != null
+        // 重建前各题的累计停留与所属会话：同会话重建原样接回，换了会话则不接
+        if (savedInstanceState != null) {
+            timerSessionId = savedInstanceState.getString(KEY_DWELL_SESSION);
+            dwell.restore(savedInstanceState.getString(KEY_DWELL_MAP));
+        }        crossdayResumed = savedInstanceState != null
                 && savedInstanceState.getBoolean(KEY_CROSSDAY_RESUMED, false);
         encounterExpanded = savedInstanceState != null
                 && savedInstanceState.getBoolean(KEY_ENCOUNTER_EXPANDED, false);
@@ -258,7 +262,8 @@ public class ReviewActivity extends AppCompatActivity {
             outState.putLong(KEY_BANNER_REMAINING, bannerRemainingMs);
         }
         outState.putBoolean(KEY_MENU_OPEN, menuOpen);
-        outState.putLong(KEY_DWELL_BASE, dwellBaseMs);
+        outState.putString(KEY_DWELL_MAP, dwell.serialize());
+        outState.putString(KEY_DWELL_SESSION, timerSessionId);
         outState.putBoolean(KEY_CROSSDAY_RESUMED, crossdayResumed);
         outState.putBoolean(KEY_ENCOUNTER_EXPANDED, encounterExpanded);
         outState.putBoolean(KEY_LEVEL_REVEALED, levelRevealed);
@@ -624,7 +629,8 @@ public class ReviewActivity extends AppCompatActivity {
         answerImageScroll.setVisibility(answerImageLayout.getChildCount() > 0 ? View.VISIBLE : View.GONE);
 
         enableButtons(true);
-        beginQuestionDwell(session.currentIndex);
+        beginQuestionDwell(session.currentIndex < session.items.size()
+                ? session.items.get(session.currentIndex).questionId : null);
 
         // 旋转重建后回滚到原来看到的位置：只有还停在同一题才恢复，换题一律从头看
         if (pendingScrollRatio > 0f && q.id != null && q.id.equals(pendingScrollQid)) {
@@ -918,7 +924,7 @@ public class ReviewActivity extends AppCompatActivity {
         long nowWall = System.currentTimeMillis();
         long nowElapsed = elapsedNow();
         if (totalStampMs >= 0) { totalBaseMs += nowElapsed - totalStampMs; totalStampMs = -1; }
-        if (dwellStampMs >= 0) { dwellBaseMs += nowElapsed - dwellStampMs; dwellStampMs = -1; }
+        dwell.pause(nowElapsed);
         leaveWallAt = nowWall;
         // 记录若已在历史页被外部删除，磁盘文件不存在就不再写回，避免把内存会话复活
         if (session != null && SessionStorage.exists(this, session.id)) {
@@ -993,7 +999,7 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     private long dwellNow() {
-        return dwellBaseMs + (dwellStampMs >= 0 ? elapsedNow() - dwellStampMs : 0);
+        return dwell.now(elapsedNow());
     }
 
     /** 会话就绪后初始化计时：读开关、恢复累计与暂停态；开关关时隐藏时间行 */
@@ -1006,21 +1012,25 @@ public class ReviewActivity extends AppCompatActivity {
             tvTimer.setVisibility(View.GONE);
             if (ivTimerState != null) ivTimerState.setVisibility(View.GONE);
             totalBaseMs = 0;
-            dwellBaseMs = 0;
-            dwellIndex = -1;
             totalStampMs = -1;
-            dwellStampMs = -1;
+            // 计时开关关掉时本题累计同样归零，落盘口径与总时长一致
+            dwell.clear();
+            timerSessionId = null;
             return;
         }
+        // 只有换到另一个会话才清空各题累计；旋转重建、重做跳过、从详情返回都沿用本次会话的累计
+        if (session.id != null && !session.id.equals(timerSessionId)) {
+            dwell.clear();
+            timerSessionId = session.id;
+        }
         totalBaseMs = session.totalElapsedMs;
-        dwellBaseMs = 0;
-        dwellIndex = -1;
+        long now = elapsedNow();
         if (session.timerPaused) {
             totalStampMs = -1;
-            dwellStampMs = -1;
+            dwell.pause(now);
         } else {
-            totalStampMs = elapsedNow();
-            dwellStampMs = elapsedNow();
+            totalStampMs = now;
+            dwell.resume(now);
         }
         timerRow.setClickable(true);
         tvTimer.setVisibility(View.VISIBLE);
@@ -1030,17 +1040,13 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     /**
-     * 本题停留计时起点：仅当下标变化（换题）才重置累计；同题重绘（旋转重建、从详情返回）
-     * 保留已累计部分。暂停态保持冻结；重建后先恢复 retainedDwellBase。
+     * 本题停留计时起点：按题目 id 归属，只要还是同一道题就接着累计。
+     * 菜单「上一题」退回、旋转重建、从详情页返回、重做跳过都不清零；
+     * 只有真的换了另一道题才从该题已有累计（通常为 0）起算。暂停态保持冻结。
      */
-    private void beginQuestionDwell(int index) {
+    private void beginQuestionDwell(String questionId) {
         if (!timerOn || session == null) return;
-        if (index != dwellIndex) {
-            dwellBaseMs = retainedDwellBase;
-            retainedDwellBase = 0;
-            dwellIndex = index;
-        }
-        dwellStampMs = session.timerPaused ? -1 : elapsedNow();
+        dwell.begin(questionId, elapsedNow(), session.timerPaused);
     }
 
     /** 回前台：短于 30 分钟的空档计入总时长，超长空档剔除后另起一段 */
@@ -1055,7 +1061,7 @@ public class ReviewActivity extends AppCompatActivity {
         }
         if (!session.timerPaused) {
             totalStampMs = elapsedNow();
-            dwellStampMs = elapsedNow();
+            dwell.resume(elapsedNow());
         }
         refreshTimerText();
         startTicker();
@@ -1067,14 +1073,14 @@ public class ReviewActivity extends AppCompatActivity {
         long now = elapsedNow();
         if (!session.timerPaused) {
             if (totalStampMs >= 0) { totalBaseMs += now - totalStampMs; totalStampMs = -1; }
-            if (dwellStampMs >= 0) { dwellBaseMs += now - dwellStampMs; dwellStampMs = -1; }
+            dwell.pause(now);
             session.timerPaused = true;
             session.totalElapsedMs = totalBaseMs;
             persistSession();
         } else {
             session.timerPaused = false;
             totalStampMs = elapsedNow();
-            dwellStampMs = elapsedNow();
+            dwell.resume(elapsedNow());
         }
         refreshTimerText();
     }
@@ -1231,10 +1237,11 @@ public class ReviewActivity extends AppCompatActivity {
         }
         p.counted = shouldCount(result, item);
         p.dwellMs = dwellNow();
-        // 作答后自动继续计时：解暂停，总时长开新段；本题段在下一题渲染时重置
+        // 作答后自动继续计时：解暂停，总时长开新段；本题累计已按题 id 留存，下一题另起
         if (session.timerPaused) {
             session.timerPaused = false;
             totalStampMs = elapsedNow();
+            dwell.resume(elapsedNow());
         }
 
         pending = p;

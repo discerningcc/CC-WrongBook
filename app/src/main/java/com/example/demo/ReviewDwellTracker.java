@@ -1,0 +1,101 @@
+package com.example.demo;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 本题停留计时：按题目 id 归属，不按下标。
+ *
+ * <p>同一道题反复进入（菜单「上一题」退回、旋转重建、从题目管理页返回、重做跳过）
+ * 都只是开一个新段，之前累计保留；只有会话整体切换才 {@link #clear()}。
+ * 纯运算类，不碰 Android，方便 JVM 单测。</p>
+ */
+public final class ReviewDwellTracker {
+
+    /** 各题已结算的累计毫秒 */
+    private final Map<String, Long> bases = new HashMap<>();
+    /** 当前段起点（调用方传 elapsedRealtime 口径）；-1 表示冻结 */
+    private long segStart = -1;
+    /** 当前段算在哪道题头上；null 表示还没进入任何题 */
+    private String qid;
+
+    /** 进入某道题：先结算上一段，再切归属。同题只换段起点，不同题从该题原有累计起 */
+    public void begin(String questionId, long now, boolean paused) {
+        settle(now);
+        qid = questionId;
+        segStart = paused || questionId == null ? -1 : now;
+    }
+
+    /** 当前题累计毫秒；冻结时只返回已结算部分 */
+    public long now(long now) {
+        long base = qid == null ? 0 : baseOf(qid);
+        return base + (segStart >= 0 ? Math.max(0, now - segStart) : 0);
+    }
+
+    /** 把当前段结算进累计并冻结；重复调用幂等 */
+    public void settle(long now) {
+        if (segStart >= 0 && qid != null) {
+            bases.put(qid, baseOf(qid) + Math.max(0, now - segStart));
+        }
+        segStart = -1;
+    }
+
+    /** 继续走秒；没有归属题时忽略 */
+    public void resume(long now) {
+        if (qid != null) segStart = now;
+    }
+
+    /** 暂停：冻结当前段，不清零 */
+    public void pause(long now) {
+        settle(now);
+    }
+
+    public String currentQuestionId() {
+        return qid;
+    }
+
+    /** 会话整体切换（新一轮、继续多做、退出重进）时清空全部累计 */
+    public void clear() {
+        bases.clear();
+        qid = null;
+        segStart = -1;
+    }
+
+    /** 旋转重建用：只存已结算部分，当前段在 onPause 时已结算过 */
+    public String serialize() {
+        if (bases.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Long> e : bases.entrySet()) {
+            String id = e.getKey();
+            if (id == null || id.isEmpty() || e.getValue() == null || e.getValue() <= 0) continue;
+            if (sb.length() > 0) sb.append(';');
+            sb.append(id).append('=').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    /** 恢复 serialize() 的产物；格式不对的片段直接跳过，不影响其余题 */
+    public void restore(String raw) {
+        bases.clear();
+        qid = null;
+        segStart = -1;
+        if (raw == null || raw.isEmpty()) return;
+        for (String part : raw.split(";")) {
+            int eq = part.lastIndexOf('=');
+            if (eq <= 0 || eq == part.length() - 1) continue;
+            String id = part.substring(0, eq);
+            if (id.isEmpty()) continue;
+            try {
+                long ms = Long.parseLong(part.substring(eq + 1));
+                if (ms > 0) bases.put(id, ms);
+            } catch (NumberFormatException ignored) {
+                // 坏片段丢弃
+            }
+        }
+    }
+
+    private long baseOf(String id) {
+        Long v = bases.get(id);
+        return v == null ? 0 : v;
+    }
+}

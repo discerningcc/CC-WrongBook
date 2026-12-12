@@ -1,12 +1,9 @@
 package com.example.demo;
 
 import android.app.Dialog;
-import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
@@ -100,9 +97,6 @@ public class ReviewActivity extends AppCompatActivity {
     private long totalBaseMs;       // 总时长已累计部分（毫秒）
     private long totalStampMs = -1;  // 当前总时长段起始戳（elapsedRealtime），-1=冻结
     private long leaveWallAt;        // 离开时墙钟戳，0=在页面上
-    /** 息屏自动暂停中（设置项开启时）；亮屏后由 onResume 恢复，不补息屏那段 */
-    private boolean screenOffPaused;
-    private BroadcastReceiver screenReceiver;
     private final Handler timerHandler = new Handler(Looper.getMainLooper());
     private Runnable timerRefresh;
     private TextView tvTimer;
@@ -256,28 +250,6 @@ public class ReviewActivity extends AppCompatActivity {
         restoreBannerAndMenu(savedInstanceState);
         restoreFullscreen(savedInstanceState);
         restoreInlineMenu(savedInstanceState);
-        registerScreenReceiver();
-    }
-
-    /** 息屏/亮屏监听：只在页面存活期间收，退出即注销 */
-    private void registerScreenReceiver() {
-        if (screenReceiver != null) return;
-        screenReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                String action = intent == null ? null : intent.getAction();
-                if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                    onScreenOff();
-                } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
-                    onScreenOn();
-                }
-            }
-        };
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(Intent.ACTION_SCREEN_OFF);
-        filter.addAction(Intent.ACTION_SCREEN_ON);
-        ContextCompat.registerReceiver(this, screenReceiver, filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED);
     }
 
     @Override
@@ -958,7 +930,8 @@ public class ReviewActivity extends AppCompatActivity {
         long nowElapsed = elapsedNow();
         if (totalStampMs >= 0) { totalBaseMs += nowElapsed - totalStampMs; totalStampMs = -1; }
         dwell.pause(nowElapsed);
-        leaveWallAt = screenOffPaused ? 0 : nowWall;
+        // 开关开着：离开这段整段不计，把离开锚点抹掉，回来就不会补（息屏/切后台/进管理页同一口径）
+        leaveWallAt = pauseOffPageEnabled() ? 0 : nowWall;
         // 记录若已在历史页被外部删除，磁盘文件不存在就不再写回，避免把内存会话复活
         if (session != null && SessionStorage.exists(this, session.id)) {
             session.totalElapsedMs = totalBaseMs;
@@ -971,7 +944,7 @@ public class ReviewActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        // 离开这段时间：总时长与本题按同一套口径结算，30 分钟以内补，超过整段丢弃
+        // 离开这段时间：开关关闭时才按「30 分钟内补、超过丢弃」结算；开关开着时离开锚点已抹掉，gap 恒为 0
         String leaveQid = dwell.currentQuestionId();
         long leaveGap = takeLeaveGap();
         // 复习记录在历史页被删掉后，本页面可能仍持有那次会话的内存副本；
@@ -989,7 +962,7 @@ public class ReviewActivity extends AppCompatActivity {
         ScreenOn.apply(this);   // 做题时常亮：按设置项给窗口加/清标记，旋转重建后也要重新加
     }
 
-    /** 取走离开空档并清零记录；手动暂停期间离开、超 30 分钟、时钟回拨都返回 0 */
+    /** 取走离开空档并清零记录；手动暂停期间离开、开关开着（锚点已抹掉）、超 30 分钟、时钟回拨都返回 0 */
     private long takeLeaveGap() {
         if (leaveWallAt <= 0) return 0;
         long nowWall = System.currentTimeMillis();
@@ -1013,14 +986,6 @@ public class ReviewActivity extends AppCompatActivity {
         if (bannerTimer != null) bannerTimer.cancel();
         bannerTimer = null;
         stopTicker();
-        if (screenReceiver != null) {
-            try {
-                unregisterReceiver(screenReceiver);
-            } catch (IllegalArgumentException ignored) {
-                // 未注册成功时不抛
-            }
-            screenReceiver = null;
-        }
         super.onDestroy();
     }
 
@@ -1122,32 +1087,10 @@ public class ReviewActivity extends AppCompatActivity {
         startTicker();
     }
 
-    /**
-     * 息屏：设置项开着就冻结总时长与本题，并抹掉离开时刻——息屏这段不计，回来也不补。
-     * 手动暂停中、计时关闭、已收尾时什么都不做。
-     */
-    private void onScreenOff() {
-        boolean pauseOnScreenOff = getSharedPreferences("settings", MODE_PRIVATE)
-                .getBoolean(SettingsActivity.KEY_PAUSE_ON_SCREEN_OFF, true);
-        if (!pauseOnScreenOff) return;
-        if (!timerOn || session == null || finished || session.timerPaused) return;
-        long now = elapsedNow();
-        if (totalStampMs >= 0) { totalBaseMs += now - totalStampMs; totalStampMs = -1; }
-        dwell.pause(now);
-        leaveWallAt = 0;               // 息屏这段不算离开
-        screenOffPaused = true;
-        stopTicker();
-        refreshTimerText();
-    }
-
-    /**
-     * 亮屏：把「离开」的起点改到此刻，回前台时只补亮屏之后那一段（≤30 分钟），
-     * 息屏期间的时间已经冻结丢掉；恢复走秒交给 onResume 的 resumeTimer。
-     */
-    private void onScreenOn() {
-        if (!screenOffPaused) return;
-        screenOffPaused = false;
-        leaveWallAt = System.currentTimeMillis();
+    /** 「离开复习页不计时」（默认开）：开关开着时，离开页面的这段时间整段不计、回来也不补 */
+    private boolean pauseOffPageEnabled() {
+        return getSharedPreferences("settings", MODE_PRIVATE)
+                .getBoolean(SettingsActivity.KEY_PAUSE_OFF_PAGE, true);
     }
 
     /** 长按时间行：静默清零当前这道题的累计；总时长、其他题、已提交的作答用时都不受影响 */

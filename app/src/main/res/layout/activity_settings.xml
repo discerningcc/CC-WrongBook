@@ -207,7 +207,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="息屏暂停计时"
+                            android:text="离开复习页不计时"
                             android:textSize="@dimen/text_size_emphasis"
                             android:textStyle="bold"
                             android:textColor="@color/text_primary" />
@@ -215,14 +215,14 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="息屏期间不计入总时长和本题用时，亮屏后自动继续；关闭后按普通离开页面算，30 分钟内回来会补算"
+                            android:text="息屏、切后台、进管理本题或详情页期间都不推进计时，回来接着算；关闭后按普通离开算，30 分钟内回来会把空档补进本题"
                             android:textSize="@dimen/text_size_caption"
                             android:textColor="@color/text_secondary"
                             android:layout_marginTop="2dp" />
                     </LinearLayout>
 
                     <Switch
-                        android:id="@+id/switch_pause_on_screen_off"
+                        android:id="@+id/switch_pause_off_page"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="12dp"

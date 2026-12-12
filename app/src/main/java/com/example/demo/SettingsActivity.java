@@ -11,6 +11,8 @@ import androidx.appcompat.app.AppCompatActivity;
 public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_NATURAL_DAY = "natural_day_enabled";
     public static final String KEY_TIMER_ENABLED = "timer_enabled";
+    /** 息屏自动暂停计时、亮屏自动继续（默认开）；关掉就按普通离开页面算，回前台会补空档 */
+    public static final String KEY_PAUSE_ON_SCREEN_OFF = "pause_timer_on_screen_off";
     /** 打卡总开关（默认开）；关闭自然日模式后该项不可编辑 */
     public static final String KEY_CHECKIN_ENABLED = "checkin_enabled";
     /** 图片编辑：点裁剪时是否自动把选框收紧到内容上（默认开） */
@@ -216,6 +218,15 @@ public class SettingsActivity extends AppCompatActivity {
         switchTimer.setOnCheckedChangeListener((buttonView, isChecked) -> {
             sp.edit().putBoolean(KEY_TIMER_ENABLED, isChecked).apply();
             applySwitchState(switchTimer, isChecked, true);
+        });
+
+        Switch switchPauseOnScreenOff = findViewById(R.id.switch_pause_on_screen_off);
+        boolean pauseOnScreenOff = sp.getBoolean(KEY_PAUSE_ON_SCREEN_OFF, true);
+        switchPauseOnScreenOff.setChecked(pauseOnScreenOff);
+        applySwitchState(switchPauseOnScreenOff, pauseOnScreenOff, true);
+        switchPauseOnScreenOff.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            sp.edit().putBoolean(KEY_PAUSE_ON_SCREEN_OFF, isChecked).apply();
+            applySwitchState(switchPauseOnScreenOff, isChecked, true);
         });
 
         Switch switchScreenOn = findViewById(R.id.switch_screen_on);

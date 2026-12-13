@@ -459,7 +459,8 @@ public class SettingsActivity extends AppCompatActivity {
         int[] styles = new int[options.length];
         for (int i = 0; i < options.length; i++) {
             final int quality = options[i];
-            labels[i] = ImageQuality.label(quality);
+            // 当前档加 ✓ 前缀，与主页柱图菜单的选中提示一致
+            labels[i] = (quality == cur ? "✓ " : "") + ImageQuality.label(quality);
             runs[i] = () -> {
                 setImageQuality(this, quality);
                 refreshImageQualityRow();

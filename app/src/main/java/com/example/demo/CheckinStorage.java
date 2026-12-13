@@ -61,8 +61,15 @@ public class CheckinStorage {
         return dueCount <= 0;
     }
 
-    // ==================== 纯函数：统计 ====================
+    /**
+     * 今日已打卡、但之后继续做题让完成数变多时，是否能把完成量补记进这条记录。
+     * 只增不减：完成数没涨（删题、清进度导致变少）就不动，保留打卡时的快照。
+     */
+    public static boolean canUpdateDone(int recordedDone, int done) {
+        return done > recordedDone;
+    }
 
+    // ==================== 纯函数：统计 ====================
     /** 连续打卡天数：今天已打则从今天往前数，否则从昨天往前数；断档即止。 */
     public static int streakDays(Set<String> checkedKeys, long todayDayStart) {
         if (checkedKeys == null || checkedKeys.isEmpty()) return 0;
@@ -149,6 +156,22 @@ public class CheckinStorage {
         rec.bankName = bankName;
         map.put(rec.dateKey, rec);
         writeAtomic(context, new Gson().toJson(map));
+    }
+
+    /**
+     * 把某天记录里的完成量补记成更大的值（打卡后继续做题的场景）。
+     * 只改 done 与 updatedAt，checkedAt / budget / bankName 全部保留首次打卡时的值；
+     * 该天没有记录、或完成数没有变多，都返回 false 且不写盘。
+     */
+    public static boolean updateDone(Context context, String dateKey, int done) {
+        if (dateKey == null || dateKey.isEmpty()) return false;
+        Map<String, CheckinRecord> map = loadMap(context);
+        CheckinRecord rec = map.get(dateKey);
+        if (rec == null || !canUpdateDone(rec.done, done)) return false;
+        rec.done = done;
+        rec.updatedAt = System.currentTimeMillis();
+        writeAtomic(context, new Gson().toJson(map));
+        return true;
     }
 
     // ==================== 清空 ====================

@@ -414,9 +414,18 @@ public class MainActivity extends AppCompatActivity {
                 CheckinStorage.loadKeySet(this), System.currentTimeMillis());
 
         if (already) {
-            tv.setText("今日已打卡 ✓" + (streak > 0 ? " · 连续 " + streak + " 天" : ""));
-            tv.setTextColor(getColor(R.color.state_success_text));
-            tv.setClickable(false);
+            CheckinRecord rec = CheckinStorage.get(this, CheckinStorage.todayKey());
+            int recorded = rec == null ? 0 : rec.done;
+            if (rec != null && CheckinStorage.canUpdateDone(recorded, done)) {
+                // 打卡后又做了题：这行变成「更新完成量」的入口，连续天数让位给可操作信息
+                tv.setText("今日已打卡 ✓ · 又完成 " + (done - recorded) + " 道，点此更新");
+                tv.setTextColor(getColor(R.color.detail_primary));
+                tv.setClickable(true);
+            } else {
+                tv.setText("今日已打卡 ✓" + (streak > 0 ? " · 连续 " + streak + " 天" : ""));
+                tv.setTextColor(getColor(R.color.state_success_text));
+                tv.setClickable(false);
+            }
         } else if (eligible) {
             tv.setText("今日打卡");
             tv.setTextColor(getColor(R.color.detail_primary));
@@ -436,6 +445,16 @@ public class MainActivity extends AppCompatActivity {
             if (QuestionStorage.isDue(this, q)) due++;
         }
         boolean already = CheckinStorage.isCheckedToday(this);
+        // 已打卡：只有完成量比打卡时多了才有动作，把这条记录补记为最新完成数
+        if (already) {
+            CheckinRecord rec = CheckinStorage.get(this, CheckinStorage.todayKey());
+            if (rec != null && CheckinStorage.canUpdateDone(rec.done, done)
+                    && CheckinStorage.updateDone(this, rec.dateKey, done)) {
+                Toast.makeText(this, "已把今日打卡更新为 " + done + " 道", Toast.LENGTH_SHORT).show();
+                refreshHome();
+            }
+            return;
+        }
         boolean eligible = CheckinStorage.isEligible(
                 QuestionStorage.isNaturalDayEnabled(this),
                 QuestionStorage.isCheckinEnabled(this),

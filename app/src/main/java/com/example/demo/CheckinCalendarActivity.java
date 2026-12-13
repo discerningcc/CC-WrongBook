@@ -546,15 +546,45 @@ public class CheckinCalendarActivity extends AppCompatActivity {
     private void showDetail(CheckinRecord rec) {
         String dateText = dateTextOf(rec);
         detailDateKey = rec.dateKey;
-        // 设置里没打开「允许删除打卡记录」时，这里只是只读详情
-        detailDialog = deleteAllowed()
-                ? AppDialog.confirm(this, dateText, detailMessage(rec),
-                        "关闭", "删除这条打卡", true, () -> confirmDelete(rec), null)
-                : AppDialog.info(this, dateText, detailMessage(rec));
+        // 今天是补记入口：打卡后又做了题，这里给一个「更新为 N 道」的动作
+        int done = QuestionStorage.getTodayDone(this);
+        boolean canUpdate = CheckinStorage.todayKey().equals(rec.dateKey)
+                && CheckinStorage.canUpdateDone(rec.done, done);
+
+        List<String> labels = new ArrayList<>();
+        List<Runnable> runs = new ArrayList<>();
+        List<Integer> styles = new ArrayList<>();
+        labels.add("关闭");
+        runs.add(null);
+        styles.add(AppDialog.STYLE_TERTIARY);
+        if (canUpdate) {
+            labels.add("更新为 " + done + " 道");
+            runs.add(() -> doUpdateDone(rec, done));
+            styles.add(AppDialog.STYLE_PRIMARY);
+        }
+        if (deleteAllowed()) {
+            labels.add("删除这条打卡");
+            runs.add(() -> confirmDelete(rec));
+            styles.add(AppDialog.STYLE_DANGER);
+        }
+        int[] styleArr = new int[styles.size()];
+        for (int i = 0; i < styleArr.length; i++) styleArr[i] = styles.get(i);
+        detailDialog = AppDialog.actions(this, dateText, detailMessage(rec),
+                labels.toArray(new String[0]), runs.toArray(new Runnable[0]), styleArr, null);
         detailDialog.setOnDismissListener(d -> {
             detailDialog = null;
             detailDateKey = null;
         });
+    }
+
+    /** 把今日这条记录的完成量补记到最新；只动 done 与 updatedAt */
+    private void doUpdateDone(CheckinRecord rec, int done) {
+        if (CheckinStorage.updateDone(this, rec.dateKey, done)) {
+            Toast.makeText(this, "已把今日打卡更新为 " + done + " 道", Toast.LENGTH_SHORT).show();
+            reloadRecords();
+            gateCache = todayGate();
+            render();
+        }
     }
 
     /** 删除开关：设置页「允许删除打卡记录」，默认关；单天删除与清空全部都归它管 */
@@ -621,8 +651,12 @@ public class CheckinCalendarActivity extends AppCompatActivity {
 
     private static String detailMessage(CheckinRecord rec) {
         String bankText = rec.bankName == null || rec.bankName.isEmpty() ? "—" : rec.bankName;
-        return goalTextOf(rec) + "\n打卡时间：" + SessionStorage.formatTime(rec.checkedAt)
-                + "\n题库：" + bankText;
+        String text = goalTextOf(rec) + "\n打卡时间：" + SessionStorage.formatTime(rec.checkedAt);
+        // 打卡后又补记过完成量：补一句更新时刻，打卡时间仍保留首次那次
+        if (rec.updatedAt > 0) {
+            text += "\n更新于：" + SessionStorage.formatTime(rec.updatedAt);
+        }
+        return text + "\n题库：" + bankText;
     }
 
     private static String dateKeyOf(int y, int m, int d) {

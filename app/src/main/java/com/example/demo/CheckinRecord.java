@@ -18,6 +18,8 @@ public class CheckinRecord implements Serializable {
     public int budget;
     /** 打卡时刻 */
     public long checkedAt;
+    /** 最后一次「打卡后继续做题、把完成量补记进来」的时刻；0 表示没更新过 */
+    public long updatedAt;
     /** 打卡时题库名快照 */
     public String bankName;
 

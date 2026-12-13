@@ -1,5 +1,7 @@
 package com.example.demo;
 
+import com.google.gson.Gson;
+
 import org.junit.Test;
 
 import java.util.Calendar;
@@ -69,6 +71,42 @@ public class CheckinStorageTest {
     @Test
     public void eligible_unlimited_stillDue_false() {
         assertFalse(CheckinStorage.isEligible(true, true, false, 0, 3, 2, false));
+    }
+
+    // ---------- 打卡后补记完成量 ----------
+
+    @Test
+    public void canUpdateDone_moreThanRecorded_true() {
+        assertTrue(CheckinStorage.canUpdateDone(40, 41));
+        assertTrue(CheckinStorage.canUpdateDone(0, 1));
+        assertTrue(CheckinStorage.canUpdateDone(38, 54));
+    }
+
+    @Test
+    public void canUpdateDone_sameOrLess_false() {
+        assertFalse(CheckinStorage.canUpdateDone(40, 40));
+        assertFalse(CheckinStorage.canUpdateDone(54, 40));
+        assertFalse(CheckinStorage.canUpdateDone(0, 0));
+        assertFalse(CheckinStorage.canUpdateDone(10, -3));
+    }
+
+    @Test
+    public void record_updatedAtSurvivesGsonRoundTrip() {
+        CheckinRecord r = record("2026-12-13", 54, 20, 1765612800000L);
+        r.updatedAt = 1765616400000L;
+        CheckinRecord back = new Gson().fromJson(new Gson().toJson(r), CheckinRecord.class);
+        assertEquals(1765616400000L, back.updatedAt);
+        assertEquals(1765612800000L, back.checkedAt);
+        assertEquals(54, back.done);
+    }
+
+    @Test
+    public void record_oldJsonWithoutUpdatedAt_defaultsToZero() {
+        String old = "{\"dateKey\":\"2026-12-12\",\"dayStart\":1765555200000,"
+                + "\"done\":38,\"budget\":20,\"checkedAt\":1765558800000,\"bankName\":\"数学\"}";
+        CheckinRecord back = new Gson().fromJson(old, CheckinRecord.class);
+        assertEquals(0L, back.updatedAt);
+        assertEquals(38, back.done);
     }
 
     // ---------- 连续天数 ----------

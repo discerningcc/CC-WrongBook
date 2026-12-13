@@ -15,17 +15,34 @@ import java.util.UUID;
 
 public class ImageUtils {
 
-    /** 落盘图片长边上限（px）；超过则等比缩小 */
-    public static final int MAX_LONG_EDGE = 1600;
-    /** JPEG 压缩质量 */
-    private static final int JPEG_QUALITY = 88;
+    // 落盘尺寸与 JPEG 质量不再写死在这里，统一由设置里的「导入画质」三档决定，见 ImageQuality。
 
     /**
-     * 把相册 Uri 图片存入应用私有目录：先按 EXIF 方向转正，再采样解码到长边上限内，JPEG 重编码；
+     * 把相册 Uri 图片存入应用私有目录，落盘规格由设置里的「导入画质」档决定：
+     * 原图档在「JPEG 源 + 无旋转标记 + 尺寸不超上限」时直接原字节直存（零重编码）；
+     * 其余情况按 EXIF 转正、采样解码到该档长边上限、按该档质量重编码。
      * 解码失败时回退原始字节流直存，不阻断选图。返回私有目录绝对路径。
      */
     public static String saveImageToPrivate(Context context, Uri uri) throws Exception {
-        Bitmap bmp = decodeScaled(context, uri, MAX_LONG_EDGE);
+        int quality = SettingsActivity.getImageQuality(context);
+        int cap = ImageQuality.maxLongEdge(quality);
+        if (ImageQuality.preferRawCopy(quality)
+                && isJpeg(context, uri)
+                && !ExifOrientation.needsTransform(readOrientationTag(context, uri))
+                && fitsWithin(context, uri, cap)) {
+            File dir = context.getDir("images", Context.MODE_PRIVATE);
+            File rawFile = new File(dir, UUID.randomUUID().toString() + ".jpg");
+            try {
+                copyRaw(context, uri, rawFile);
+            } catch (Exception e) {
+                //noinspection ResultOfMethodCallIgnored
+                rawFile.delete();
+                throw e;
+            }
+            return rawFile.getAbsolutePath();
+        }
+
+        Bitmap bmp = decodeScaled(context, uri, cap, ImageQuality.deepColor(quality));
         if (bmp == null) {
             File dir = context.getDir("images", Context.MODE_PRIVATE);
             File outFile = new File(dir, UUID.randomUUID().toString() + ".jpg");
@@ -33,7 +50,7 @@ public class ImageUtils {
             return outFile.getAbsolutePath();
         }
         try {
-            return writeJpegToPrivate(context, bmp);
+            return writeJpegToPrivate(context, bmp, ImageQuality.jpegQuality(quality));
         } finally {
             bmp.recycle();
         }
@@ -44,12 +61,18 @@ public class ImageUtils {
      * 只新写文件、不覆盖任何既有图，调用方按「新文件 + 更新引用」处理；失败时删除半成品。
      */
     public static String writeJpegToPrivate(Context context, Bitmap bmp) throws Exception {
+        return writeJpegToPrivate(context, bmp,
+                ImageQuality.jpegQuality(SettingsActivity.getImageQuality(context)));
+    }
+
+    /** 按指定质量编码落盘；调用方通常来自「导入画质」档，编辑/拼接也走档位质量 */
+    private static String writeJpegToPrivate(Context context, Bitmap bmp, int jpegQuality) throws Exception {
         if (bmp == null) throw new Exception("图片为空");
         File dir = context.getDir("images", Context.MODE_PRIVATE);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("图片目录不可用");
         File outFile = new File(dir, UUID.randomUUID().toString() + ".jpg");
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
-            if (!bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)) {
+            if (!bmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality, fos)) {
                 throw new Exception("图片编码失败");
             }
             fos.flush();
@@ -92,8 +115,11 @@ public class ImageUtils {
         File dir = new File(context.getCacheDir(), subDir);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("缓存目录不可用");
         File outFile = new File(dir, UUID.randomUUID().toString() + ".jpg");
+        // 中间结果不按档位降质量（标准档 88 会把编辑态又压一遍），至少 92
+        int quality = Math.max(92,
+                ImageQuality.jpegQuality(SettingsActivity.getImageQuality(context)));
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
-            if (!bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)) {
+            if (!bmp.compress(Bitmap.CompressFormat.JPEG, quality, fos)) {
                 throw new Exception("图片编码失败");
             }
             fos.flush();
@@ -139,8 +165,8 @@ public class ImageUtils {
         }
     }
 
-    /** 采样解码并等比缩放到 longEdge 以内；文件缺失/解码失败/OOM 返回 null。 */
-    private static Bitmap decodeScaled(Context context, Uri uri, int longEdge) {
+    /** 采样解码并等比缩放到 longEdge 以内；deepColor 为真时保留 24 位色。文件缺失/解码失败/OOM 返回 null。 */
+    private static Bitmap decodeScaled(Context context, Uri uri, int longEdge, boolean deepColor) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         InputStream is = null;
@@ -163,7 +189,7 @@ public class ImageUtils {
 
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inSampleSize = sample;
-        opts.inPreferredConfig = Bitmap.Config.RGB_565;
+        opts.inPreferredConfig = deepColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
 
         Bitmap decoded;
         try {
@@ -256,6 +282,44 @@ public class ImageUtils {
         } catch (OutOfMemoryError e) {
             return null;
         }
+    }
+
+    /** 源是不是 JPEG：优先看 MIME，拿不到时看文件头 SOI，避免把 PNG/HEIC 裸存成 .jpg */
+    private static boolean isJpeg(Context context, Uri uri) {
+        try {
+            String type = context.getContentResolver().getType(uri);
+            if (type != null) return "image/jpeg".equalsIgnoreCase(type);
+        } catch (Exception ignored) {
+        }
+        InputStream is = null;
+        try {
+            is = context.getContentResolver().openInputStream(uri);
+            if (is == null) return false;
+            byte[] head = new byte[2];
+            return is.read(head) == 2 && (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            closeQuietly(is);
+        }
+    }
+
+    /** 只读头判断长边是否不超上限，不解码像素 */
+    private static boolean fitsWithin(Context context, Uri uri, int cap) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        InputStream is = null;
+        try {
+            is = context.getContentResolver().openInputStream(uri);
+            if (is == null) return false;
+            BitmapFactory.decodeStream(is, null, bounds);
+        } catch (Exception e) {
+            return false;
+        } finally {
+            closeQuietly(is);
+        }
+        return bounds.outWidth > 0 && bounds.outHeight > 0
+                && Math.max(bounds.outWidth, bounds.outHeight) <= cap;
     }
 
     /** 回退：原始字节流直存。 */

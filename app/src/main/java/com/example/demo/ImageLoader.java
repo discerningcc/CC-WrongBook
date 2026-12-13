@@ -724,11 +724,17 @@ public final class ImageLoader {
 
         int want = Math.max(1, wantPx);
         int sample = 1;
-        while (Math.max(w, h) / (sample * 2) >= want) sample *= 2;
+        if (want >= 2000) {
+            // 全屏看图：保证解码结果长边不超过 want，原图档 4096 的图也不会整张进内存
+            while (Math.max(w, h) / sample > want) sample *= 2;
+        } else {
+            while (Math.max(w, h) / (sample * 2) >= want) sample *= 2;
+        }
 
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inSampleSize = sample;
-        opts.inPreferredConfig = Bitmap.Config.RGB_565;
+        // 全屏与内联大图保留 24 位色，避免落盘高清图在这里又被降到 16 位
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
 
         try {
             return BitmapFactory.decodeFile(src.getAbsolutePath(), opts);

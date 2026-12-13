@@ -44,6 +44,8 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_DUE_CHART_MODE = "due_chart_mode";
     /** 复习节奏：0 = 连续答对优先（默认），1 = 等级优先（旧版节奏），见 {@link ReviewSchedule} */
     public static final String KEY_SCHEDULE_MODE = "schedule_mode";
+    /** 导入画质：0 标准 / 1 高清（默认）/ 2 原图，见 {@link ImageQuality} */
+    public static final String KEY_IMAGE_QUALITY = "image_quality";
 
     /** 设置项的存储位置，编辑页等别处读同一份 */
     private static final String SP_SETTINGS = "settings";
@@ -61,6 +63,18 @@ public class SettingsActivity extends AppCompatActivity {
         context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
                 .edit().putInt(KEY_SCHEDULE_MODE, value).apply();
         ReviewSchedule.setMode(value);
+    }
+
+    /** 导入画质档（标准/高清/原图），非法值按默认高清处理 */
+    public static int getImageQuality(android.content.Context context) {
+        return ImageQuality.normalize(context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getInt(KEY_IMAGE_QUALITY, ImageQuality.DEFAULT));
+    }
+
+    /** 写导入画质档；只影响之后新导入的图，不改已有图片 */
+    public static void setImageQuality(android.content.Context context, int quality) {
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putInt(KEY_IMAGE_QUALITY, ImageQuality.normalize(quality)).apply();
     }
 
     /** 主页柱图开关 */
@@ -317,6 +331,11 @@ public class SettingsActivity extends AppCompatActivity {
 
         budgetController.restore(savedInstanceState, this, () -> refreshBudgetRow(budgetRow));
 
+        // 导入画质：点一下弹「标准 / 高清 / 原图」三选，只影响以后新导入的图
+        View qualityRow = findViewById(R.id.row_image_quality);
+        refreshImageQualityRow();
+        qualityRow.setOnClickListener(v -> showImageQualityDialog());
+
         // 复习节奏：点一下弹「越熟越少复习 / 熟练后 30 天左右抽查」两选
         View scheduleRow = findViewById(R.id.row_schedule);
         refreshScheduleRow();
@@ -420,6 +439,37 @@ public class SettingsActivity extends AppCompatActivity {
         boolean levelMode = getScheduleMode(this) == ReviewSchedule.MODE_LEVEL;
         row.setText(levelMode ? "S 级题怎么复习：30 天左右抽查（点此修改）"
                 : "S 级题怎么复习：越熟越少（点此修改）");
+    }
+
+    /** 导入画质行：标题写当前档，副标题写这档的实际代价 */
+    private void refreshImageQualityRow() {
+        int quality = getImageQuality(this);
+        TextView row = findViewById(R.id.tv_image_quality_row);
+        TextView hint = findViewById(R.id.tv_image_quality_hint);
+        row.setText("导入画质：" + ImageQuality.label(quality) + "（点此修改）");
+        hint.setText(ImageQuality.hint(quality));
+    }
+
+    /** 三选弹窗：当前档高亮为主按钮，其余次级；选中即落盘并刷新这一行 */
+    private void showImageQualityDialog() {
+        int cur = getImageQuality(this);
+        int[] options = {ImageQuality.STANDARD, ImageQuality.HIGH, ImageQuality.ORIGINAL};
+        String[] labels = new String[options.length];
+        Runnable[] runs = new Runnable[options.length];
+        int[] styles = new int[options.length];
+        for (int i = 0; i < options.length; i++) {
+            final int quality = options[i];
+            labels[i] = ImageQuality.label(quality);
+            runs[i] = () -> {
+                setImageQuality(this, quality);
+                refreshImageQualityRow();
+            };
+            styles[i] = quality == cur ? AppDialog.STYLE_PRIMARY : AppDialog.STYLE_SECONDARY;
+        }
+        AppDialog.actions(this, "导入画质",
+                "只影响之后新导入的图；已经存进来的图片不会跟着变清晰。"
+                        + "\n三档的实际尺寸与体积见设置页说明。",
+                labels, runs, styles, null);
     }
 
     @Override

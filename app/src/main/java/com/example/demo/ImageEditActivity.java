@@ -176,8 +176,10 @@ public class ImageEditActivity extends AppCompatActivity {
             return;
         }
         loading.setVisibility(View.VISIBLE);
+        // 编辑解码上限跟随「导入画质」档：高清/原图档不能在这里又被压回 1600
+        final int cap = ImageQuality.maxLongEdge(SettingsActivity.getImageQuality(this));
         BG.execute(() -> {
-            Bitmap bmp = ImageUtils.decodeFileScaled(new File(path), ImageUtils.MAX_LONG_EDGE);
+            Bitmap bmp = ImageUtils.decodeFileScaled(new File(path), cap);
             runOnUiThread(() -> {
                 loading.setVisibility(View.GONE);
                 if (isFinishing() || isDestroyed()) {

@@ -684,6 +684,43 @@
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
+        <!-- 卡片：导入画质（标准 / 高清 / 原图，只影响以后新导入的图） -->
+        <androidx.cardview.widget.CardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/home_card_margin"
+            app:cardBackgroundColor="@color/home_card"
+            app:cardCornerRadius="@dimen/home_card_corner">
+
+            <LinearLayout
+                android:id="@+id/row_image_quality"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="@dimen/home_info_padding"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground">
+
+                <TextView
+                    android:id="@+id/tv_image_quality_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="导入画质：高清（点此修改）"
+                    android:textSize="@dimen/text_size_emphasis"
+                    android:textColor="@color/text_primary" />
+
+                <TextView
+                    android:id="@+id/tv_image_quality_hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="长边 2560，平板全屏 1:1，体积约为标准的 2-3 倍"
+                    android:textSize="@dimen/text_size_caption"
+                    android:textColor="@color/text_secondary" />
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
         <!-- 卡片：允许删除打卡记录（默认关；单天删除与清空全部都由它控制） -->
         <androidx.cardview.widget.CardView
             android:layout_width="match_parent"

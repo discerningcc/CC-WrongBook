@@ -47,6 +47,9 @@ public class SettingsActivity extends AppCompatActivity {
     /** 导入画质：0 标准 / 1 高清（默认）/ 2 原图，见 {@link ImageQuality} */
     public static final String KEY_IMAGE_QUALITY = "image_quality";
 
+    /** 导入画质弹窗是否开着，供旋转重建后重弹 */
+    private static final String KEY_IMAGE_QUALITY_DIALOG_OPEN = "image_quality_dialog_open";
+
     /** 设置项的存储位置，编辑页等别处读同一份 */
     private static final String SP_SETTINGS = "settings";
 
@@ -183,6 +186,8 @@ public class SettingsActivity extends AppCompatActivity {
     private final ScheduleDialogController scheduleController = new ScheduleDialogController();
     /** 程序化刷新开关时屏蔽监听回写，避免禁用态误落盘 */
     private boolean refreshingCheckin = false;
+    /** 导入画质弹窗开着没关，旋转重建后据此重弹 */
+    private boolean imageQualityOpen = false;
     /** 去白边留白两条滑杆：裁剪框 / 列表缩略图，各自独立存盘 */
     private SeekBar seekTrimCrop;
     private SeekBar seekTrimThumb;
@@ -335,6 +340,11 @@ public class SettingsActivity extends AppCompatActivity {
         View qualityRow = findViewById(R.id.row_image_quality);
         refreshImageQualityRow();
         qualityRow.setOnClickListener(v -> showImageQualityDialog());
+        // 系统重建（旋转等）时若弹窗原来开着，按当时档位重弹
+        if (savedInstanceState != null
+                && savedInstanceState.getBoolean(KEY_IMAGE_QUALITY_DIALOG_OPEN, false)) {
+            showImageQualityDialog();
+        }
 
         // 复习节奏：点一下弹「越熟越少复习 / 熟练后 30 天左右抽查」两选
         View scheduleRow = findViewById(R.id.row_schedule);
@@ -470,7 +480,9 @@ public class SettingsActivity extends AppCompatActivity {
         AppDialog.actions(this, "导入画质",
                 "只影响之后新导入的图；已经存进来的图片不会跟着变清晰。"
                         + "\n三档的实际尺寸与体积见设置页说明。",
-                labels, runs, styles, null);
+                labels, runs, styles, null)
+                .setOnDismissListener(d -> imageQualityOpen = false);
+        imageQualityOpen = true;
     }
 
     @Override
@@ -478,6 +490,7 @@ public class SettingsActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         budgetController.saveInstanceState(outState);
         scheduleController.saveInstanceState(outState);
+        outState.putBoolean(KEY_IMAGE_QUALITY_DIALOG_OPEN, imageQualityOpen);
     }
 
     private void applySwitchState(Switch switchView, boolean isChecked, boolean enabled) {

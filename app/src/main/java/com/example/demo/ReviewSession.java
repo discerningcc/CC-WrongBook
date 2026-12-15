@@ -171,6 +171,27 @@ public class ReviewSession implements Serializable {
         return r;
     }
 
+    /**
+     * 还能重做的跳过题数（按题去重，与 uniqueStats 同口径）。
+     * 题已被删除的跳过不算：那道题在题库里已经不存在，再给「重做跳过」入口只会被立刻又跳过一遍。
+     */
+    public int redoableSkipCount(java.util.function.Predicate<String> stillExists) {
+        Map<String, String> best = new LinkedHashMap<>();
+        if (items != null) {
+            for (Item it : items) {
+                if (it.questionId == null) continue;
+                best.put(it.questionId, betterResult(best.get(it.questionId), it.result));
+            }
+        }
+        int n = 0;
+        for (Map.Entry<String, String> e : best.entrySet()) {
+            if (!RESULT_SKIP.equals(e.getValue())) continue;
+            if (stillExists != null && !stillExists.test(e.getKey())) continue;
+            n++;
+        }
+        return n;
+    }
+
     private static String betterResult(String a, String b) {
         if (b == null) return a;
         if (a == null) return b;

@@ -555,8 +555,16 @@ public class ReviewActivity extends AppCompatActivity {
     private void showCurrentQuestion() {
         if (session == null) return;
         int skippedExcluded = 0;   // 连续跳过的已斩题数，跳完再提示一次，避免连弹
+        boolean passedClosed = false;   // 越过已收尾条目后需要落一次断点，避免每题写一遍
         while (session.currentIndex < session.items.size()) {
             ReviewSession.Item item = session.items.get(session.currentIndex);
+            // 已出结果的条目就是已收尾的：「重做跳过」会把 currentIndex 退回第一条跳过题，
+            // 从那里往后扫时不能把已经做过的题再放一遍，一律越过（结果原样保留）
+            if (item.result != null) {
+                session.currentIndex++;
+                passedClosed = true;
+                continue;
+            }
             Question q = QuestionStorage.findById(this, item.questionId);
             if (q != null) {
                 if (!ReviewSession.skipBecauseExcluded(q.excluded, item.answeredAt > 0)) {
@@ -566,6 +574,7 @@ public class ReviewActivity extends AppCompatActivity {
                                 : "已跳过 " + skippedExcluded + " 道已斩的题",
                                 Toast.LENGTH_SHORT).show();
                     }
+                    if (passedClosed) persistSession();
                     renderQuestion(q);
                     return;
                 }
@@ -588,6 +597,7 @@ public class ReviewActivity extends AppCompatActivity {
             session.currentIndex++;
             persistSession();
         }
+        if (passedClosed) persistSession();
         finishSession();
     }
 
@@ -1609,7 +1619,8 @@ public class ReviewActivity extends AppCompatActivity {
      */
     private void promptFinish() {
         if (session == null || finishStatsText == null) return;
-        int skip = session.uniqueStats()[3];
+        // 只算还能重做的跳过题：被删除的题已经不在题库里，点了「重做跳过」也只会被立刻再跳过一次
+        int skip = session.redoableSkipCount(id -> QuestionStorage.findById(this, id) != null);
         int budget = QuestionStorage.getDailyBudget(this);
         int dueLeft = QuestionStorage.getTodayReview(this).size();
         List<String> labels = new ArrayList<>();
@@ -1639,11 +1650,12 @@ public class ReviewActivity extends AppCompatActivity {
         int firstIdx = -1;
         for (int i = 0; i < session.items.size(); i++) {
             ReviewSession.Item it = session.items.get(i);
-            if (ReviewSession.RESULT_SKIP.equals(it.result)) {
-                it.result = null;
-                it.answeredAt = 0;
-                if (firstIdx < 0) firstIdx = i;
-            }
+            if (!ReviewSession.RESULT_SKIP.equals(it.result)) continue;
+            // 题目已被删除：清回未答也只会被立刻再判一次跳过，留在原处不再参与重做
+            if (QuestionStorage.findById(this, it.questionId) == null) continue;
+            it.result = null;
+            it.answeredAt = 0;
+            if (firstIdx < 0) firstIdx = i;
         }
         if (firstIdx < 0) return;
 

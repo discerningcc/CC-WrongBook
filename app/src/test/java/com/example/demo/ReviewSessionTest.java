@@ -198,6 +198,28 @@ public class ReviewSessionTest {
     }
 
     @Test
+    public void redoableSkipCount_countsOnlySkipsStillInBank() {
+        ReviewSession s = session(
+                item("live", ReviewSession.RESULT_SKIP, 1),
+                item("deleted", ReviewSession.RESULT_SKIP, 2),
+                item("know", ReviewSession.RESULT_KNOW, 3),
+                // 跳过之后又做到记得：按最优归属不算跳过，也不该再提示重做
+                item("later", ReviewSession.RESULT_SKIP, 4),
+                item("later", ReviewSession.RESULT_KNOW, 5));
+        assertEquals(1, s.redoableSkipCount(id -> !"deleted".equals(id)));
+        // 题库里都还在时与 uniqueStats 跳过数同口径
+        assertEquals(2, s.redoableSkipCount(id -> true));
+    }
+
+    @Test
+    public void redoableSkipCount_zeroWhenOnlyDeletedSkips() {
+        ReviewSession s = session(item("gone", ReviewSession.RESULT_SKIP, 1));
+        assertEquals(0, s.redoableSkipCount(id -> false));
+        // 不传过滤时只按结果统计，保持旧口径
+        assertEquals(1, s.redoableSkipCount(null));
+    }
+
+    @Test
     public void isFinished_onlyFinishedStatusCounts() {
         ReviewSession active = session(item("q1", ReviewSession.RESULT_KNOW, 1));
         active.status = ReviewSession.STATUS_ACTIVE;

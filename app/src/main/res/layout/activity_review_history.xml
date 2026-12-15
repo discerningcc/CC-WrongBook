@@ -23,20 +23,42 @@
 
     </LinearLayout>
 
-    <ScrollView
-        android:id="@+id/history_scroll"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:fillViewport="true">
+        android:layout_weight="1">
 
-        <LinearLayout
-            android:id="@+id/history_container"
+        <ScrollView
+            android:id="@+id/history_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:id="@+id/history_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:paddingBottom="20dp" />
+
+        </ScrollView>
+
+        <!-- 吸顶日期条：日期分组滚出屏幕后浮在列表顶部，随滚动更新；不透明底色盖住下方卡片 -->
+        <TextView
+            android:id="@+id/history_sticky_header"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingBottom="20dp" />
+            android:background="@color/page_bg"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="6dp"
+            android:textSize="@dimen/text_size_body"
+            android:textColor="@color/text_hint"
+            android:visibility="gone" />
 
-    </ScrollView>
+    </FrameLayout>
 
 </LinearLayout>

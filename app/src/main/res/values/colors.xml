@@ -54,6 +54,11 @@
     <color name="state_warn_bg">#FFF7E6</color>
     <color name="state_danger">#FF4D4F</color>
     <color name="state_danger_text">#CF1322</color>
+    <!-- 语义浅底：复习记录等处的「记得/模糊/不会」小标 -->
+    <color name="state_success_bg">#F0F9EB</color>
+    <color name="state_danger_bg">#FFF1F0</color>
+    <!-- 中性小标底：跳过/未答 -->
+    <color name="pill_neutral_bg">#F2F2F2</color>
 
     <!-- 弹窗次要按钮底色：浅蓝灰，配主色文字 -->
     <color name="dialog_secondary_bg">#E9EEF6</color>

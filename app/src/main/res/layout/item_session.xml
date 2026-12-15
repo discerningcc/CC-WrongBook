@@ -24,6 +24,16 @@
             android:textColor="@color/text_primary" />
 
         <ImageView
+            android:id="@+id/iv_session_more"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginRight="6dp"
+            android:padding="2dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_more"
+            android:contentDescription="@null" />
+
+        <ImageView
             android:id="@+id/iv_session_chevron"
             android:layout_width="16dp"
             android:layout_height="16dp"
@@ -47,6 +57,21 @@
         android:layout_marginTop="4dp"
         android:textSize="@dimen/text_size_caption"
         android:textColor="@color/text_hint" />
+
+    <TextView
+        android:id="@+id/tv_session_continue"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_continue_btn"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:text="继续复习"
+        android:textSize="@dimen/text_size_caption"
+        android:textColor="@color/action_primary"
+        android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/session_questions"

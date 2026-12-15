@@ -37,6 +37,15 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private static final String KEY_EXPANDED_SESSIONS = "expanded_sessions";
     private static final String KEY_PENDING_DELETE = "pending_delete_session_id";
     private static final String KEY_SCROLL_Y = "history_scroll_y";
+    private static final String KEY_FILTER_INDEX = "history_filter_index";
+    private static final String KEY_ONLY_BANK = "history_only_bank";
+    private static final String KEY_UNDO_SESSION = "history_undo_session";
+
+    /** 筛选胶囊：0 号「全部」，其余按会话里是否出现过该结果命中 */
+    private static final String[] FILTER_LABELS = {"全部", "不会", "模糊", "跳过", "未答"};
+    private static final int FILTER_ALL = 0;
+    /** 删除后撤销条的可撤销时间 */
+    private static final long UNDO_WINDOW_MS = 8000L;
 
     private LinearLayout container;
     private View scroll;
@@ -57,6 +66,19 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /** 重建后待恢复的滚动位置比例；只恢复一次 */
     private float pendingScrollRatio;
 
+    // 筛选：单选胶囊 + 「仅当前题库」开关，都随旋转留存
+    private int filterIndex = FILTER_ALL;
+    private boolean onlyCurrentBank;
+    private final TextView[] filterChips = new TextView[FILTER_LABELS.length];
+    private TextView bankChip;
+
+    // 删除后的撤销条：8 秒内点「撤销」把整条会话原样写回
+    private LinearLayout undoBar;
+    private TextView undoText;
+    private ReviewSession undoSession;
+    private ReviewSession restoreUndoSession;
+    private final Runnable hideUndoRunnable = this::clearUndo;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -74,8 +96,23 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             if (sessions != null) expandedSessions.addAll(sessions);
             restoreDeleteId = savedInstanceState.getString(KEY_PENDING_DELETE);
             pendingScrollRatio = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
+            filterIndex = savedInstanceState.getInt(KEY_FILTER_INDEX, FILTER_ALL);
+            onlyCurrentBank = savedInstanceState.getBoolean(KEY_ONLY_BANK, false);
+            Object undone = savedInstanceState.getSerializable(KEY_UNDO_SESSION);
+            if (undone instanceof ReviewSession) restoreUndoSession = (ReviewSession) undone;
         }
+        if (filterIndex < 0 || filterIndex >= FILTER_LABELS.length) filterIndex = FILTER_ALL;
+        buildFilterChips(findViewById(R.id.history_filter_row));
+        styleFilterChips();
+        undoBar = findViewById(R.id.history_undo_bar);
+        undoText = findViewById(R.id.history_undo_text);
+        findViewById(R.id.history_undo_action).setOnClickListener(v -> undoDelete());
         loadData();
+        // 旋转重建时撤销条跟着回来，剩下多少秒继续倒数（简单起见按整段重新计时）
+        if (restoreUndoSession != null) {
+            showUndoBar(restoreUndoSession);
+            restoreUndoSession = null;
+        }
     }
 
     @Override
@@ -98,6 +135,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         outState.putStringArrayList(KEY_EXPANDED_DAYS, new ArrayList<>(expandedDays));
         outState.putStringArrayList(KEY_EXPANDED_SESSIONS, new ArrayList<>(expandedSessions));
         outState.putString(KEY_PENDING_DELETE, restoreDeleteId);
+        outState.putInt(KEY_FILTER_INDEX, filterIndex);
+        outState.putBoolean(KEY_ONLY_BANK, onlyCurrentBank);
+        if (undoSession != null) outState.putSerializable(KEY_UNDO_SESSION, undoSession);
         ScrollMemory.save(outState, KEY_SCROLL_Y, scroll);
     }
 
@@ -142,24 +182,36 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         stickyTexts.clear();
         if (stickyHeader != null) stickyHeader.setVisibility(View.GONE);
 
-        List<ReviewSession> list = SessionStorage.loadAll(this);
-        Collections.sort(list, (a, b) -> Long.compare(b.startTime, a.startTime));
+        String currentBankId = QuestionStorage.getCurrentBankId(this);
+        List<ReviewSession> list = new ArrayList<>();
+        List<ReviewSession> active = new ArrayList<>();
+        int rawCount = 0;
+        for (ReviewSession s : SessionStorage.loadAll(this)) {
+            rawCount++;
+            if (onlyCurrentBank && (s.bankId == null || !s.bankId.equals(currentBankId))) continue;
+            if (!matchesFilter(s)) continue;
+            if (ReviewSession.STATUS_ACTIVE.equals(s.status)) active.add(s);
+            else list.add(s);
+        }
+        java.util.Comparator<ReviewSession> byStartDesc = (a, b) -> Long.compare(b.startTime, a.startTime);
+        Collections.sort(list, byStartDesc);
+        Collections.sort(active, byStartDesc);
 
-        if (list.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText("暂无复习记录\n\n完成一次复习，或中途退出复习后，这里会留下足迹");
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_PX,
-                    getResources().getDimension(R.dimen.text_size_body));
-            empty.setTextColor(getColor(R.color.text_hint));
-            empty.setGravity(android.view.Gravity.CENTER);
-            // 空态文案的上边距：手机上顶栏已经很高，64dp 会显得中间空一大片，收到 32dp
-            int emptyTop = getResources().getConfiguration().screenWidthDp < 600 ? 32 : 64;
-            empty.setPadding(dp(24), dp(emptyTop), dp(24), dp(24));
-            container.addView(empty);
+        if (list.isEmpty() && active.isEmpty()) {
+            String emptyText = rawCount == 0
+                    ? "暂无复习记录\n\n完成一次复习，或中途退出复习后，这里会留下足迹"
+                    : "没有符合条件的记录\n\n换个筛选条件，或点「全部」看所有记录";
+            addEmptyState(emptyText);
             return;
         }
 
         LayoutInflater inflater = LayoutInflater.from(this);
+
+        // 进行中的会话永远置顶，别让今天的记录把它压到看不见
+        if (!active.isEmpty()) {
+            addTextHeader("进行中");
+            for (ReviewSession s : active) createSessionCard(inflater, s, container);
+        }
 
         // 每个自然日有多少条，折叠标题要显示
         Map<Long, Integer> countPerDay = new HashMap<>();
@@ -202,6 +254,128 @@ public class ReviewHistoryActivity extends AppCompatActivity {
 
         // 铺完后算一次吸顶条：刚进来时第一条日期头还完整可见，吸顶条应是隐藏的
         container.post(this::updateStickyHeader);
+    }
+
+    /** 空态文案：筛选没命中时也给一条出路，别只说「暂无」 */
+    private void addEmptyState(String text) {
+        TextView empty = new TextView(this);
+        empty.setText(text);
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                getResources().getDimension(R.dimen.text_size_body));
+        empty.setTextColor(getColor(R.color.text_hint));
+        empty.setGravity(android.view.Gravity.CENTER);
+        // 空态文案的上边距：手机上顶栏已经很高，64dp 会显得中间空一大片，收到 32dp
+        int emptyTop = getResources().getConfiguration().screenWidthDp < 600 ? 32 : 64;
+        empty.setPadding(dp(24), dp(emptyTop), dp(24), dp(24));
+        container.addView(empty);
+    }
+
+    /** 当前筛选项是否命中这条会话：看它有没有出现过该结果 */
+    private boolean matchesFilter(ReviewSession s) {
+        switch (filterIndex) {
+            case 1:
+                return s.countOfResult(ReviewSession.RESULT_FORGET) > 0;
+            case 2:
+                return s.countOfResult(ReviewSession.RESULT_VAGUE) > 0;
+            case 3:
+                return s.skippedCount() > 0;
+            case 4:
+                return countUnanswered(s) > 0;
+            default:
+                return true;
+        }
+    }
+
+    /** 筛选条：五枚单选胶囊 + 一颗「仅本题库/全部题库」开关胶囊 */
+    private void buildFilterChips(LinearLayout row) {
+        if (row == null) return;
+        for (int i = 0; i < FILTER_LABELS.length; i++) {
+            final int index = i;
+            TextView chip = new TextView(this);
+            chip.setText(FILTER_LABELS[i]);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                    getResources().getDimension(R.dimen.text_size_caption));
+            chip.setGravity(android.view.Gravity.CENTER);
+            chip.setPadding(dp(14), dp(7), dp(14), dp(7));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(8));
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                filterIndex = index;
+                styleFilterChips();
+                reloadFromTop();
+            });
+            filterChips[i] = chip;
+            row.addView(chip);
+        }
+
+        bankChip = new TextView(this);
+        bankChip.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                getResources().getDimension(R.dimen.text_size_caption));
+        bankChip.setGravity(android.view.Gravity.CENTER);
+        bankChip.setPadding(dp(14), dp(7), dp(14), dp(7));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart(dp(8));
+        bankChip.setLayoutParams(lp);
+        bankChip.setOnClickListener(v -> {
+            onlyCurrentBank = !onlyCurrentBank;
+            styleFilterChips();
+            reloadFromTop();
+        });
+        row.addView(bankChip);
+    }
+
+    private void styleFilterChips() {
+        for (int i = 0; i < filterChips.length; i++) {
+            TextView chip = filterChips[i];
+            if (chip == null) continue;
+            boolean on = i == filterIndex;
+            chip.setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
+            chip.setTextColor(on ? getColor(R.color.white) : getColor(R.color.text_secondary));
+        }
+        if (bankChip != null) {
+            bankChip.setText(onlyCurrentBank ? "仅本题库" : "全部题库");
+            bankChip.setBackgroundResource(onlyCurrentBank ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
+            bankChip.setTextColor(onlyCurrentBank ? getColor(R.color.white) : getColor(R.color.text_secondary));
+        }
+    }
+
+    /** 换筛选后回到顶部，否则还停在原来的滚动位置会看着像是没生效 */
+    private void reloadFromTop() {
+        loadData();
+        scroll.scrollTo(0, 0);
+        container.post(this::updateStickyHeader);
+    }
+
+    /** 删除后的撤销条：显示 8 秒，过期自动收起 */
+    private void showUndoBar(ReviewSession s) {
+        if (undoBar == null || s == null) return;
+        undoSession = s;
+        undoText.setText("已删除 " + SessionStorage.formatTime(s.startTime) + " 的记录");
+        undoBar.setVisibility(View.VISIBLE);
+        undoBar.removeCallbacks(hideUndoRunnable);
+        undoBar.postDelayed(hideUndoRunnable, UNDO_WINDOW_MS);
+    }
+
+    private void clearUndo() {
+        undoSession = null;
+        if (undoBar != null) {
+            undoBar.removeCallbacks(hideUndoRunnable);
+            undoBar.setVisibility(View.GONE);
+        }
+    }
+
+    /** 撤销删除：把整条会话原样写回（文件名按字段重算，还是原来那个名字） */
+    private void undoDelete() {
+        ReviewSession s = undoSession;
+        if (s == null) return;
+        clearUndo();
+        SessionStorage.save(this, s);
+        SessionStorage.flush(this);   // 恢复要立刻看得见，等写盘落地再铺列表
+        loadData();
+        Toast.makeText(this, "记录已恢复", Toast.LENGTH_SHORT).show();
     }
 
     /**
@@ -291,8 +465,16 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         return body;
     }
 
-    /** 最近 7 天的日期头：浅灰小字，自己就是 container 的直接子 View */
+    /** 最近 7 天的日期头：浅灰小字 */
     private void createHeader(String text) {
+        TextView tv = addTextHeader(text);
+        // 日期头参与吸顶
+        stickyAnchors.add(tv);
+        stickyTexts.add(text);
+    }
+
+    /** 不参与吸顶的分组标题（例如「进行中」） */
+    private TextView addTextHeader(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_PX,
@@ -300,8 +482,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         tv.setTextColor(getColor(R.color.text_hint));
         tv.setPadding(0, dp(18), 0, dp(6));
         container.addView(tv);
-        stickyAnchors.add(tv);
-        stickyTexts.add(text);
+        return tv;
     }
 
     /** 可点击行的按下反馈底（跟列表页一致） */
@@ -318,6 +499,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         TextView stats = card.findViewById(R.id.tv_session_stats);
         TextView bank = card.findViewById(R.id.tv_session_bank);
         ImageView chevron = card.findViewById(R.id.iv_session_chevron);
+        ImageView more = card.findViewById(R.id.iv_session_more);
+        TextView continueBtn = card.findViewById(R.id.tv_session_continue);
         LinearLayout questions = card.findViewById(R.id.session_questions);
 
         int total = s.originalTotal();
@@ -357,6 +540,36 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             showDeleteConfirm(s);
             return true;
         });
+
+        // 进行中的会话给一个显眼的「继续复习」，不用先去主页找入口
+        boolean isActive = ReviewSession.STATUS_ACTIVE.equals(s.status);
+        if (isActive) {
+            boolean sameBank = s.bankId != null && s.bankId.equals(QuestionStorage.getCurrentBankId(this));
+            continueBtn.setVisibility(View.VISIBLE);
+            continueBtn.setOnClickListener(v -> {
+                if (!sameBank) {
+                    Toast.makeText(this,
+                            "这条记录属于题库「" + s.bankName + "」，请先切换题库再继续",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                startActivity(new Intent(this, ReviewActivity.class));
+            });
+        } else {
+            continueBtn.setVisibility(View.GONE);
+        }
+
+        // 右上角 ⋯：可见的删除入口，顺带把「展开/收起」也放进来
+        if (more != null) {
+            more.setOnClickListener(v -> {
+                boolean expanded = questions.getVisibility() == View.VISIBLE;
+                String[] labels = {expanded ? "收起题目" : "查看题目", "删除这条记录"};
+                OptionMenuPopup.show(this, v, labels, -1, null, 140, 1, index -> {
+                    if (index == 0) card.performClick();
+                    else showDeleteConfirm(s);
+                });
+            });
+        }
 
         parent.addView(card);
         return card;
@@ -422,6 +635,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         Dialog dialog = AppDialog.confirm(this, "删除这条记录", "只删除复习足迹，不会删除题目。", "删除", true, () -> {
             SessionStorage.remove(this, s.id);
             loadData();
+            showUndoBar(s);
         });
         deleteDialog = dialog;
         deleteSessionId = s.id;

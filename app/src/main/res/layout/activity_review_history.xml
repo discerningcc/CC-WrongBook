@@ -23,6 +23,61 @@
 
     </LinearLayout>
 
+    <!-- 筛选条：全部 / 不会 / 模糊 / 跳过 / 未答 + 仅本题库；窄屏可横向滑动 -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/page_bg"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/history_filter_row"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="2dp" />
+
+    </HorizontalScrollView>
+
+    <!-- 删除后的撤销条：8 秒内可撤销，过期自动收起 -->
+    <LinearLayout
+        android:id="@+id/history_undo_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@color/dialog_secondary_bg"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/history_undo_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textSize="@dimen/text_size_caption"
+            android:textColor="@color/text_secondary" />
+
+        <TextView
+            android:id="@+id/history_undo_action"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingLeft="12dp"
+            android:paddingRight="4dp"
+            android:text="撤销"
+            android:textSize="@dimen/text_size_caption"
+            android:textStyle="bold"
+            android:textColor="@color/action_primary" />
+
+    </LinearLayout>
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

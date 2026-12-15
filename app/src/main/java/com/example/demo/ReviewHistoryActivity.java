@@ -34,6 +34,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /** 这个天数以内（含今天）的日期默认展开，更早的折叠 */
     private static final int EXPAND_DAYS = 7;
     private static final String KEY_EXPANDED_DAYS = "expanded_days";
+    /** 最近 7 天里被手动收起的日期（dayStart 字符串）；旋转重建后据此恢复 */
+    private static final String KEY_COLLAPSED_DAYS = "collapsed_days";
     private static final String KEY_EXPANDED_SESSIONS = "expanded_sessions";
     private static final String KEY_PENDING_DELETE = "pending_delete_session_id";
     private static final String KEY_SCROLL_Y = "history_scroll_y";
@@ -56,6 +58,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private final List<String> stickyTexts = new ArrayList<>();
     /** 已展开的日期分组（dayStart 字符串）；旋转重建后据此恢复 */
     private final Set<String> expandedDays = new HashSet<>();
+    /** 最近 7 天里被手动收起的日期（dayStart 字符串）：这些天默认展开，点一下可以收起 */
+    private final Set<String> collapsedDays = new HashSet<>();
     /** 已展开的会话卡片（会话 id）；旋转重建后据此恢复 */
     private final Set<String> expandedSessions = new HashSet<>();
 
@@ -96,8 +100,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             List<String> days = savedInstanceState.getStringArrayList(KEY_EXPANDED_DAYS);
             List<String> sessions = savedInstanceState.getStringArrayList(KEY_EXPANDED_SESSIONS);
+            List<String> foldedDays = savedInstanceState.getStringArrayList(KEY_COLLAPSED_DAYS);
             if (days != null) expandedDays.addAll(days);
             if (sessions != null) expandedSessions.addAll(sessions);
+            if (foldedDays != null) collapsedDays.addAll(foldedDays);
             restoreDeleteId = savedInstanceState.getString(KEY_PENDING_DELETE);
             pendingScrollRatio = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
             filterIndex = savedInstanceState.getInt(KEY_FILTER_INDEX, FILTER_ALL);
@@ -137,6 +143,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putStringArrayList(KEY_EXPANDED_DAYS, new ArrayList<>(expandedDays));
+        outState.putStringArrayList(KEY_COLLAPSED_DAYS, new ArrayList<>(collapsedDays));
         outState.putStringArrayList(KEY_EXPANDED_SESSIONS, new ArrayList<>(expandedSessions));
         outState.putString(KEY_PENDING_DELETE, restoreDeleteId);
         outState.putInt(KEY_FILTER_INDEX, filterIndex);
@@ -249,13 +256,13 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             List<ReviewSession> bucket = entry.getValue();
             if (bucket.isEmpty()) continue;
             String header = SessionStorage.formatDateHeader(bucket.get(0).startTime);
-            if (day >= expandFrom) {
-                createHeader(header);
-                for (ReviewSession s : bucket) createSessionCard(inflater, s, container);
-            } else {
-                addCollapsedGroup(header, bucket.size(), day,
-                        expandedDays.contains(String.valueOf(day)), bucket);
-            }
+            String dayKey = String.valueOf(day);
+            boolean recent = day >= expandFrom;
+            // 最近 7 天默认展开（可手动收起），更早的默认折叠（可展开）
+            boolean open = recent
+                    ? !collapsedDays.contains(dayKey)
+                    : expandedDays.contains(dayKey);
+            addDayGroup(header, day, recent, bucket.size(), open, bucket);
         }
 
         TextView footer = new TextView(this);
@@ -434,9 +441,13 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         return top;
     }
 
-    /** 更早的日期折叠成紧凑一行「11月3日 · 3 条」+ 右侧箭头，点开才显示当天卡片 */
-    private void addCollapsedGroup(String header, int count, long day, boolean open,
-                                  List<ReviewSession> sessions) {
+    /**
+     * 一天的日期头 + 当天卡片。两种日期共用同一套可点行，只是默认状态不同：
+     * 最近 7 天默认展开（收起后行尾补「· N 条」），更早的默认折叠、一直带条数。
+     * 卡片在这一天第一次展开时才建，收起再展开直接复用。
+     */
+    private void addDayGroup(String header, long day, boolean recent, int count,
+                             boolean open, List<ReviewSession> sessions) {
         String dayKey = String.valueOf(day);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
@@ -448,7 +459,6 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         head.setBackgroundResource(rippleBackground());
 
         TextView label = new TextView(this);
-        label.setText(header + " · " + count + " 条");
         label.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 getResources().getDimension(R.dimen.text_size_body));
         label.setTextColor(getColor(R.color.text_hint));
@@ -458,13 +468,19 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         ImageView chevron = new ImageView(this);
         chevron.setImageResource(R.drawable.ic_chevron_right);
         chevron.setRotation(open ? 90f : 0f);
+        chevron.setAlpha(open ? 1f : 0.6f);
         head.addView(chevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setVisibility(open ? View.VISIBLE : View.GONE);
 
-        // 当天的卡片第一次点开时才建，之后折叠再展开直接复用
+        // 最近 7 天展开时不写条数（原来的观感），收起后才补上，方便知道里面还有多少；更早的一直带条数
+        final boolean[] isOpen = {open};
+        Runnable refreshLabel = () -> label.setText(
+                (recent && isOpen[0]) ? header : header + " · " + count + " 条");
+        refreshLabel.run();
+
         LayoutInflater inflater = LayoutInflater.from(this);
         final boolean[] built = {false};
         Runnable build = () -> {
@@ -479,7 +495,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             if (expand) build.run();
             body.setVisibility(expand ? View.VISIBLE : View.GONE);
             chevron.setRotation(expand ? 90f : 0f);
-            if (expand) expandedDays.add(dayKey); else expandedDays.remove(dayKey);
+            chevron.setAlpha(expand ? 1f : 0.6f);
+            isOpen[0] = expand;
+            if (recent) {
+                if (expand) collapsedDays.remove(dayKey); else collapsedDays.add(dayKey);
+            } else {
+                if (expand) expandedDays.add(dayKey); else expandedDays.remove(dayKey);
+            }
+            refreshLabel.run();
             container.post(this::updateStickyHeader);
         });
 
@@ -487,17 +510,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         holder.addView(body);
         container.addView(holder);
-        // 折叠组的日期头也参与吸顶
+        // 日期头参与吸顶
         stickyAnchors.add(head);
         stickyTexts.add(header);
-    }
-
-    /** 最近 7 天的日期头：浅灰小字 */
-    private void createHeader(String text) {
-        TextView tv = addTextHeader(text);
-        // 日期头参与吸顶
-        stickyAnchors.add(tv);
-        stickyTexts.add(text);
     }
 
     /** 不参与吸顶的分组标题（例如「进行中」） */

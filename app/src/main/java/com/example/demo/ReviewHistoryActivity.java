@@ -513,8 +513,17 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        head.setPadding(0, 0, 0, 0);
+        head.setPadding(dp(16), 0, 0, 0);   // 日期头的箭头和卡片里的箭头对齐同一竖线
         head.setBackgroundResource(rippleBackground());
+
+        // 箭头在日期前面，和卡片标题行的箭头位置保持一致
+        ImageView chevron = new ImageView(this);
+        chevron.setImageResource(R.drawable.ic_chevron_right);
+        chevron.setRotation(open ? 90f : 0f);
+        chevron.setAlpha(open ? 1f : 0.6f);
+        LinearLayout.LayoutParams chevronLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        chevronLp.rightMargin = dp(6);
+        head.addView(chevron, chevronLp);
 
         TextView label = new TextView(this);
         label.setTextSize(TypedValue.COMPLEX_UNIT_PX,
@@ -522,12 +531,6 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         label.setTextColor(getColor(R.color.text_hint));
         head.addView(label, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        ImageView chevron = new ImageView(this);
-        chevron.setImageResource(R.drawable.ic_chevron_right);
-        chevron.setRotation(open ? 90f : 0f);
-        chevron.setAlpha(open ? 1f : 0.6f);
-        head.addView(chevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);

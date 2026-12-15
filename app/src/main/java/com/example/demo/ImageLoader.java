@@ -94,6 +94,9 @@ public final class ImageLoader {
     private static Dialog sSaveMenu;
     private static boolean sSaveMenuOpen;
 
+    /** 当前打开中的看图弹窗；菜单里「多选」这类动作要先收起看图再交给页面 */
+    private static Dialog sFullscreenDialog;
+
     /** 大图内删除回调：仅加题页挂载；复习/详情页不传，菜单不出现删除项 */
     public interface OnImageDeleteListener {
         void onDeleteRequested(String path);
@@ -614,6 +617,20 @@ public final class ImageLoader {
                                       final boolean restoreSaveMenu,
                                       final OnImageDeleteListener deleteListener,
                                       final OnImageEditListener editListener) {
+        openFullscreen(activity, paths, startIndex, onDismiss, restoreSupp, restoreSaveMenu,
+                deleteListener, editListener, null);
+    }
+
+    /**
+     * 同上一版，再支持大图里「多选」：multiListener 非空时菜单多一项，
+     * 与内联缩略图长按菜单保持同一套文案与顺序（编辑 → 多选 → 保存 → 删除）。
+     */
+    public static void openFullscreen(final Activity activity, final List<String> paths, int startIndex,
+                                      final Runnable onDismiss, final float[] restoreSupp,
+                                      final boolean restoreSaveMenu,
+                                      final OnImageDeleteListener deleteListener,
+                                      final OnImageEditListener editListener,
+                                      final OnImageMultiSelectListener multiListener) {
         if (activity == null || activity.isFinishing()) return;
         if (paths == null || paths.isEmpty()) {
             Toast.makeText(activity, "图片已不存在", Toast.LENGTH_SHORT).show();
@@ -632,6 +649,7 @@ public final class ImageLoader {
         final LinearLayout dots = view.findViewById(R.id.photo_dots);
 
         dialog.setOnDismissListener(d -> {
+            if (sFullscreenDialog == dialog) sFullscreenDialog = null;
             // 看图关闭时一并收起仍展开的保存菜单
             if (sSaveMenu != null) {
                 sSaveMenu.dismiss();
@@ -696,12 +714,13 @@ public final class ImageLoader {
             });
         }
         PhotoPagerAdapter adapter = new PhotoPagerAdapter(dialog, activity, snapshot, screenMax, start, restoreSupp,
-                () -> snapshot.get(pager.getCurrentItem()), deleteListener, editListener);
+                () -> snapshot.get(pager.getCurrentItem()), deleteListener, editListener, multiListener);
         pager.setAdapter(adapter);
         adapter.attachPager(pager);
         pager.setCurrentItem(start, false);
         sActivePager = pager;
         sActiveAdapter = adapter;
+        sFullscreenDialog = dialog;
 
         dialog.show();
 
@@ -709,6 +728,12 @@ public final class ImageLoader {
         if (restoreSaveMenu) {
             pager.post(adapter::showSaveMenu);
         }
+    }
+
+    /** 收起正在打开的全屏看图；没开着就什么都不做，供菜单里「多选」这类要先离开看图的动作使用 */
+    public static void closeFullscreen() {
+        Dialog dialog = sFullscreenDialog;
+        if (dialog != null && dialog.isShowing()) dialog.dismiss();
     }
 
     /** 按 wantPx 对最长边采样解码；文件不存在、尺寸非法或 OOM 时返回 null。 */
@@ -800,6 +825,7 @@ public final class ImageLoader {
         private final Supplier<String> currentPath;
         private final OnImageDeleteListener deleteListener;
         private final OnImageEditListener editListener;
+        private final OnImageMultiSelectListener multiListener;
         private final SparseArray<PhotoView> views = new SparseArray<>();
         private ViewPager2 pager;
 
@@ -807,7 +833,8 @@ public final class ImageLoader {
                           int restorePosition, float[] restoreSupp,
                           Supplier<String> currentPath,
                           OnImageDeleteListener deleteListener,
-                          OnImageEditListener editListener) {
+                          OnImageEditListener editListener,
+                          OnImageMultiSelectListener multiListener) {
             this.dialog = dialog;
             this.host = host;
             this.paths = paths;
@@ -817,6 +844,7 @@ public final class ImageLoader {
             this.currentPath = currentPath;
             this.deleteListener = deleteListener;
             this.editListener = editListener;
+            this.multiListener = multiListener;
         }
 
         void attachPager(ViewPager2 pager) {
@@ -828,7 +856,7 @@ public final class ImageLoader {
         }
 
         void showSaveMenu() {
-            showImageMenu(host, currentPath.get(), deleteListener, editListener);
+            showImageMenu(host, currentPath.get(), deleteListener, editListener, multiListener);
         }
 
         /** 某页的路径被编辑替换：换掉数据，并让该页重建，免得 PhotoView 还贴着旧位图和旧缩放 */

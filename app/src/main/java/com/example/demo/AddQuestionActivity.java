@@ -468,15 +468,19 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
         if (savedInstanceState == null) return;
         if (discardConfirmOpen) showDiscardConfirm();
         if (deletePath != null) confirmDelete(deleteGroup, deletePath);
+        // 先取一份缩略图菜单的留存：看图恢复时会把 inlineMenuPath 清掉
+        final String inlinePath = inlineMenuPath;
+        final int inlineGroup = inlineMenuGroup;
+        boolean viewerMenuRestored = fullscreenOpen && savedInstanceState.getBoolean(KEY_FS_MENU, false);
         if (fullscreenOpen && fsGroup >= 0 && fsIndex >= 0) {
             List<String> list = fsGroup == GROUP_CONTENT ? contentPaths : answerPaths;
             float[] supp = savedInstanceState.getFloatArray(KEY_FS_SUPP);
-            boolean menuOpen = savedInstanceState.getBoolean(KEY_FS_MENU, false);
-            openPreview(fsGroup, fsIndex, list, supp, menuOpen);
+            openPreview(fsGroup, fsIndex, list, supp, viewerMenuRestored);
         }
-        if (inlineMenuPath != null) {
-            final String p = inlineMenuPath;
-            final int g = inlineMenuGroup;
+        // 看图菜单已由看图自己按留存标识重显，这里就不要再按缩略图路径补一个，否则两菜单会叠在一起
+        if (inlinePath != null && !viewerMenuRestored) {
+            final String p = inlinePath;
+            final int g = inlineGroup;
             findViewById(android.R.id.content).post(() -> {
                 if (!isFinishing()) ImageLoader.showImageMenu(AddQuestionActivity.this, p,
                         x -> confirmDelete(g, x), x -> openEditor(g, x), x -> enterSelectMode(g, x));
@@ -1086,8 +1090,23 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
         fullscreenOpen = true;
         fsGroup = group;
         fsIndex = index;
+        // 打开大图说明缩略图那张菜单已经不在了：顺手清掉留存路径，
+        // 否则旋转恢复时会按它再弹一个缩略图菜单，盖在看图菜单上面（还带着多选）
+        inlineMenuPath = null;
+        inlineMenuGroup = -1;
         ImageLoader.openFullscreen(this, list, index, () -> fullscreenOpen = false,
-                restoreSupp, restoreMenu, this::onViewerDeleteRequested, this::onViewerEditRequested);
+                restoreSupp, restoreMenu, this::onViewerDeleteRequested, this::onViewerEditRequested,
+                this::onViewerMultiRequested);
+    }
+
+    /** 全屏看图里点「多选」：先收起大图，再按图片实际所属的组进多选态，并把它作为首个勾选项 */
+    private void onViewerMultiRequested(String path) {
+        ImageLoader.closeFullscreen();
+        if (path == null) return;
+        int group = contentPaths.contains(path) ? GROUP_CONTENT
+                : (answerPaths.contains(path) ? GROUP_ANSWER : -1);
+        if (group < 0) return;
+        enterSelectMode(group, path);
     }
 
     // ==================== 草稿持久化（仅新增态） ====================

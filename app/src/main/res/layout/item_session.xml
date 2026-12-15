@@ -14,6 +14,15 @@
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
+        <!-- 展开指示挪到时间前面：箭头在最左，操作 ⋯ 独占最右 -->
+        <ImageView
+            android:id="@+id/iv_session_chevron"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginRight="6dp"
+            android:src="@drawable/ic_chevron_right"
+            android:contentDescription="@null" />
+
         <TextView
             android:id="@+id/tv_session_title"
             android:layout_width="0dp"
@@ -27,17 +36,9 @@
             android:id="@+id/iv_session_more"
             android:layout_width="20dp"
             android:layout_height="20dp"
-            android:layout_marginRight="6dp"
             android:padding="2dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_more"
-            android:contentDescription="@null" />
-
-        <ImageView
-            android:id="@+id/iv_session_chevron"
-            android:layout_width="16dp"
-            android:layout_height="16dp"
-            android:src="@drawable/ic_chevron_right"
             android:contentDescription="@null" />
 
     </LinearLayout>

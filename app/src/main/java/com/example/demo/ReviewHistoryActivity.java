@@ -38,7 +38,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private static final String KEY_PENDING_DELETE = "pending_delete_session_id";
     private static final String KEY_SCROLL_Y = "history_scroll_y";
     private static final String KEY_FILTER_INDEX = "history_filter_index";
-    private static final String KEY_ONLY_BANK = "history_only_bank";
+    private static final String KEY_SHOW_ALL_BANKS = "history_show_all_banks";
     private static final String KEY_UNDO_SESSION = "history_undo_session";
 
     /** 筛选胶囊：0 号「全部」，其余按会话里是否出现过该结果命中 */
@@ -66,9 +66,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /** 重建后待恢复的滚动位置比例；只恢复一次 */
     private float pendingScrollRatio;
 
-    // 筛选：单选胶囊 + 「仅当前题库」开关，都随旋转留存
+    // 筛选：单选胶囊 + 「全部题库」开关，都随旋转留存
     private int filterIndex = FILTER_ALL;
-    private boolean onlyCurrentBank;
+    /** 默认只看当前题库；按钮文案固定为「全部题库」，点亮的语义 = 正在显示全部题库 */
+    private boolean showAllBanks;
     private final TextView[] filterChips = new TextView[FILTER_LABELS.length];
     private TextView bankChip;
 
@@ -97,7 +98,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             restoreDeleteId = savedInstanceState.getString(KEY_PENDING_DELETE);
             pendingScrollRatio = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
             filterIndex = savedInstanceState.getInt(KEY_FILTER_INDEX, FILTER_ALL);
-            onlyCurrentBank = savedInstanceState.getBoolean(KEY_ONLY_BANK, false);
+            showAllBanks = savedInstanceState.getBoolean(KEY_SHOW_ALL_BANKS, false);
             Object undone = savedInstanceState.getSerializable(KEY_UNDO_SESSION);
             if (undone instanceof ReviewSession) restoreUndoSession = (ReviewSession) undone;
         }
@@ -136,7 +137,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         outState.putStringArrayList(KEY_EXPANDED_SESSIONS, new ArrayList<>(expandedSessions));
         outState.putString(KEY_PENDING_DELETE, restoreDeleteId);
         outState.putInt(KEY_FILTER_INDEX, filterIndex);
-        outState.putBoolean(KEY_ONLY_BANK, onlyCurrentBank);
+        outState.putBoolean(KEY_SHOW_ALL_BANKS, showAllBanks);
         if (undoSession != null) outState.putSerializable(KEY_UNDO_SESSION, undoSession);
         ScrollMemory.save(outState, KEY_SCROLL_Y, scroll);
     }
@@ -186,9 +187,12 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         List<ReviewSession> list = new ArrayList<>();
         List<ReviewSession> active = new ArrayList<>();
         int rawCount = 0;
+        int bankCount = 0;
         for (ReviewSession s : SessionStorage.loadAll(this)) {
             rawCount++;
-            if (onlyCurrentBank && (s.bankId == null || !s.bankId.equals(currentBankId))) continue;
+            boolean sameBank = s.bankId != null && s.bankId.equals(currentBankId);
+            if (sameBank) bankCount++;
+            if (!showAllBanks && !sameBank) continue;
             if (!matchesFilter(s)) continue;
             if (ReviewSession.STATUS_ACTIVE.equals(s.status)) active.add(s);
             else list.add(s);
@@ -198,9 +202,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         Collections.sort(active, byStartDesc);
 
         if (list.isEmpty() && active.isEmpty()) {
-            String emptyText = rawCount == 0
-                    ? "暂无复习记录\n\n完成一次复习，或中途退出复习后，这里会留下足迹"
-                    : "没有符合条件的记录\n\n换个筛选条件，或点「全部」看所有记录";
+            String emptyText;
+            if (rawCount == 0) {
+                emptyText = "暂无复习记录\n\n完成一次复习，或中途退出复习后，这里会留下足迹";
+            } else if (!showAllBanks && bankCount == 0) {
+                emptyText = "当前题库还没有复习记录\n\n点上面「全部题库」看其他题库的记录";
+            } else {
+                emptyText = "没有符合条件的记录\n\n换个筛选条件，或点「全部」看所有记录";
+            }
             addEmptyState(emptyText);
             return;
         }
@@ -320,7 +329,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         lp.setMarginStart(dp(8));
         bankChip.setLayoutParams(lp);
         bankChip.setOnClickListener(v -> {
-            onlyCurrentBank = !onlyCurrentBank;
+            showAllBanks = !showAllBanks;
             styleFilterChips();
             reloadFromTop();
         });
@@ -336,9 +345,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             chip.setTextColor(on ? getColor(R.color.white) : getColor(R.color.text_secondary));
         }
         if (bankChip != null) {
-            bankChip.setText(onlyCurrentBank ? "仅本题库" : "全部题库");
-            bankChip.setBackgroundResource(onlyCurrentBank ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
-            bankChip.setTextColor(onlyCurrentBank ? getColor(R.color.white) : getColor(R.color.text_secondary));
+            // 文案固定「全部题库」：点亮 = 正在显示全部题库，熄灭 = 只看当前题库
+            bankChip.setText("全部题库");
+            bankChip.setBackgroundResource(showAllBanks ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
+            bankChip.setTextColor(showAllBanks ? getColor(R.color.white) : getColor(R.color.text_secondary));
         }
     }
 

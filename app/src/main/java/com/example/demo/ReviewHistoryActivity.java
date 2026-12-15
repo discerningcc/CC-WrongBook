@@ -18,7 +18,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +79,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private ReviewSession undoSession;
     private ReviewSession restoreUndoSession;
     private final Runnable hideUndoRunnable = this::clearUndo;
+
+    /** 列表是按 SessionStorage 的哪一版数据铺的；onResume 时版本对得上就不重铺 */
+    private long dataVersion = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -145,7 +148,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        loadData();
+        // 数据版本没变就别重建：onCreate 刚铺过一次，onResume 再铺一遍等于白做 300ms 的活
+        if (dataVersion != SessionStorage.version()) loadData();
         restoreScroll();
         scheduleRestoreDeleteDialog();
     }
@@ -188,7 +192,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         List<ReviewSession> active = new ArrayList<>();
         int rawCount = 0;
         int bankCount = 0;
-        for (ReviewSession s : SessionStorage.loadAll(this)) {
+        List<ReviewSession> all = SessionStorage.loadAll(this);
+        dataVersion = SessionStorage.version();   // 记住这一版数据，onResume 时对得上就不重铺
+        for (ReviewSession s : all) {
             rawCount++;
             boolean sameBank = s.bankId != null && s.bankId.equals(currentBankId);
             if (sameBank) bankCount++;
@@ -222,34 +228,34 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             for (ReviewSession s : active) createSessionCard(inflater, s, container);
         }
 
-        // 每个自然日有多少条，折叠标题要显示
-        Map<Long, Integer> countPerDay = new HashMap<>();
+        // 按自然日分桶：折叠的那一组只建一行标题，卡片等点开再建，首屏不用把上百张卡都 inflate 出来
+        Map<Long, List<ReviewSession>> byDay = new LinkedHashMap<>();
         for (ReviewSession s : list) {
             long day = SessionStorage.dayStart(s.startTime);
-            Integer c = countPerDay.get(day);
-            countPerDay.put(day, c == null ? 1 : c + 1);
+            List<ReviewSession> bucket = byDay.get(day);
+            if (bucket == null) {
+                bucket = new ArrayList<>();
+                byDay.put(day, bucket);
+            }
+            bucket.add(s);
         }
 
         long today = SessionStorage.dayStart(System.currentTimeMillis());
         long oneDay = 24L * 60 * 60 * 1000;
         long expandFrom = today - (EXPAND_DAYS - 1) * oneDay;
 
-        String lastHeader = null;
-        LinearLayout target = container;
-        for (ReviewSession s : list) {
-            String header = SessionStorage.formatDateHeader(s.startTime);
-            if (!header.equals(lastHeader)) {
-                long day = SessionStorage.dayStart(s.startTime);
-                int count = countPerDay.containsKey(day) ? countPerDay.get(day) : 1;
-                if (day >= expandFrom) {
-                    createHeader(header);
-                    target = container;
-                } else {
-                    target = addCollapsedGroup(header, count, day, expandedDays.contains(String.valueOf(day)));
-                }
-                lastHeader = header;
+        for (Map.Entry<Long, List<ReviewSession>> entry : byDay.entrySet()) {
+            long day = entry.getKey();
+            List<ReviewSession> bucket = entry.getValue();
+            if (bucket.isEmpty()) continue;
+            String header = SessionStorage.formatDateHeader(bucket.get(0).startTime);
+            if (day >= expandFrom) {
+                createHeader(header);
+                for (ReviewSession s : bucket) createSessionCard(inflater, s, container);
+            } else {
+                addCollapsedGroup(header, bucket.size(), day,
+                        expandedDays.contains(String.valueOf(day)), bucket);
             }
-            createSessionCard(inflater, s, target);
         }
 
         TextView footer = new TextView(this);
@@ -429,7 +435,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     }
 
     /** 更早的日期折叠成紧凑一行「11月3日 · 3 条」+ 右侧箭头，点开才显示当天卡片 */
-    private LinearLayout addCollapsedGroup(String header, int count, long day, boolean open) {
+    private void addCollapsedGroup(String header, int count, long day, boolean open,
+                                  List<ReviewSession> sessions) {
         String dayKey = String.valueOf(day);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
@@ -457,8 +464,19 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setVisibility(open ? View.VISIBLE : View.GONE);
 
+        // 当天的卡片第一次点开时才建，之后折叠再展开直接复用
+        LayoutInflater inflater = LayoutInflater.from(this);
+        final boolean[] built = {false};
+        Runnable build = () -> {
+            if (built[0]) return;
+            built[0] = true;
+            for (ReviewSession s : sessions) createSessionCard(inflater, s, body);
+        };
+        if (open) build.run();
+
         head.setOnClickListener(v -> {
             boolean expand = body.getVisibility() != View.VISIBLE;
+            if (expand) build.run();
             body.setVisibility(expand ? View.VISIBLE : View.GONE);
             chevron.setRotation(expand ? 90f : 0f);
             if (expand) expandedDays.add(dayKey); else expandedDays.remove(dayKey);
@@ -472,7 +490,6 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         // 折叠组的日期头也参与吸顶
         stickyAnchors.add(head);
         stickyTexts.add(header);
-        return body;
     }
 
     /** 最近 7 天的日期头：浅灰小字 */

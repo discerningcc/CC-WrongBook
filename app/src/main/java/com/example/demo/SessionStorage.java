@@ -53,6 +53,17 @@ public class SessionStorage {
     /** 写队列里的 flush 标记项 key：真实会话 id 都是 yyyyMMdd_HHmmss_xxx，不会撞上 */
     private static final String FLUSH_KEY = "__flush";
 
+    /**
+     * 数据版本号：只要有会话落盘或被删除就 +1。
+     * 列表页记住自己读到的是哪一版，onResume 时版本没变就不必重建视图。
+     */
+    private static final java.util.concurrent.atomic.AtomicLong VERSION =
+            new java.util.concurrent.atomic.AtomicLong(1);
+
+    public static long version() {
+        return VERSION.get();
+    }
+
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "session-writer");
         t.setPriority(Thread.MIN_PRIORITY + 1);   // 别和界面抢 CPU
@@ -127,6 +138,7 @@ public class SessionStorage {
         if (f != null && f.exists() && !f.delete()) {
             f.deleteOnExit();
         }
+        VERSION.incrementAndGet();
     }
 
     /** 记录文件是否仍在磁盘上：用于发现外部删除后，避免把内存里的会话副本又写回复活 */
@@ -417,6 +429,7 @@ public class SessionStorage {
     private static void requestWrite(Context app, ReviewSession session, String json, boolean trim) {
         String id = safeId(session.id);
         String status = session.status == null ? ReviewSession.STATUS_ACTIVE : session.status;
+        VERSION.incrementAndGet();
         synchronized (WRITE_LOCK) {
             pendingWrites.put(id, new PendingWrite(id, session.startTime, safeId(status),
                     json, trim, session.bankId, null));

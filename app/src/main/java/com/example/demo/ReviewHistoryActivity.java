@@ -549,6 +549,15 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             if (built[0]) return;
             built[0] = true;
             for (ReviewSession s : sessions) createSessionCard(inflater, s, body);
+            // 日期头底下第一条记录别离得太远：首卡上边距压到 4dp
+            if (body.getChildCount() > 0) {
+                View first = body.getChildAt(0);
+                ViewGroup.LayoutParams lp = first.getLayoutParams();
+                if (lp instanceof LinearLayout.LayoutParams) {
+                    ((LinearLayout.LayoutParams) lp).topMargin = dp(4);
+                    first.setLayoutParams(lp);
+                }
+            }
         };
         if (open) build.run();
 
@@ -569,7 +578,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         });
 
         holder.addView(head, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
         holder.addView(body);
         container.addView(holder);
         // 日期头参与吸顶

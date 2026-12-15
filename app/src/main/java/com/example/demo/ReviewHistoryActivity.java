@@ -101,14 +101,15 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         stickyHeader = findViewById(R.id.history_sticky_header);
         stickyChevron = findViewById(R.id.history_sticky_chevron);
         // 点吸顶条 = 点它当前代表的那一天的日期头：收起/展开当天。
-        // 收展后把这一天的日期头滚到列表顶端，避免内容整体跳动、也让人看清刚点的是哪一天。
+        // 之后把这一天滚回列表顶端并先收起吸顶条，让人直接看见刚操作的那一行（下一笔滚动再恢复吸顶）
         stickyBar.setOnClickListener(v -> {
             final View target = stickyAnchor;
             if (target == null) return;
             target.performClick();
             scroll.post(() -> {
-                scroll.scrollTo(0, topInContainer(target));
-                updateStickyHeader();
+                scroll.scrollTo(0, Math.max(0, topInContainer(target)));
+                stickyAnchor = null;
+                stickyBar.setVisibility(View.GONE);
             });
         });
         ((ScrollView) scroll).setOnScrollChangeListener((v, sx, sy, osx, osy) -> updateStickyHeader());

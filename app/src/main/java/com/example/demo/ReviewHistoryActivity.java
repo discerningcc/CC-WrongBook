@@ -56,6 +56,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private TextView stickyHeader;
     private ImageView stickyChevron;
     private View stickyAnchor;
+    /** 点了吸顶条后临时钉住的日期头；真正滚动之后解除 */
+    private View stickyPin;
+    private int stickyPinY = -1;
     /** 每个日期头的锚点（按从上到下顺序）与其显示文案 */
     private final List<View> stickyAnchors = new ArrayList<>();
     private final List<String> stickyTexts = new ArrayList<>();
@@ -101,18 +104,25 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         stickyHeader = findViewById(R.id.history_sticky_header);
         stickyChevron = findViewById(R.id.history_sticky_chevron);
         // 点吸顶条 = 点它当前代表的那一天的日期头：收起/展开当天。
-        // 之后把这一天滚回列表顶端并先收起吸顶条，让人直接看见刚操作的那一行（下一笔滚动再恢复吸顶）
+        // 点完把这一天停成“日期头刚好压在吸顶条底下”的位置：吸顶条上还是这一天、箭头随状态翻转，
+        // 吸顶条下面紧接的是下一天的日期头，不会跳到别的日期上去
         stickyBar.setOnClickListener(v -> {
             final View target = stickyAnchor;
             if (target == null) return;
             target.performClick();
             scroll.post(() -> {
-                scroll.scrollTo(0, Math.max(0, topInContainer(target)));
-                stickyAnchor = null;
-                stickyBar.setVisibility(View.GONE);
+                int barHeight = stickyBar.getHeight();
+                int targetY = Math.max(0, topInContainer(target) + target.getHeight() - barHeight);
+                stickyPin = target;
+                stickyPinY = targetY;
+                scroll.scrollTo(0, targetY);
+                updateStickyHeader();
             });
         });
-        ((ScrollView) scroll).setOnScrollChangeListener((v, sx, sy, osx, osy) -> updateStickyHeader());
+        ((ScrollView) scroll).setOnScrollChangeListener((v, sx, sy, osx, osy) -> {
+            if (stickyPin != null && Math.abs(sy - stickyPinY) > dp(4)) stickyPin = null;
+            updateStickyHeader();
+        });
         findViewById(R.id.btn_history_back).setOnClickListener(v -> finish());
         if (savedInstanceState != null) {
             List<String> days = savedInstanceState.getStringArrayList(KEY_EXPANDED_DAYS);
@@ -210,6 +220,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         stickyAnchors.clear();
         stickyTexts.clear();
         if (stickyBar != null) stickyBar.setVisibility(View.GONE);
+        stickyPin = null;   // 列表重建，旧的日期头已经作废
         stickyAnchor = null;
 
         String currentBankId = QuestionStorage.getCurrentBankId(this);
@@ -430,6 +441,15 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             stickyAnchor = null;
             return;
         }
+        // 刚点过吸顶条：先钉在那一天，别因为内容收起来就换成别的日期
+        if (stickyPin != null) {
+            int i = stickyAnchors.indexOf(stickyPin);
+            if (i >= 0) {
+                showSticky(stickyPin, stickyTexts.get(i));
+                return;
+            }
+            stickyPin = null;
+        }
         int scrollY = scroll.getScrollY();
         String text = null;
         View anchor = null;
@@ -448,6 +468,11 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             stickyBar.setVisibility(View.GONE);
             return;
         }
+        showSticky(anchor, text);
+    }
+
+    /** 显示吸顶条：文案 + 这一天的收展箭头 */
+    private void showSticky(View anchor, String text) {
         stickyHeader.setText(text);
         stickyAnchor = anchor;
         boolean open = isAnchorOpen(anchor);

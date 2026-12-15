@@ -519,6 +519,10 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
         outState.putBoolean(KEY_DELETE_SELECTED_DIALOG, deleteSelectedDialogOpen);
         ScrollMemory.save(outState, KEY_SCROLL_Y, addScroll);
         if (fullscreenOpen) {
+            // 用户可能翻过页：以看图当前页为准，打开的入参只代表刚进来时停在哪张
+            int liveIndex = ImageLoader.capturePagerIndex();
+            if (liveIndex >= 0) fsIndex = liveIndex;
+            outState.putInt(KEY_FS_INDEX, fsIndex);
             outState.putFloatArray(KEY_FS_SUPP, ImageLoader.captureSuppMatrix());
             outState.putBoolean(KEY_FS_MENU, ImageLoader.captureSaveMenuOpen());
         }

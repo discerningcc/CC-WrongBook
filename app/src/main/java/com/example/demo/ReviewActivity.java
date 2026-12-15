@@ -278,12 +278,15 @@ public class ReviewActivity extends AppCompatActivity {
         ScrollMemory.save(outState, KEY_SCROLL_Y, questionArea);
         outState.putString(KEY_SCROLL_QID, currentQ == null ? null : currentQ.id);
         if (fullscreenOpen) {
+            // 用户可能翻过页：以看图当前页为准，打开的入参只代表刚进来时停在哪张
+            int liveIndex = ImageLoader.capturePagerIndex();
+            if (liveIndex >= 0) fullscreenIndex = liveIndex;
             outState.putStringArrayList(KEY_FS_PATHS, new ArrayList<>(fullscreenPaths));
             outState.putInt(KEY_FS_INDEX, fullscreenIndex);
             outState.putFloatArray(KEY_FS_SUPP, ImageLoader.captureSuppMatrix());
             outState.putBoolean(KEY_FS_MENU, ImageLoader.captureSaveMenuOpen());
         }
-        if (inlineMenuPath != null && ImageLoader.captureSaveMenuOpen()) {
+        if (!fullscreenOpen && inlineMenuPath != null && ImageLoader.captureSaveMenuOpen()) {
             outState.putString(KEY_INLINE_MENU_PATH, inlineMenuPath);
         }
     }
@@ -300,6 +303,8 @@ public class ReviewActivity extends AppCompatActivity {
     private void openFullscreenFromReview(int index, float[] supp, boolean menuOpen) {
         fullscreenOpen = true;
         fullscreenIndex = index;
+        // 进了大图就不再记缩略图长按：留着这条陈旧标记，旋转时会在看图菜单之外再补一个缩略图菜单
+        inlineMenuPath = null;
         ImageLoader.openFullscreen(this, fullscreenPaths, index, () -> fullscreenOpen = false, supp, menuOpen);
     }
 
@@ -320,6 +325,8 @@ public class ReviewActivity extends AppCompatActivity {
         if (savedInstanceState == null) return;
         String p = savedInstanceState.getString(KEY_INLINE_MENU_PATH);
         if (p == null) return;
+        // 看图恢复时菜单由看图自己按留存标识重显，这里再补一个就会两层叠在一起
+        if (fullscreenOpen) return;
         inlineMenuPath = p;
         findViewById(android.R.id.content).post(() -> {
             if (!isFinishing()) ImageLoader.showImageMenu(this, p, null);

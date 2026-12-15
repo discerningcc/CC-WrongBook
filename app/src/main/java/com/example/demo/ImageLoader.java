@@ -423,6 +423,15 @@ public final class ImageLoader {
         return values;
     }
 
+    /**
+     * 采集当前打开看图停在第几页；无打开中的看图时返回 -1。
+     * 旋转留存必须用它而不是「打开看图时传进来的下标」：用户翻过页之后，只有这里才是真实位置。
+     */
+    public static int capturePagerIndex() {
+        if (sActivePager == null) return -1;
+        return sActivePager.getCurrentItem();
+    }
+
     /** 采集保存菜单是否展开；供调用方在 onSaveInstanceState 中留存，旋转重建后重显。 */
     public static boolean captureSaveMenuOpen() {
         return sSaveMenuOpen;

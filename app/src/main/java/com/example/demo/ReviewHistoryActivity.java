@@ -51,8 +51,11 @@ public class ReviewHistoryActivity extends AppCompatActivity {
 
     private LinearLayout container;
     private View scroll;
-    /** 吸顶日期条：日期分组滚出屏幕后浮在列表顶部 */
+    /** 吸顶日期条：日期分组滚出屏幕后浮在列表顶部；整条可点，转发给当前代表的那天日期头 */
+    private View stickyBar;
     private TextView stickyHeader;
+    private ImageView stickyChevron;
+    private View stickyAnchor;
     /** 每个日期头的锚点（按从上到下顺序）与其显示文案 */
     private final List<View> stickyAnchors = new ArrayList<>();
     private final List<String> stickyTexts = new ArrayList<>();
@@ -94,7 +97,20 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         UiInsets.apply(this);
         container = findViewById(R.id.history_container);
         scroll = findViewById(R.id.history_scroll);
+        stickyBar = findViewById(R.id.history_sticky_bar);
         stickyHeader = findViewById(R.id.history_sticky_header);
+        stickyChevron = findViewById(R.id.history_sticky_chevron);
+        // 点吸顶条 = 点它当前代表的那一天的日期头：收起/展开当天。
+        // 收展后把这一天的日期头滚到列表顶端，避免内容整体跳动、也让人看清刚点的是哪一天。
+        stickyBar.setOnClickListener(v -> {
+            final View target = stickyAnchor;
+            if (target == null) return;
+            target.performClick();
+            scroll.post(() -> {
+                scroll.scrollTo(0, topInContainer(target));
+                updateStickyHeader();
+            });
+        });
         ((ScrollView) scroll).setOnScrollChangeListener((v, sx, sy, osx, osy) -> updateStickyHeader());
         findViewById(R.id.btn_history_back).setOnClickListener(v -> finish());
         if (savedInstanceState != null) {
@@ -192,7 +208,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         container.removeAllViews();
         stickyAnchors.clear();
         stickyTexts.clear();
-        if (stickyHeader != null) stickyHeader.setVisibility(View.GONE);
+        if (stickyBar != null) stickyBar.setVisibility(View.GONE);
+        stickyAnchor = null;
 
         String currentBankId = QuestionStorage.getCurrentBankId(this);
         List<ReviewSession> list = new ArrayList<>();
@@ -404,29 +421,44 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /**
      * 吸顶日期条：取「已经完全滚出屏幕的最靠下那个日期头」的文案。
      * 没有这样的头（例如停在最顶上、或空态）就隐藏，避免和列表里真实的日期头重复。
+     * 箭头跟着这一天是展开还是收起，也提示这一条是可以点的。
      */
     private void updateStickyHeader() {
-        if (stickyHeader == null || stickyAnchors.isEmpty()) {
-            if (stickyHeader != null) stickyHeader.setVisibility(View.GONE);
+        if (stickyBar == null || stickyAnchors.isEmpty()) {
+            if (stickyBar != null) stickyBar.setVisibility(View.GONE);
+            stickyAnchor = null;
             return;
         }
         int scrollY = scroll.getScrollY();
         String text = null;
+        View anchor = null;
         for (int i = 0; i < stickyAnchors.size(); i++) {
-            View anchor = stickyAnchors.get(i);
-            int top = topInContainer(anchor);
-            if (top + anchor.getHeight() <= scrollY) {
+            View a = stickyAnchors.get(i);
+            int top = topInContainer(a);
+            if (top + a.getHeight() <= scrollY) {
                 text = stickyTexts.get(i);
+                anchor = a;
             } else {
                 break;
             }
         }
         if (text == null) {
-            stickyHeader.setVisibility(View.GONE);
-        } else {
-            stickyHeader.setText(text);
-            stickyHeader.setVisibility(View.VISIBLE);
+            stickyAnchor = null;
+            stickyBar.setVisibility(View.GONE);
+            return;
         }
+        stickyHeader.setText(text);
+        stickyAnchor = anchor;
+        boolean open = isAnchorOpen(anchor);
+        stickyChevron.setRotation(open ? 90f : 0f);
+        stickyChevron.setAlpha(open ? 1f : 0.6f);
+        stickyBar.setVisibility(View.VISIBLE);
+    }
+
+    /** 日期头对应的那组卡片当前是否展开：日期头把 body 存在自己的 tag 里 */
+    private boolean isAnchorOpen(View anchor) {
+        Object tag = anchor == null ? null : anchor.getTag();
+        return tag instanceof View && ((View) tag).getVisibility() == View.VISIBLE;
     }
 
     /** 某个 View 相对 container 顶端的偏移（折叠组里的日期头不是 container 的直接子 View） */
@@ -474,6 +506,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setVisibility(open ? View.VISIBLE : View.GONE);
+        head.setTag(body);   // 吸顶条靠它判断这一天是展开还是收起
 
         // 最近 7 天展开时不写条数（原来的观感），收起后才补上，方便知道里面还有多少；更早的一直带条数
         final boolean[] isOpen = {open};

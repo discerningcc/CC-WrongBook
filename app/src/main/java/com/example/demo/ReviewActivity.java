@@ -78,6 +78,8 @@ public class ReviewActivity extends AppCompatActivity {
     private boolean bannerShowRestart;
     private long bannerRemainingMs;
     private boolean menuOpen;
+    /** 系统重建（旋转等）时由 onStop 主动收弹窗，这次的 dismiss 不代表用户关闭，不能抹掉展开态 */
+    private boolean menuDismissForConfig;
     /** 当前展开的右上角菜单；null 表示未展开 */
     private PopupWindow reviewMenu;
     /** 右上角 ⋮；空态时隐藏，换成 btnEmptyBack */
@@ -1006,6 +1008,7 @@ public class ReviewActivity extends AppCompatActivity {
         if (isChangingConfigurations()) {
             ImageLoader.dismissTransientUi();
             if (reviewMenu != null) {
+                menuDismissForConfig = true;
                 reviewMenu.dismiss();
                 reviewMenu = null;
             }
@@ -1464,7 +1467,10 @@ public class ReviewActivity extends AppCompatActivity {
         reviewMenu.setOnDismissListener(new PopupWindow.OnDismissListener() {
             @Override
             public void onDismiss() {
-                menuOpen = false;
+                // 旋转重建时弹窗被收掉（系统窗口拆除或本页 onStop 主动 dismiss），
+                // 这不算用户关闭菜单：展开态要留给新实例按 KEY_MENU_OPEN 恢复
+                if (!menuDismissForConfig && !isChangingConfigurations()) menuOpen = false;
+                reviewMenu = null;
             }
         });
     }

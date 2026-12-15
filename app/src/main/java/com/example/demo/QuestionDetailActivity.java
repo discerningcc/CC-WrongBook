@@ -239,6 +239,13 @@ public class QuestionDetailActivity extends AppCompatActivity {
         QuestionStorage.flush(this);   // 「重学/删除」之后的改动在离开页面前落盘
     }
 
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // 旋转重建：先把看图与菜单收干净，别让 ImageLoader 的静态字段攥着这个即将销毁的页面
+        if (isChangingConfigurations()) ImageLoader.dismissTransientUi();
+    }
+
     // 页面重新显示时 → 自动刷新
     @Override
     protected void onResume() {

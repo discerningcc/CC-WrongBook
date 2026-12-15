@@ -1206,6 +1206,13 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // 旋转重建：先把看图与菜单收干净，别让 ImageLoader 的静态字段攥着这个即将销毁的页面
+        if (isChangingConfigurations()) ImageLoader.dismissTransientUi();
+    }
+
+    @Override
     protected void onDestroy() {
         // 真的退出页面（不是旋转重建）：拼接任务没人接手，产物作废，别留孤儿图
         if (isFinishing()) {

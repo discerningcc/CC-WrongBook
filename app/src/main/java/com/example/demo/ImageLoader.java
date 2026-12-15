@@ -745,6 +745,19 @@ public final class ImageLoader {
         if (dialog != null && dialog.isShowing()) dialog.dismiss();
     }
 
+    /**
+     * 旋转等配置变更前把浮层收干净：图片菜单与全屏看图都关掉，静态引用和开合标记一并复位。
+     * 只收界面、不动调用方已写进 Bundle 的留存键——新实例起来后会按那些键重显。
+     * 不这么做的话，旧页面的菜单弹窗会一直挂在静态字段上，sSaveMenuOpen 脏留为 true，
+     * 下一次旋转就会凭空弹出一个没人点过的菜单。
+     */
+    public static void dismissTransientUi() {
+        Dialog menu = sSaveMenu;
+        if (menu != null && menu.isShowing()) menu.dismiss();
+        Dialog dialog = sFullscreenDialog;
+        if (dialog != null && dialog.isShowing()) dialog.dismiss();
+    }
+
     /** 按 wantPx 对最长边采样解码；文件不存在、尺寸非法或 OOM 时返回 null。 */
     private static Bitmap decodeSampled(File src, int wantPx) {
         if (src == null || !src.isFile()) return null;

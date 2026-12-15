@@ -999,6 +999,20 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // 旋转重建：把看图、图片菜单和右上角菜单都收掉，别让窗口挂在即将销毁的页面上；
+        // 展开态已随 KEY_MENU_OPEN 落进 Bundle，新实例起来会自己重开
+        if (isChangingConfigurations()) {
+            ImageLoader.dismissTransientUi();
+            if (reviewMenu != null) {
+                reviewMenu.dismiss();
+                reviewMenu = null;
+            }
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         if (bannerTimer != null) bannerTimer.cancel();
         bannerTimer = null;

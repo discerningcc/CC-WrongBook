@@ -4,6 +4,9 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -96,6 +99,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private int filterIndex = FILTER_ALL;
     /** 状态维度：不限 / 只看已完成 / 只看未完成，与内容维度取交集 */
     private int statusFilter = ReviewSession.STATUS_FILTER_ANY;
+    /** 超长用时标红：开关与阈值（毫秒），进页面时读一次，设置里改过再回来会重铺 */
+    private boolean longTimeMarkEnabled;
+    private long longTimeThresholdMs;
     /** 默认只看当前题库；按钮文案固定为「全部题库」，点亮的语义 = 正在显示全部题库 */
     private boolean showAllBanks;
     private final TextView[] filterChips = new TextView[FILTER_LABELS.length];
@@ -165,6 +171,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
                 && statusFilter != ReviewSession.STATUS_FILTER_UNDONE) {
             statusFilter = ReviewSession.STATUS_FILTER_ANY;
         }
+        loadLongTimeSettings();
         buildFilterChips(findViewById(R.id.history_filter_row));
         styleFilterChips();
         undoBar = findViewById(R.id.history_undo_bar);
@@ -216,11 +223,22 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 设置页可能改了标红开关或阈值：变了就重铺，否则回到本页还是旧颜色
+        boolean markBefore = longTimeMarkEnabled;
+        long thresholdBefore = longTimeThresholdMs;
+        loadLongTimeSettings();
+        boolean markChanged = markBefore != longTimeMarkEnabled || thresholdBefore != longTimeThresholdMs;
         // 数据版本没变就别重建：onCreate 刚铺过一次，onResume 再铺一遍等于白做 300ms 的活
-        if (dataVersion != SessionStorage.version()) loadData();
+        if (markChanged || dataVersion != SessionStorage.version()) loadData();
         restoreScroll();
         scheduleRestoreDeleteDialog();
         scheduleRestoreMenu();
+    }
+
+    /** 读一次标红设置：开关与阈值都是设置页那套 SharedPreferences */
+    private void loadLongTimeSettings() {
+        longTimeMarkEnabled = SettingsActivity.isLongTimeMarkEnabled(this);
+        longTimeThresholdMs = SettingsActivity.getLongTimeThresholdMs(this);
     }
 
     /** 记录铺好后把列表滚回原处；只滚一次，之后回到本页不再拉回老位置 */
@@ -730,7 +748,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         title.setText(baseTitle);
         stats.setText(statsText(s));
         boolean crossDay = s.endTime > 0 && !SessionStorage.isSameDay(s.startTime, s.endTime);
-        bank.setText(thirdLineText(s, crossDay));
+        bank.setText(thirdLine(s, crossDay));
 
         boolean open = expandedSessions.contains(s.id);
         if (open) {
@@ -842,8 +860,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     }
 
     /** 第三行：用时 / 平均 / 题库；没计时就说「未计时」，别用「—」和 00:00 混 */
-    private String thirdLineText(ReviewSession s, boolean crossDay) {
-        StringBuilder sb = new StringBuilder();
+    private String thirdLineText(ReviewSession s, boolean crossDay) {        StringBuilder sb = new StringBuilder();
         if (s.totalElapsedMs > 0) {
             sb.append("用时 ").append(SessionStorage.formatDuration(s.totalElapsedMs));
             int answered = s.answeredCount();
@@ -858,6 +875,22 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         sb.append(" · 题库：").append(s.bankName);
         if (crossDay) sb.append(" · 跨日复习");
         return sb.toString();
+    }
+
+    /** 第三行带标红：整轮用时超过阈值时，只把「用时 xx」这一段换成警示色 */
+    private CharSequence thirdLine(ReviewSession s, boolean crossDay) {
+        String text = thirdLineText(s, crossDay);
+        if (!LongTimeMark.isOver(s.totalElapsedMs, longTimeMarkEnabled, longTimeThresholdMs)) {
+            return text;
+        }
+        int start = text.indexOf("用时 ");
+        if (start < 0) return text;
+        int end = text.indexOf(" · ", start);
+        if (end < 0) end = text.length();
+        SpannableString spannable = new SpannableString(text);
+        spannable.setSpan(new ForegroundColorSpan(getColor(R.color.state_warn_text)),
+                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return spannable;
     }
 
     /** 删除确认：记下所属会话，弹窗自己关掉时状态一并清空 */
@@ -902,6 +935,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             time.setText(it.dwellMs > 0 ? SessionStorage.formatDuration(it.dwellMs) : "");
             // 没计时就整块收起来：GONE 连 8dp 外边距一起消失，题干左缘回到原来的位置
             time.setVisibility(it.dwellMs > 0 ? View.VISIBLE : View.GONE);
+            // 单题用时超过阈值同样标红；正常与关闭时都用原来的灰色，避免行与行颜色不统一
+            time.setTextColor(getColor(
+                    LongTimeMark.isOver(it.dwellMs, longTimeMarkEnabled, longTimeThresholdMs)
+                            ? R.color.state_warn_text : R.color.text_hint));
 
             final String qid = it.questionId;
             row.setOnClickListener(v -> {

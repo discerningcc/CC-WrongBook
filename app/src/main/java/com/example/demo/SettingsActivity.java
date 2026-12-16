@@ -46,6 +46,13 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_SCHEDULE_MODE = "schedule_mode";
     /** 导入画质：0 标准 / 1 高清（默认）/ 2 原图，见 {@link ImageQuality} */
     public static final String KEY_IMAGE_QUALITY = "image_quality";
+    /** 超长用时标红（默认开）：复习记录里超过阈值的用时换成警示色，见 {@link LongTimeMark} */
+    public static final String KEY_LONG_TIME_MARK = "long_time_mark_enabled";
+    /** 超长用时阈值（分钟，默认 10，范围 1..60） */
+    public static final String KEY_LONG_TIME_MIN = "long_time_threshold_min";
+    public static final int DEFAULT_LONG_TIME_MIN = 10;
+    public static final int MIN_LONG_TIME_MIN = 1;
+    public static final int MAX_LONG_TIME_MIN = 60;
 
     /** 导入画质弹窗是否开着，供旋转重建后重弹 */
     private static final String KEY_IMAGE_QUALITY_DIALOG_OPEN = "image_quality_dialog_open";
@@ -169,6 +176,31 @@ public class SettingsActivity extends AppCompatActivity {
                 .getBoolean(KEY_CHECKIN_DELETE, false);
     }
 
+    /** 超长用时标红开关（默认开） */
+    public static boolean isLongTimeMarkEnabled(android.content.Context context) {
+        return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getBoolean(KEY_LONG_TIME_MARK, true);
+    }
+
+    /** 超长用时阈值（分钟）：越界值夹到 1..60，读出来永远是合法值 */
+    public static int getLongTimeThresholdMin(android.content.Context context) {
+        int value = context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getInt(KEY_LONG_TIME_MIN, DEFAULT_LONG_TIME_MIN);
+        return Math.max(MIN_LONG_TIME_MIN, Math.min(value, MAX_LONG_TIME_MIN));
+    }
+
+    /** 超长用时阈值（毫秒），复习记录页判醒目用 */
+    public static long getLongTimeThresholdMs(android.content.Context context) {
+        return getLongTimeThresholdMin(context) * 60000L;
+    }
+
+    /** 写超长用时阈值（分钟），越界值夹到 1..60 */
+    public static void setLongTimeThresholdMin(android.content.Context context, int minutes) {
+        int value = Math.max(MIN_LONG_TIME_MIN, Math.min(minutes, MAX_LONG_TIME_MIN));
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putInt(KEY_LONG_TIME_MIN, value).apply();
+    }
+
     /** 记住拼接弹窗里那次勾选结果；下次打开沿用 */
     public static void setStitchDeleteSource(android.content.Context context, boolean deleteSource) {
         context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
@@ -197,6 +229,11 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView tvTrimThumbTitle;
     private TextView tvTrimThumbHint;
     private TextView tvTrimThumbValue;
+    /** 超长用时标红的阈值滑杆与三处文字，随开关置灰 */
+    private SeekBar seekLongTime;
+    private TextView tvLongTimeTitle;
+    private TextView tvLongTimeHint;
+    private TextView tvLongTimeValue;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -310,6 +347,22 @@ public class SettingsActivity extends AppCompatActivity {
             refreshTrimMarginRows(isChecked);
         });
 
+        // 超长用时标红：开关 + 阈值滑杆（1..60 分钟），关掉后滑杆置灰但保留原值
+        Switch switchLongTime = findViewById(R.id.switch_long_time);
+        seekLongTime = findViewById(R.id.seek_long_time);
+        tvLongTimeTitle = findViewById(R.id.tv_long_time_title);
+        tvLongTimeHint = findViewById(R.id.tv_long_time_hint);
+        tvLongTimeValue = findViewById(R.id.tv_long_time_value);
+        bindLongTimeRow();
+        refreshLongTimeRow(isLongTimeMarkEnabled(this));
+        switchLongTime.setChecked(isLongTimeMarkEnabled(this));
+        applySwitchState(switchLongTime, isLongTimeMarkEnabled(this), true);
+        switchLongTime.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            sp.edit().putBoolean(KEY_LONG_TIME_MARK, isChecked).apply();
+            applySwitchState(switchLongTime, isChecked, true);
+            refreshLongTimeRow(isChecked);
+        });
+
         Switch switchDueChart = findViewById(R.id.switch_due_chart);
         boolean showChart = sp.getBoolean(KEY_SHOW_DUE_CHART, true);
         switchDueChart.setChecked(showChart);
@@ -391,8 +444,7 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     /** 留白行的可用性跟随「自动去白边」：关掉后两行一起置灰，已存的比例保留 */
-    private void refreshTrimMarginRows(boolean autoTrimOn) {
-        seekTrimCrop.setEnabled(autoTrimOn);
+    private void refreshTrimMarginRows(boolean autoTrimOn) {        seekTrimCrop.setEnabled(autoTrimOn);
         seekTrimThumb.setEnabled(autoTrimOn);
         int titleColor = getColor(autoTrimOn ? R.color.text_primary : R.color.text_secondary);
         int valueColor = getColor(autoTrimOn ? R.color.text_primary : R.color.text_secondary);
@@ -409,6 +461,43 @@ public class SettingsActivity extends AppCompatActivity {
         tvTrimThumbHint.setText(autoTrimOn
                 ? "列表卡片首图裁白边后保留的边，0% 紧贴内容"
                 : "自动去白边已关闭，此项暂不生效");
+    }
+
+    /** 绑定阈值滑杆：0..59 对应 1..60 分钟，拖动即时写盘，程序化 setProgress 不落盘 */
+    private void bindLongTimeRow() {
+        final int start = getLongTimeThresholdMin(this);
+        seekLongTime.setMax(MAX_LONG_TIME_MIN - MIN_LONG_TIME_MIN);
+        seekLongTime.setProgress(start - MIN_LONG_TIME_MIN);
+        tvLongTimeValue.setText(start + " 分钟");
+        seekLongTime.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int minutes = progress + MIN_LONG_TIME_MIN;
+                tvLongTimeValue.setText(minutes + " 分钟");
+                if (!fromUser) return;
+                setLongTimeThresholdMin(SettingsActivity.this, minutes);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+            }
+        });
+    }
+
+    /** 阈值行的可用性跟随标红开关：关掉后滑杆不可拖，文字转次要色，已存阈值保留 */
+    private void refreshLongTimeRow(boolean markOn) {
+        seekLongTime.setEnabled(markOn);
+        int primary = getColor(markOn ? R.color.text_primary : R.color.text_secondary);
+        tvLongTimeTitle.setTextColor(primary);
+        tvLongTimeValue.setTextColor(primary);
+        tvLongTimeHint.setTextColor(getColor(R.color.text_secondary));
+        tvLongTimeHint.setText(markOn
+                ? "复习记录里超过阈值的用时换成警示色：一轮的用时和单题的用时都算"
+                : "已关闭，复习记录里的用时保持原来的灰色");
     }
 
     /** 打卡行可用性跟随自然日模式：自然日关 → 灰置禁用，不回写持久值 */    private void refreshCheckinRow() {

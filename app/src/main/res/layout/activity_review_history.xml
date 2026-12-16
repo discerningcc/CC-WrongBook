@@ -23,25 +23,94 @@
 
     </LinearLayout>
 
-    <!-- 筛选条：全部 / 不会 / 模糊 / 跳过 / 未答 + 仅本题库；窄屏可横向滑动 -->
-    <HorizontalScrollView
+    <!-- 筛选条：左边横滑区放结果/状态/超时这些筛选项，右边的「全部题库」是范围开关，
+         固定在行尾不参与横滑，窄屏也一定看得见 -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
         android:background="@color/page_bg"
-        android:scrollbars="none">
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="2dp">
+
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+
+            <HorizontalScrollView
+                android:id="@+id/history_filter_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/history_filter_row"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical" />
+
+            </HorizontalScrollView>
+
+            <!-- 右缘渐隐：后面还有胶囊没露出来时给个提示。
+                 高度写死成胶囊行高，不能用 match_parent，否则会把外层撑成整屏高 -->
+            <View
+                android:id="@+id/history_filter_fade"
+                android:layout_width="20dp"
+                android:layout_height="34dp"
+                android:layout_gravity="right|center_vertical"
+                android:background="@drawable/bg_filter_fade"
+                android:visibility="gone" />
+
+        </FrameLayout>
 
         <LinearLayout
-            android:id="@+id/history_filter_row"
+            android:id="@+id/history_filter_fixed"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="2dp" />
+            android:gravity="center_vertical" />
 
-    </HorizontalScrollView>
+    </LinearLayout>
+
+    <!-- 筛选态才出现的一行：左边说命中多少、范围共多少，右边是「清除」复位入口 -->
+    <LinearLayout
+        android:id="@+id/history_filter_count_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@color/page_bg"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/history_filter_count"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textSize="@dimen/text_size_caption"
+            android:textColor="@color/text_hint" />
+
+        <TextView
+            android:id="@+id/history_filter_clear"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingLeft="12dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:text="清除"
+            android:textSize="@dimen/text_size_caption"
+            android:textColor="@color/action_primary"
+            android:background="?attr/selectableItemBackground" />
+
+    </LinearLayout>
 
     <!-- 删除后的撤销条：8 秒内可撤销，过期自动收起 -->
     <LinearLayout

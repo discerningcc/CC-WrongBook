@@ -59,6 +59,7 @@
     <color name="state_danger_bg">#FFF1F0</color>
     <!-- 中性小标底：跳过/未答 -->
     <color name="pill_neutral_bg">#F2F2F2</color>
+    <color name="history_hit_bg">#E9EEF6</color>
 
     <!-- 弹窗次要按钮底色：浅蓝灰，配主色文字 -->
     <color name="dialog_secondary_bg">#E9EEF6</color>

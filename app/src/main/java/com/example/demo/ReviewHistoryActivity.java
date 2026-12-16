@@ -8,6 +8,7 @@ import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
@@ -48,8 +49,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private static final String KEY_OVERTIME_FILTER = "history_overtime_filter";
     private static final String KEY_UNDO_SESSION = "history_undo_session";
 
-    /** 筛选胶囊：0 号「全部」，其余按会话里是否出现过该结果命中 */
-    private static final String[] FILTER_LABELS = {"全部", "不会", "模糊", "跳过", "未答"};
+    /** 结果维度胶囊：0 号「不限」（不按结果过滤），其余按会话里是否出现过该结果命中 */
+    private static final String[] FILTER_LABELS = {"不限", "不会", "模糊", "跳过", "未答"};
     private static final int FILTER_ALL = 0;
     /** 状态维度两枚胶囊的文案，与卡片上的「已完成 / 未完成」逐字一致 */
     private static final String[] STATUS_LABELS = {"已完成", "未完成"};
@@ -108,6 +109,13 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private final TextView[] filterChips = new TextView[FILTER_LABELS.length];
     private final TextView[] statusChips = new TextView[STATUS_LABELS.length];
     private TextView bankChip;
+    /** 筛选条右缘渐隐：横滑区还有没露出来的胶囊时才显示 */
+    private View filterFade;
+    /** 筛选态才出现的一行：命中条数 / 当前范围总条数 + 「清除」入口 */
+    private View filterCountBar;
+    private TextView filterCountText;
+    /** 刚换过筛选：这次铺列表要把第一个命中的日期组展开，否则命中记录可能全在折叠组里 */
+    private boolean pendingAutoExpandFirst;
 
     // 删除后的撤销条：8 秒内点「撤销」把整条会话原样写回
     private LinearLayout undoBar;
@@ -176,8 +184,18 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         loadLongTimeSettings();
         // 标红关着就无从判断「超时」，胶囊不出现，脚下这条筛选也不该留着
         if (!longTimeMarkEnabled) overtimeFilter = false;
-        buildFilterChips(findViewById(R.id.history_filter_row));
+        filterFade = findViewById(R.id.history_filter_fade);
+        filterCountBar = findViewById(R.id.history_filter_count_bar);
+        filterCountText = findViewById(R.id.history_filter_count);
+        findViewById(R.id.history_filter_clear).setOnClickListener(v -> clearAllFilters());
+        HorizontalScrollView filterScroll = findViewById(R.id.history_filter_scroll);
+        if (filterScroll != null) {
+            filterScroll.setOnScrollChangeListener((v, sx, sy, osx, osy) -> updateFilterFade());
+        }
+        buildFilterChips();
         styleFilterChips();
+        // 旋转重建时还带着筛选：同样把第一个命中组展开，回来不至于是一片折叠头
+        pendingAutoExpandFirst = hasAnyFilter();
         undoBar = findViewById(R.id.history_undo_bar);
         undoText = findViewById(R.id.history_undo_text);
         findViewById(R.id.history_undo_action).setOnClickListener(v -> undoDelete());
@@ -327,6 +345,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         Collections.sort(list, byStartDesc);
         Collections.sort(active, byStartDesc);
 
+        // 筛选态才露出来的那一行：命中多少条、当前范围一共多少条
+        updateFilterCount(list.size() + active.size(), showAllBanks ? rawCount : bankCount);
+
         if (list.isEmpty() && active.isEmpty()) {
             String emptyText;
             if (rawCount == 0) {
@@ -334,8 +355,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             } else if (!showAllBanks && bankCount == 0) {
                 emptyText = "当前题库还没有复习记录\n\n点上面「全部题库」看其他题库的记录";
             } else {
-                // 内容维度与状态维度都可能是原因，文案不点名具体哪一枚，只说怎么退出筛选
-                emptyText = "没有符合条件的记录\n\n点一下亮着的胶囊就能取消它，或点「全部」看所有记录";
+                // 内容、状态、超时三个维度都可能是没结果的原因，别点名某一枚，说清怎么退出筛选
+                emptyText = "没有符合条件的记录\n\n点一下亮着的胶囊，就能取消那一项筛选，或点上面的「清除」";
             }
             addEmptyState(emptyText);
             return;
@@ -368,6 +389,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         long oneDay = 24L * 60 * 60 * 1000;
         long expandFrom = today - (EXPAND_DAYS - 1) * oneDay;
 
+        // 刚换筛选时，第一条命中的日期组有可能是默认折叠的老日期：临时展开它，
+        // 不然页面看着像「筛了但没结果」。只强制这一次，用户随后手动收起不再覆盖
+        String autoOpenDay = null;
+        if (pendingAutoExpandFirst && hasAnyFilter() && !byDay.isEmpty()) {
+            autoOpenDay = String.valueOf(byDay.keySet().iterator().next());
+        }
+        pendingAutoExpandFirst = false;
+
         for (Map.Entry<Long, List<ReviewSession>> entry : byDay.entrySet()) {
             long day = entry.getKey();
             List<ReviewSession> bucket = entry.getValue();
@@ -379,6 +408,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             boolean open = recent
                     ? !collapsedDays.contains(dayKey)
                     : expandedDays.contains(dayKey);
+            if (dayKey.equals(autoOpenDay)) open = true;
             addDayGroup(header, day, recent, bucket.size(), open, bucket);
         }
 
@@ -409,28 +439,21 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         container.addView(empty);
     }
 
-    /** 当前筛选项是否命中这条会话：内容维度看有没有出现过该结果，再与状态维度、超时维度取交集 */
+    /** 当前筛选项是否命中这条会话：状态是整轮维度，结果与超时落到同一道题上取交集 */
     private boolean matchesFilter(ReviewSession s) {
         if (!ReviewSession.matchesStatusFilter(s.status, statusFilter)) return false;
-        // 超时是独立的属性维度，和下面这些单选互不排斥
-        if (overtimeFilter && !s.hasOvertimeItem(longTimeThresholdMs)) return false;
-        switch (filterIndex) {
-            case 1:
-                return s.countOfResult(ReviewSession.RESULT_FORGET) > 0;
-            case 2:
-                return s.countOfResult(ReviewSession.RESULT_VAGUE) > 0;
-            case 3:
-                return s.skippedCount() > 0;
-            case 4:
-                return countUnanswered(s) > 0;
-            default:
-                return true;
-        }
+        // 行级维度要求「同一道题」同时满足：这样卡片出现在筛选结果里，展开就一定有一行可指，
+        // 不会出现「卡片在、却没有一行高亮」的别扭情况
+        if (hasRowFilter()) return countRowMatches(s) > 0;
+        return true;
     }
 
-    /** 筛选条：五枚内容胶囊 + 两枚状态胶囊 + 「超时」（标红开关打开才出现） + 一颗「全部题库」开关胶囊 */
-    private void buildFilterChips(LinearLayout row) {
-        if (row == null) return;
+    /** 筛选条：结果维度五枚 + 状态维度两枚 + 「超时」（标红开关打开才出现）放横滑区；
+     *  「全部题库」是范围开关，固定在行尾不参与横滑 */
+    private void buildFilterChips() {
+        LinearLayout row = findViewById(R.id.history_filter_row);
+        LinearLayout fixed = findViewById(R.id.history_filter_fixed);
+        if (row == null || fixed == null) return;
         for (int i = 0; i < FILTER_LABELS.length; i++) {
             final int index = i;
             TextView chip = new TextView(this);
@@ -438,13 +461,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             chip.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                     getResources().getDimension(R.dimen.text_size_caption));
             chip.setGravity(android.view.Gravity.CENTER);
-            chip.setPadding(dp(14), dp(7), dp(14), dp(7));
+            chip.setPadding(dp(14), dp(9), dp(14), dp(9));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(dp(8));
             chip.setLayoutParams(lp);
             chip.setOnClickListener(v -> {
-                filterIndex = index;
+                // 再点一次当前这枚就回到「不限」，与状态胶囊的 toggle 手感一致
+                filterIndex = filterIndex == index ? FILTER_ALL : index;
                 styleFilterChips();
                 reloadFromTop();
             });
@@ -460,10 +484,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             chip.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                     getResources().getDimension(R.dimen.text_size_caption));
             chip.setGravity(android.view.Gravity.CENTER);
-            chip.setPadding(dp(14), dp(7), dp(14), dp(7));
+            chip.setPadding(dp(14), dp(9), dp(14), dp(9));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            // 第一枚状态胶囊前面留出比普通间距稍宽一点的缝，和内容维度分出组
+            // 第一枚状态胶囊前面留出比普通间距稍宽一点的缝，和结果维度分出组
             lp.setMarginStart(i == 0 ? dp(6) : 0);
             lp.setMarginEnd(dp(8));
             chip.setLayoutParams(lp);
@@ -476,14 +500,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             row.addView(chip);
         }
 
-        // 超时维度：只在设置里「超长用时标红」打开时存在，单独一枚 toggle，可与内容/状态叠加
+        // 超时维度：只在设置里「超长用时标红」打开时存在，单独一枚 toggle，可与结果/状态叠加
         if (longTimeMarkEnabled) {
             overtimeChip = new TextView(this);
             overtimeChip.setText("超时");
             overtimeChip.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                     getResources().getDimension(R.dimen.text_size_caption));
             overtimeChip.setGravity(android.view.Gravity.CENTER);
-            overtimeChip.setPadding(dp(14), dp(7), dp(14), dp(7));
+            overtimeChip.setPadding(dp(14), dp(9), dp(14), dp(9));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(dp(8));
@@ -496,21 +520,30 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             row.addView(overtimeChip);
         }
 
+        // 范围开关固定在行尾：横滑怎么滑都不动它，窄屏也一定看得见。
+        // 前面立一条短竖线，和左边那片可滑的筛选分开，别看成同一组胶囊
+        View bankDivider = new View(this);
+        bankDivider.setBackgroundColor(getColor(R.color.divider));
+        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(dp(1), dp(20));
+        dividerLp.setMarginStart(dp(2));
+        dividerLp.setMarginEnd(dp(10));
+        fixed.addView(bankDivider, dividerLp);
+
         bankChip = new TextView(this);
         bankChip.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 getResources().getDimension(R.dimen.text_size_caption));
         bankChip.setGravity(android.view.Gravity.CENTER);
-        bankChip.setPadding(dp(14), dp(7), dp(14), dp(7));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+        bankChip.setPadding(dp(14), dp(9), dp(14), dp(9));
+        LinearLayout.LayoutParams bankLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginStart(dp(8));
-        bankChip.setLayoutParams(lp);
+        bankChip.setLayoutParams(bankLp);
         bankChip.setOnClickListener(v -> {
             showAllBanks = !showAllBanks;
             styleFilterChips();
             reloadFromTop();
         });
-        row.addView(bankChip);
+        fixed.addView(bankChip);
+        row.post(this::updateFilterFade);
     }
 
     private void styleFilterChips() {
@@ -544,19 +577,114 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /** 整排胶囊重建：「超时」这枚的存亡跟着设置走，回来时可能要加或减一枚 */
     private void rebuildFilterChips() {
         LinearLayout row = findViewById(R.id.history_filter_row);
-        if (row == null) return;
+        LinearLayout fixed = findViewById(R.id.history_filter_fixed);
+        if (row == null || fixed == null) return;
         row.removeAllViews();
+        fixed.removeAllViews();
         java.util.Arrays.fill(filterChips, null);
         java.util.Arrays.fill(statusChips, null);
         overtimeChip = null;
-        buildFilterChips(row);
+        bankChip = null;
+        buildFilterChips();
         styleFilterChips();
     }
 
+    /** 横滑区右侧还有胶囊没露出来就显示渐隐，滑到头就收掉 */
+    private void updateFilterFade() {
+        if (filterFade == null) return;
+        HorizontalScrollView sv = findViewById(R.id.history_filter_scroll);
+        if (sv == null || sv.getChildCount() == 0) {
+            filterFade.setVisibility(View.GONE);
+            return;
+        }
+        int max = Math.max(0, sv.getChildAt(0).getWidth() - sv.getWidth());
+        boolean more = max > dp(4) && sv.getScrollX() < max - dp(4);
+        filterFade.setVisibility(more ? View.VISIBLE : View.GONE);
+    }
+
+    /** 是否压着筛选：结果、状态、超时任一不是默认值 */
+    private boolean hasAnyFilter() {
+        return filterIndex != FILTER_ALL
+                || statusFilter != ReviewSession.STATUS_FILTER_ANY
+                || (overtimeFilter && longTimeMarkEnabled);
+    }
+
+    /** 有没有能落到单题上的维度：状态是整轮维度的，不参与行标记 */
+    private boolean hasRowFilter() {
+        return filterIndex != FILTER_ALL || (overtimeFilter && longTimeMarkEnabled);
+    }
+
+    /** 这一行是不是当前筛选想看的那类题：行级维度全部满足才算命中 */
+    private boolean rowMatches(ReviewSession.Item it) {
+        if (it == null) return false;
+        switch (filterIndex) {
+            case 1:
+                if (!ReviewSession.RESULT_FORGET.equals(it.result)) return false;
+                break;
+            case 2:
+                if (!ReviewSession.RESULT_VAGUE.equals(it.result)) return false;
+                break;
+            case 3:
+                if (!ReviewSession.RESULT_SKIP.equals(it.result)) return false;
+                break;
+            case 4:
+                if (it.redo || it.result != null) return false;
+                break;
+            default:
+                break;
+        }
+        if (overtimeFilter && longTimeMarkEnabled
+                && !LongTimeMark.isOver(it.dwellMs, longTimeMarkEnabled, longTimeThresholdMs)) {
+            return false;
+        }
+        return true;
+    }
+
+    /** 这一轮里有多少道题命中当前的行级筛选（给卡片标题用） */
+    private int countRowMatches(ReviewSession s) {
+        if (s == null || s.items == null || !hasRowFilter()) return 0;
+        int n = 0;
+        for (ReviewSession.Item it : s.items) if (rowMatches(it)) n++;
+        return n;
+    }
+
+    /** 命中行的浅底：只在筛选态用，未筛选时行保持布局里原来的可点背景 */
+    private android.graphics.drawable.Drawable hitRowBackground() {
+        GradientDrawable solid = new GradientDrawable();
+        solid.setColor(getColor(R.color.history_hit_bg));
+        // 不描圆角：相邻命中行连成一条连续的浅色带，比一行一个圆角块干净
+        solid.setCornerRadius(0);
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x1F000000), solid, null);
+    }
+
+    /** 计数行：没压筛选就整行收起，不白占高度 */
+    private void updateFilterCount(int hits, int scopeTotal) {
+        if (filterCountBar == null) return;
+        boolean filtering = hasAnyFilter();
+        filterCountBar.setVisibility(filtering ? View.VISIBLE : View.GONE);
+        if (!filtering || filterCountText == null) return;
+        filterCountText.setText("命中 " + hits + " 条 · "
+                + (showAllBanks ? "全部题库" : "本题库") + "共 " + scopeTotal + " 条");
+    }
+
+    /** 「清除」：三枚一起回到默认，回顶部重铺 */
+    private void clearAllFilters() {
+        filterIndex = FILTER_ALL;
+        statusFilter = ReviewSession.STATUS_FILTER_ANY;
+        overtimeFilter = false;
+        styleFilterChips();
+        reloadFromTop();
+    }
+
     /** 换筛选后回到顶部，否则还停在原来的滚动位置会看着像是没生效 */
-    private void reloadFromTop() {        loadData();
+    private void reloadFromTop() {
+        // 换完筛选第一件事是让命中记录露出来：第一个命中组可能是折叠着的老日期
+        pendingAutoExpandFirst = true;
+        loadData();
         scroll.scrollTo(0, 0);
         container.post(this::updateStickyHeader);
+        container.post(this::updateFilterFade);
     }
 
     /** 删除后的撤销条：显示 8 秒，过期自动收起 */
@@ -793,7 +921,11 @@ public class ReviewHistoryActivity extends AppCompatActivity {
 
         String baseTitle = timeRangeText(s) + " · " + total + " 题 · " + statusText;
         title.setText(baseTitle);
-        stats.setText(statsText(s));
+        // 筛选压着行级维度时，标题第二行尾巴补一句「命中 N 题」，免得展开后还要自己数
+        String statsLine = statsText(s);
+        int rowHits = countRowMatches(s);
+        if (rowHits > 0) statsLine += " · 命中 " + rowHits + " 题";
+        stats.setText(statsLine);
         boolean crossDay = s.endTime > 0 && !SessionStorage.isSameDay(s.startTime, s.endTime);
         bank.setText(thirdLineText(s, crossDay));
 
@@ -970,6 +1102,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             time.setTextColor(getColor(
                     LongTimeMark.isOver(it.dwellMs, longTimeMarkEnabled, longTimeThresholdMs)
                             ? R.color.state_warn_text : R.color.text_hint));
+            // 命中当前行级筛选的题给一层浅底，展开后一眼看到是哪几道；没筛选就保持原样
+            if (hasRowFilter() && rowMatches(it)) row.setBackground(hitRowBackground());
 
             final String qid = it.questionId;
             row.setOnClickListener(v -> {

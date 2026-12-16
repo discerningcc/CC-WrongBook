@@ -429,12 +429,20 @@
                             android:trackTint="@color/switch_track" />
                     </LinearLayout>
 
+                    <!-- 从属项：离开复习页不计时 + 超时（缩进 + 左侧引导线，跟随复习计时） -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:gravity="center_vertical"
                         android:layout_marginTop="16dp">
+
+                        <View
+                            android:id="@+id/view_timer_guide"
+                            android:layout_width="2dp"
+                            android:layout_height="match_parent"
+                            android:background="@color/divider"
+                            android:layout_marginStart="4dp"
+                            android:layout_marginEnd="14dp" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -442,205 +450,221 @@
                             android:layout_weight="1"
                             android:orientation="vertical">
 
-                            <TextView
-                                android:layout_width="wrap_content"
+                            <LinearLayout
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="离开复习页不计时"
-                                android:textColor="@color/text_primary"
-                                android:textSize="@dimen/text_size_emphasis"
-                                android:textStyle="bold" />
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical">
 
-                            <TextView
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:id="@+id/tv_pause_title"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="离开复习页不计时"
+                                        android:textColor="@color/text_primary"
+                                        android:textSize="@dimen/text_size_emphasis"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tv_pause_hint"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:text="息屏、切后台、进管理本题或详情页期间都不推进计时，回来接着算；关闭后按普通离开算，30 分钟内回来会把空档补进本题"
+                                        android:textColor="@color/text_secondary"
+                                        android:textSize="@dimen/text_size_caption" />
+                                </LinearLayout>
+
+                                <Switch
+                                    android:id="@+id/switch_pause_off_page"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="12dp"
+                                    android:thumbTint="@color/switch_thumb"
+                                    android:trackTint="@color/switch_track" />
+                            </LinearLayout>
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:layout_marginTop="14dp"
+                                android:background="@color/divider" />
+
+                            <!-- 超时：总开关管着阈值滑杆与下面两条提醒 -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:layout_marginTop="12dp">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:id="@+id/tv_long_time_title"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="超时"
+                                        android:textColor="@color/text_primary"
+                                        android:textSize="@dimen/text_size_emphasis"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tv_long_time_hint"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:text="本题用时超过下面的阈值就算超时：复习页的本题计时变红，并按下面两个开关提醒"
+                                        android:textColor="@color/text_secondary"
+                                        android:textSize="@dimen/text_size_caption" />
+                                </LinearLayout>
+
+                                <Switch
+                                    android:id="@+id/switch_long_time"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="12dp"
+                                    android:thumbTint="@color/switch_thumb"
+                                    android:trackTint="@color/switch_track" />
+                            </LinearLayout>
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:layout_marginTop="10dp"
+                                android:background="@color/divider" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:layout_marginTop="10dp">
+
+                                <TextView
+                                    android:id="@+id/tv_long_time_threshold_title"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="阈值"
+                                    android:textColor="@color/text_primary"
+                                    android:textSize="@dimen/text_size_emphasis"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tv_long_time_value"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="10 分钟"
+                                    android:textColor="@color/text_primary"
+                                    android:textSize="@dimen/text_size_emphasis" />
+                            </LinearLayout>
+
+                            <SeekBar
+                                android:id="@+id/seek_long_time"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="息屏、切后台、进管理本题或详情页期间都不推进计时，回来接着算；关闭后按普通离开算，30 分钟内回来会把空档补进本题"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="@dimen/text_size_caption" />
+                                android:max="59" />
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:layout_marginTop="12dp"
+                                android:background="@color/divider" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:layout_marginTop="12dp">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:id="@+id/tv_overtime_vibrate_title"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="超时震动"
+                                        android:textColor="@color/text_primary"
+                                        android:textSize="@dimen/text_size_emphasis"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tv_overtime_vibrate_hint"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:text="超时后短震两下；同一道题只提醒一次"
+                                        android:textColor="@color/text_secondary"
+                                        android:textSize="@dimen/text_size_caption" />
+                                </LinearLayout>
+
+                                <Switch
+                                    android:id="@+id/switch_overtime_vibrate"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="12dp"
+                                    android:thumbTint="@color/switch_thumb"
+                                    android:trackTint="@color/switch_track" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:layout_marginTop="12dp">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:id="@+id/tv_overtime_sound_title"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="超时铃声"
+                                        android:textColor="@color/text_primary"
+                                        android:textSize="@dimen/text_size_emphasis"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tv_overtime_sound_hint"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:text="超时后响一声系统通知音；手机静音或勿扰模式下不会响"
+                                        android:textColor="@color/text_secondary"
+                                        android:textSize="@dimen/text_size_caption" />
+                                </LinearLayout>
+
+                                <Switch
+                                    android:id="@+id/switch_overtime_sound"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="12dp"
+                                    android:thumbTint="@color/switch_thumb"
+                                    android:trackTint="@color/switch_track" />
+                            </LinearLayout>
                         </LinearLayout>
-
-                        <Switch
-                            android:id="@+id/switch_pause_off_page"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:thumbTint="@color/switch_thumb"
-                            android:trackTint="@color/switch_track" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginTop="14dp"
-                        android:background="@color/divider" />
-
-                    <!-- 超时：总开关管着阈值滑杆与下面两条提醒 -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:layout_marginTop="12dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/tv_long_time_title"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="超时"
-                                android:textColor="@color/text_primary"
-                                android:textSize="@dimen/text_size_emphasis"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tv_long_time_hint"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="本题用时超过下面的阈值就算超时：复习页的本题计时变红，并按下面两个开关提醒"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="@dimen/text_size_caption" />
-                        </LinearLayout>
-
-                        <Switch
-                            android:id="@+id/switch_long_time"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:thumbTint="@color/switch_thumb"
-                            android:trackTint="@color/switch_track" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginTop="10dp"
-                        android:background="@color/divider" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:layout_marginTop="10dp">
-
-                        <TextView
-                            android:id="@+id/tv_long_time_threshold_title"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="阈值"
-                            android:textColor="@color/text_primary"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tv_long_time_value"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="10 分钟"
-                            android:textColor="@color/text_primary"
-                            android:textSize="@dimen/text_size_emphasis" />
-                    </LinearLayout>
-
-                    <SeekBar
-                        android:id="@+id/seek_long_time"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:max="59" />
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginTop="12dp"
-                        android:background="@color/divider" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:layout_marginTop="12dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/tv_overtime_vibrate_title"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="超时震动"
-                                android:textColor="@color/text_primary"
-                                android:textSize="@dimen/text_size_emphasis"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tv_overtime_vibrate_hint"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="超时后短震两下；同一道题只提醒一次"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="@dimen/text_size_caption" />
-                        </LinearLayout>
-
-                        <Switch
-                            android:id="@+id/switch_overtime_vibrate"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:thumbTint="@color/switch_thumb"
-                            android:trackTint="@color/switch_track" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:layout_marginTop="12dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/tv_overtime_sound_title"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="超时铃声"
-                                android:textColor="@color/text_primary"
-                                android:textSize="@dimen/text_size_emphasis"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tv_overtime_sound_hint"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="超时后响一声系统通知音；手机静音或勿扰模式下不会响"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="@dimen/text_size_caption" />
-                        </LinearLayout>
-
-                        <Switch
-                            android:id="@+id/switch_overtime_sound"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:thumbTint="@color/switch_thumb"
-                            android:trackTint="@color/switch_track" />
                     </LinearLayout>
 
                     <View

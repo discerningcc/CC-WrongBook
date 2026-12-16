@@ -259,6 +259,13 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView tvOvertimeVibrateHint;
     private TextView tvOvertimeSoundTitle;
     private TextView tvOvertimeSoundHint;
+    /** 「复习计时」及其两块子项：离开复习页不计时、超时整块，父开关关掉后一起置灰 */
+    private Switch switchTimer;
+    private Switch switchPauseOffPage;
+    private Switch switchLongTime;
+    private TextView tvPauseTitle;
+    private TextView tvPauseHint;
+    private View timerGuide;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -292,20 +299,26 @@ public class SettingsActivity extends AppCompatActivity {
             applySwitchState(switchCheckin, isChecked, true);
         });
 
-        Switch switchTimer = findViewById(R.id.switch_timer);
+        switchTimer = findViewById(R.id.switch_timer);
         boolean timerEnabled = sp.getBoolean(KEY_TIMER_ENABLED, true);
         switchTimer.setChecked(timerEnabled);
         applySwitchState(switchTimer, timerEnabled, true);
         switchTimer.setOnCheckedChangeListener((buttonView, isChecked) -> {
             sp.edit().putBoolean(KEY_TIMER_ENABLED, isChecked).apply();
             applySwitchState(switchTimer, isChecked, true);
+            refreshTimerDependents(isChecked);
         });
 
-        Switch switchPauseOffPage = findViewById(R.id.switch_pause_off_page);
+        // 两块子项：离开复习页不计时、超时整块，可用性都挂在「复习计时」上
+        switchPauseOffPage = findViewById(R.id.switch_pause_off_page);
+        tvPauseTitle = findViewById(R.id.tv_pause_title);
+        tvPauseHint = findViewById(R.id.tv_pause_hint);
+        timerGuide = findViewById(R.id.view_timer_guide);
         boolean pauseOffPage = sp.getBoolean(KEY_PAUSE_OFF_PAGE, true);
         switchPauseOffPage.setChecked(pauseOffPage);
         applySwitchState(switchPauseOffPage, pauseOffPage, true);
         switchPauseOffPage.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!switchPauseOffPage.isEnabled()) return;
             sp.edit().putBoolean(KEY_PAUSE_OFF_PAGE, isChecked).apply();
             applySwitchState(switchPauseOffPage, isChecked, true);
         });
@@ -373,7 +386,7 @@ public class SettingsActivity extends AppCompatActivity {
         });
 
         // 「超时」总开关：阈值滑杆 + 下面两个提醒开关都归它管，关掉后一律置灰、不生效
-        Switch switchLongTime = findViewById(R.id.switch_long_time);
+        switchLongTime = findViewById(R.id.switch_long_time);
         seekLongTime = findViewById(R.id.seek_long_time);
         tvLongTimeTitle = findViewById(R.id.tv_long_time_title);
         tvLongTimeHint = findViewById(R.id.tv_long_time_hint);
@@ -383,6 +396,7 @@ public class SettingsActivity extends AppCompatActivity {
         switchLongTime.setChecked(isLongTimeMarkEnabled(this));
         applySwitchState(switchLongTime, isLongTimeMarkEnabled(this), true);
         switchLongTime.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!switchLongTime.isEnabled()) return;
             sp.edit().putBoolean(KEY_LONG_TIME_MARK, isChecked).apply();
             applySwitchState(switchLongTime, isChecked, true);
             refreshLongTimeRow(isChecked);
@@ -412,6 +426,8 @@ public class SettingsActivity extends AppCompatActivity {
         });
         // 两个提醒开关刚绑定好，按当前总开关状态再刷一次置灰与文案
         refreshLongTimeRow(isLongTimeMarkEnabled(this));
+        // 父开关状态定下来后，统一刷一次子项的可用性
+        refreshTimerDependents(timerEnabled);
 
         Switch switchDueChart = findViewById(R.id.switch_due_chart);
         boolean showChart = sp.getBoolean(KEY_SHOW_DUE_CHART, true);
@@ -543,15 +559,38 @@ public class SettingsActivity extends AppCompatActivity {
 
     /** 阈值行与下面两条提醒跟随总开关：关掉后滑杆不可拖、提醒开关不可点，存值都保留 */
     private void refreshLongTimeRow(boolean markOn) {
-        seekLongTime.setEnabled(markOn);
-        int primary = getColor(markOn ? R.color.text_primary : R.color.text_secondary);
+        boolean timerOn = switchTimer == null || switchTimer.isChecked();
+        boolean active = markOn && timerOn;
+        seekLongTime.setEnabled(active);
+        int primary = getColor(active ? R.color.text_primary : R.color.text_secondary);
         tvLongTimeTitle.setTextColor(primary);
         tvLongTimeValue.setTextColor(primary);
         tvLongTimeHint.setTextColor(getColor(R.color.text_secondary));
-        tvLongTimeHint.setText(markOn
-                ? "本题用时超过下面的阈值就算超时：复习页的本题计时变红，并按下面两个开关提醒"
-                : "已关闭，本题计时不变色，也不会震动、不会响铃");
-        refreshOvertimeRows(markOn);
+        if (!timerOn) {
+            tvLongTimeHint.setText("复习计时已关闭，超时提醒不生效");
+        } else if (!markOn) {
+            tvLongTimeHint.setText("已关闭，本题计时不变色，也不会震动、不会响铃");
+        } else {
+            tvLongTimeHint.setText("本题用时超过下面的阈值就算超时：复习页的本题计时变红，并按下面两个开关提醒");
+        }
+        refreshOvertimeRows(active);
+    }
+
+    /** 「复习计时」关掉后，它下面两块子项一起置灰：开关不可点、文字转次要色、超时滑杆不可拖，存值保留 */
+    private void refreshTimerDependents(boolean timerOn) {
+        if (switchPauseOffPage == null || switchLongTime == null) return;
+        switchPauseOffPage.setEnabled(timerOn);
+        applySwitchState(switchPauseOffPage, switchPauseOffPage.isChecked(), timerOn);
+        tvPauseTitle.setTextColor(getColor(timerOn ? R.color.text_primary : R.color.text_secondary));
+        tvPauseHint.setTextColor(getColor(R.color.text_secondary));
+        tvPauseHint.setText(timerOn
+                ? "息屏、切后台、进管理本题或详情页期间都不推进计时，回来接着算；关闭后按普通离开算，30 分钟内回来会把空档补进本题"
+                : "复习计时已关闭，此项暂不生效");
+        if (timerGuide != null) timerGuide.setBackgroundColor(getColor(R.color.divider));
+
+        switchLongTime.setEnabled(timerOn);
+        applySwitchState(switchLongTime, switchLongTime.isChecked(), timerOn);
+        refreshLongTimeRow(switchLongTime.isChecked());
     }
 
     /** 两个提醒开关随总开关启停：标题转次要色、开关置灰，开关本来的值不动 */

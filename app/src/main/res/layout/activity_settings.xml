@@ -67,7 +67,7 @@
                 android:paddingTop="7dp"
                 android:paddingEnd="14dp"
                 android:paddingBottom="7dp"
-                android:text="复习与计时"
+                android:text="复习计时"
                 android:textColor="@color/text_secondary"
                 android:textSize="@dimen/text_size_caption" />
 
@@ -374,7 +374,7 @@
                 android:layout_marginTop="6dp"
                 android:layout_marginBottom="8dp"
                 android:letterSpacing="0.06"
-                android:text="复习与计时"
+                android:text="复习计时"
                 android:textColor="@color/text_secondary"
                 android:textSize="@dimen/text_size_caption" />
 
@@ -688,51 +688,6 @@
                             </LinearLayout>
                         </LinearLayout>
                     </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginTop="14dp"
-                        android:background="@color/divider" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:layout_marginTop="12dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="做题时屏幕常亮"
-                                android:textColor="@color/text_primary"
-                                android:textSize="@dimen/text_size_emphasis"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="复习和看题目详情时不自动息屏，退出页面后恢复系统设置"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="@dimen/text_size_caption" />
-                        </LinearLayout>
-
-                        <Switch
-                            android:id="@+id/switch_screen_on"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:thumbTint="@color/switch_thumb"
-                            android:trackTint="@color/switch_track" />
-                    </LinearLayout>
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
 
@@ -871,6 +826,51 @@
 
                         <Switch
                             android:id="@+id/switch_detail_image"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="14dp"
+                        android:background="@color/divider" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="做题时屏幕常亮"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="复习和看题目详情时不自动息屏，退出页面后恢复系统设置"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_screen_on"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="12dp"

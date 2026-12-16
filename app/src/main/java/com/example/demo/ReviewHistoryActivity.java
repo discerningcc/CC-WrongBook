@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -18,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -38,6 +40,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private static final String KEY_COLLAPSED_DAYS = "collapsed_days";
     private static final String KEY_EXPANDED_SESSIONS = "expanded_sessions";
     private static final String KEY_PENDING_DELETE = "pending_delete_session_id";
+    private static final String KEY_PENDING_MENU = "pending_menu_session_id";
     private static final String KEY_SCROLL_Y = "history_scroll_y";
     private static final String KEY_FILTER_INDEX = "history_filter_index";
     private static final String KEY_SHOW_ALL_BANKS = "history_show_all_banks";
@@ -73,6 +76,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private Dialog deleteDialog;
     private String deleteSessionId;
     private String restoreDeleteId;
+    // 卡片右上角 ⋯ 菜单：PopupWindow 不跟 Activity 一起重建，记下它挂在哪个会话上，旋转后按新锚点重弹
+    private PopupWindow sessionMenu;
+    private String sessionMenuId;
+    private String restoreMenuId;
+    /** 会话 id → 卡片 / ⋯ 按钮 / 会话对象：重建后靠它找回锚点重弹菜单 */
+    private final Map<String, View> cardById = new HashMap<>();
+    private final Map<String, View> moreById = new HashMap<>();
+    private final Map<String, ReviewSession> sessionById = new HashMap<>();
     /** 重建后待恢复的滚动位置比例；只恢复一次 */
     private float pendingScrollRatio;
 
@@ -132,6 +143,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             if (sessions != null) expandedSessions.addAll(sessions);
             if (foldedDays != null) collapsedDays.addAll(foldedDays);
             restoreDeleteId = savedInstanceState.getString(KEY_PENDING_DELETE);
+            restoreMenuId = savedInstanceState.getString(KEY_PENDING_MENU);
             pendingScrollRatio = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
             filterIndex = savedInstanceState.getInt(KEY_FILTER_INDEX, FILTER_ALL);
             showAllBanks = savedInstanceState.getBoolean(KEY_SHOW_ALL_BANKS, false);
@@ -164,6 +176,12 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         }
         deleteDialog = null;
         deleteSessionId = null;
+        // ⋯ 菜单同理：只有旋转这类配置变更才记下重弹目标，切到别的页面就安静收起
+        boolean menuShowing = sessionMenu != null && sessionMenu.isShowing();
+        restoreMenuId = (menuShowing && isChangingConfigurations()) ? sessionMenuId : null;
+        if (menuShowing) sessionMenu.dismiss();
+        sessionMenu = null;
+        sessionMenuId = null;
     }
 
     @Override
@@ -173,6 +191,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         outState.putStringArrayList(KEY_COLLAPSED_DAYS, new ArrayList<>(collapsedDays));
         outState.putStringArrayList(KEY_EXPANDED_SESSIONS, new ArrayList<>(expandedSessions));
         outState.putString(KEY_PENDING_DELETE, restoreDeleteId);
+        outState.putString(KEY_PENDING_MENU, restoreMenuId);
         outState.putInt(KEY_FILTER_INDEX, filterIndex);
         outState.putBoolean(KEY_SHOW_ALL_BANKS, showAllBanks);
         if (undoSession != null) outState.putSerializable(KEY_UNDO_SESSION, undoSession);
@@ -186,6 +205,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         if (dataVersion != SessionStorage.version()) loadData();
         restoreScroll();
         scheduleRestoreDeleteDialog();
+        scheduleRestoreMenu();
     }
 
     /** 记录铺好后把列表滚回原处；只滚一次，之后回到本页不再拉回老位置 */
@@ -204,6 +224,23 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         container.post(() -> restoreDeleteDialog(sessionId));
     }
 
+    /** 等列表铺好、滚动位置也归位后再重弹，否则菜单会贴在旧的坐标上 */
+    private void scheduleRestoreMenu() {
+        if (restoreMenuId == null) return;
+        final String sessionId = restoreMenuId;
+        restoreMenuId = null;
+        container.post(() -> container.post(() -> restoreSessionMenu(sessionId)));
+    }
+
+    /** 卡片还在（所在日期没被折叠）就补回来，找不到就安静放弃 */
+    private void restoreSessionMenu(String sessionId) {
+        if (isFinishing() || isDestroyed() || sessionId == null) return;
+        View more = moreById.get(sessionId);
+        ReviewSession s = sessionById.get(sessionId);
+        if (more == null || s == null) return;
+        showSessionMenu(more, s);
+    }
+
     /** 会话还在就补回来，已被删就安静放弃，别弹半截 */
     private void restoreDeleteDialog(String sessionId) {
         if (isFinishing() || isDestroyed() || sessionId == null) return;
@@ -219,6 +256,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         container.removeAllViews();
         stickyAnchors.clear();
         stickyTexts.clear();
+        cardById.clear();
+        moreById.clear();
+        sessionById.clear();
         if (stickyBar != null) stickyBar.setVisibility(View.GONE);
         stickyPin = null;   // 列表重建，旧的日期头已经作废
         stickyAnchor = null;
@@ -674,18 +714,35 @@ public class ReviewHistoryActivity extends AppCompatActivity {
 
         // 右上角 ⋯：可见的删除入口，顺带把「展开/收起」也放进来
         if (more != null) {
-            more.setOnClickListener(v -> {
-                boolean expanded = questions.getVisibility() == View.VISIBLE;
-                String[] labels = {expanded ? "收起题目" : "查看题目", "删除这条记录"};
-                OptionMenuPopup.show(this, v, labels, -1, null, 140, 1, index -> {
-                    if (index == 0) card.performClick();
-                    else showDeleteConfirm(s);
-                });
-            });
+            more.setOnClickListener(v -> showSessionMenu(more, s));
         }
 
+        cardById.put(s.id, card);
+        if (more != null) moreById.put(s.id, more);
+        sessionById.put(s.id, s);
         parent.addView(card);
         return card;
+    }
+
+    /** 卡片右上角 ⋯ 菜单：查看/收起题目 + 删除这条记录 */
+    private void showSessionMenu(View more, ReviewSession s) {
+        if (isFinishing() || isDestroyed()) return;
+        final View card = cardById.get(s.id);
+        boolean expanded = expandedSessions.contains(s.id);
+        String[] labels = {expanded ? "收起题目" : "查看题目", "删除这条记录"};
+        final PopupWindow popup = OptionMenuPopup.show(this, more, labels, -1, null, 140, 1, index -> {
+            if (index == 0) {
+                if (card != null) card.performClick();
+            } else {
+                showDeleteConfirm(s);
+            }
+        });
+        sessionMenu = popup;
+        sessionMenuId = s.id;
+        popup.setOnDismissListener(() -> {
+            if (sessionMenu == popup) sessionMenu = null;
+            if (s.id.equals(sessionMenuId)) sessionMenuId = null;
+        });
     }
 
     /** 起止落在同一分钟时只显示一次，避免写成「22:33 - 22:33」 */

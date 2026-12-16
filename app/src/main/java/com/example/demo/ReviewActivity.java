@@ -104,6 +104,9 @@ public class ReviewActivity extends AppCompatActivity {
     private TextView tvTimer;
     private ImageView ivTimerState;
     private LinearLayout timerRow;
+    /** 超长用时标红：与复习记录共用设置（开关 + 阈值），只作用于「本题」这一段 */
+    private boolean longTimeMarkEnabled;
+    private long longTimeThresholdMs;
     /**
      * 本题停留计时：按题目 id 归属，同一道题反复进入（上一题退回、旋转重建、从题目管理页返回）累计保留，
      * 只有会话整体切换才清空。总时长仍按会话单独累计，两者互不影响。
@@ -187,6 +190,7 @@ public class ReviewActivity extends AppCompatActivity {
 
         bankId = QuestionStorage.getCurrentBankId(this);
         bankName = QuestionStorage.getCurrentBankName(this);
+        loadLongTimeSettings();
 
         bindViews();
         bindActions();
@@ -978,7 +982,16 @@ public class ReviewActivity extends AppCompatActivity {
             showCurrentQuestion();
         }
         resumeTimer(leaveGap, leaveQid);
+        // 从设置页改了「超长用时标红」开关或阈值再回来，当场生效
+        loadLongTimeSettings();
+        // 只在计时真的在跑时重刷：完成态/计时关闭时 timerRow 已 GONE，重刷会把暂停图标又点亮
+        if (timerOn && session != null && !finished) refreshTimerText();
         ScreenOn.apply(this);   // 做题时常亮：按设置项给窗口加/清标记，旋转重建后也要重新加
+    }
+
+    private void loadLongTimeSettings() {
+        longTimeMarkEnabled = SettingsActivity.isLongTimeMarkEnabled(this);
+        longTimeThresholdMs = SettingsActivity.getLongTimeThresholdMs(this);
     }
 
     /** 取走离开空档并清零记录；手动暂停期间离开、开关开着（锚点已抹掉）、超 30 分钟、时钟回拨都返回 0 */
@@ -1156,16 +1169,26 @@ public class ReviewActivity extends AppCompatActivity {
     private void refreshTimerText() {
         if (tvTimer == null) return;
         boolean paused = session != null && session.timerPaused;
-        String text = "总 " + formatDuration(totalNow())
-                + " · 本题 " + formatDuration(dwellNow());
-        tvTimer.setText(text);
-        int color = ContextCompat.getColor(this, paused ? R.color.level_e : R.color.timer_active);
-        tvTimer.setTextColor(color);
+        int baseColor = ContextCompat.getColor(this, paused ? R.color.level_e : R.color.timer_active);
+        String head = "总 " + formatDuration(totalNow()) + " · ";
+        String tail = "本题 " + formatDuration(dwellNow());
+        // 「本题」超阈值只给这一段上警示色（与复习记录同一口径：LongTimeMark + 设置里的开关/阈值），
+        // 「总」保持原色，避免整行变色看不出是哪一项超时
+        boolean over = LongTimeMark.isOver(dwellNow(), longTimeMarkEnabled, longTimeThresholdMs);
+        int tailColor = over
+                ? ContextCompat.getColor(this, R.color.state_warn_text)
+                : baseColor;
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(head + tail);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(baseColor), 0, head.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(tailColor), head.length(), sb.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        tvTimer.setText(sb);
         if (ivTimerState != null) {
             ivTimerState.setImageResource(paused ? R.drawable.ic_timer_pause : R.drawable.ic_timer_play);
             ivTimerState.setVisibility(View.VISIBLE);
         }
-        if (timerRow != null) timerRow.setAlpha(paused ? 0.6f : 1f);
+        if (timerRow != null) timerRow.setAlpha(paused && !over ? 0.6f : 1f);
     }
 
     private void startTicker() {

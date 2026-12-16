@@ -1004,8 +1004,9 @@ public class ReviewActivity extends AppCompatActivity {
     private void loadLongTimeSettings() {
         longTimeMarkEnabled = SettingsActivity.isLongTimeMarkEnabled(this);
         longTimeThresholdMs = SettingsActivity.getLongTimeThresholdMs(this);
-        overtimeVibrate = SettingsActivity.isOvertimeVibrateEnabled(this);
-        overtimeSound = SettingsActivity.isOvertimeSoundEnabled(this);
+        // 总开关是「超时」的总闸：关掉后不变色、不震动、不响铃，下面两个开关的存值保留
+        overtimeVibrate = longTimeMarkEnabled && SettingsActivity.isOvertimeVibrateEnabled(this);
+        overtimeSound = longTimeMarkEnabled && SettingsActivity.isOvertimeSoundEnabled(this);
     }
 
     /** 本题刚跨过阈值：短震两下 + 需要时响一声通知铃声，各只响一次 */
@@ -1241,7 +1242,7 @@ public class ReviewActivity extends AppCompatActivity {
             alertOvertime();
         }
         int tailColor = over
-                ? ContextCompat.getColor(this, R.color.state_warn_text)
+                ? ContextCompat.getColor(this, R.color.state_danger_text)
                 : baseColor;
         android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(head + tail);
         sb.setSpan(new android.text.style.ForegroundColorSpan(baseColor), 0, head.length(),

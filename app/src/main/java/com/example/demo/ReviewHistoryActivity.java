@@ -1098,10 +1098,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             time.setText(it.dwellMs > 0 ? SessionStorage.formatDuration(it.dwellMs) : "");
             // 没计时就整块收起来：GONE 连 8dp 外边距一起消失，题干左缘回到原来的位置
             time.setVisibility(it.dwellMs > 0 ? View.VISIBLE : View.GONE);
-            // 单题用时超过阈值同样标红；正常与关闭时都用原来的灰色，避免行与行颜色不统一
+            // 单题用时超过阈值同样标红（危险红）；正常与关闭时都用原来的灰色，避免行与行颜色不统一
             time.setTextColor(getColor(
                     LongTimeMark.isOver(it.dwellMs, longTimeMarkEnabled, longTimeThresholdMs)
-                            ? R.color.state_warn_text : R.color.text_hint));
+                            ? R.color.state_danger_text : R.color.text_hint));
             // 命中当前行级筛选的题给一层浅底，展开后一眼看到是哪几道；没筛选就保持原样
             if (hasRowFilter() && rowMatches(it)) row.setBackground(hitRowBackground());
 

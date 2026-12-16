@@ -245,11 +245,18 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView tvTrimThumbTitle;
     private TextView tvTrimThumbHint;
     private TextView tvTrimThumbValue;
-    /** 超长用时标红的阈值滑杆与三处文字，随开关置灰 */
+    /** 「超时」总开关的阈值滑杆与文字，随开关置灰 */
     private SeekBar seekLongTime;
     private TextView tvLongTimeTitle;
     private TextView tvLongTimeHint;
     private TextView tvLongTimeValue;
+    /** 两个提醒开关及其标题，跟随总开关一起置灰（存值保留） */
+    private Switch switchOvertimeVibrate;
+    private Switch switchOvertimeSound;
+    private TextView tvOvertimeVibrateTitle;
+    private TextView tvOvertimeVibrateHint;
+    private TextView tvOvertimeSoundTitle;
+    private TextView tvOvertimeSoundHint;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -363,7 +370,7 @@ public class SettingsActivity extends AppCompatActivity {
             refreshTrimMarginRows(isChecked);
         });
 
-        // 超长用时标红：开关 + 阈值滑杆（1..60 分钟），关掉后滑杆置灰但保留原值
+        // 「超时」总开关：阈值滑杆 + 下面两个提醒开关都归它管，关掉后一律置灰、不生效
         Switch switchLongTime = findViewById(R.id.switch_long_time);
         seekLongTime = findViewById(R.id.seek_long_time);
         tvLongTimeTitle = findViewById(R.id.tv_long_time_title);
@@ -379,24 +386,30 @@ public class SettingsActivity extends AppCompatActivity {
             refreshLongTimeRow(isChecked);
         });
 
-        // 超时提醒两条：阈值沿用上面的滑杆，只控制到时怎么提醒
-        Switch switchOvertimeVibrate = findViewById(R.id.switch_overtime_vibrate);
+        // 提醒两条：阈值沿用上面的滑杆，只控制超时后怎么提醒；总开关关掉时跟着置灰但存值保留
+        switchOvertimeVibrate = findViewById(R.id.switch_overtime_vibrate);
+        tvOvertimeVibrateTitle = findViewById(R.id.tv_overtime_vibrate_title);
+        tvOvertimeVibrateHint = findViewById(R.id.tv_overtime_vibrate_hint);
         boolean vibrate = isOvertimeVibrateEnabled(this);
         switchOvertimeVibrate.setChecked(vibrate);
-        applySwitchState(switchOvertimeVibrate, vibrate, true);
+        applySwitchState(switchOvertimeVibrate, vibrate, isLongTimeMarkEnabled(this));
         switchOvertimeVibrate.setOnCheckedChangeListener((buttonView, isChecked) -> {
             sp.edit().putBoolean(KEY_OVERTIME_VIBRATE, isChecked).apply();
-            applySwitchState(switchOvertimeVibrate, isChecked, true);
+            applySwitchState(switchOvertimeVibrate, isChecked, isLongTimeMarkEnabled(this));
         });
 
-        Switch switchOvertimeSound = findViewById(R.id.switch_overtime_sound);
+        switchOvertimeSound = findViewById(R.id.switch_overtime_sound);
+        tvOvertimeSoundTitle = findViewById(R.id.tv_overtime_sound_title);
+        tvOvertimeSoundHint = findViewById(R.id.tv_overtime_sound_hint);
         boolean sound = isOvertimeSoundEnabled(this);
         switchOvertimeSound.setChecked(sound);
-        applySwitchState(switchOvertimeSound, sound, true);
+        applySwitchState(switchOvertimeSound, sound, isLongTimeMarkEnabled(this));
         switchOvertimeSound.setOnCheckedChangeListener((buttonView, isChecked) -> {
             sp.edit().putBoolean(KEY_OVERTIME_SOUND, isChecked).apply();
-            applySwitchState(switchOvertimeSound, isChecked, true);
+            applySwitchState(switchOvertimeSound, isChecked, isLongTimeMarkEnabled(this));
         });
+        // 两个提醒开关刚绑定好，按当前总开关状态再刷一次置灰与文案
+        refreshLongTimeRow(isLongTimeMarkEnabled(this));
 
         Switch switchDueChart = findViewById(R.id.switch_due_chart);
         boolean showChart = sp.getBoolean(KEY_SHOW_DUE_CHART, true);
@@ -523,7 +536,7 @@ public class SettingsActivity extends AppCompatActivity {
         });
     }
 
-    /** 阈值行的可用性跟随标红开关：关掉后滑杆不可拖，文字转次要色，已存阈值保留 */
+    /** 阈值行与下面两条提醒跟随总开关：关掉后滑杆不可拖、提醒开关不可点，存值都保留 */
     private void refreshLongTimeRow(boolean markOn) {
         seekLongTime.setEnabled(markOn);
         int primary = getColor(markOn ? R.color.text_primary : R.color.text_secondary);
@@ -531,8 +544,23 @@ public class SettingsActivity extends AppCompatActivity {
         tvLongTimeValue.setTextColor(primary);
         tvLongTimeHint.setTextColor(getColor(R.color.text_secondary));
         tvLongTimeHint.setText(markOn
-                ? "展开记录后，单题用时超过阈值的那几行换成警示色；一轮的总用时保持原来的灰色"
-                : "已关闭，复习记录里的用时保持原来的灰色");
+                ? "本题用时超过下面的阈值就算超时：复习页的本题计时变红，并按下面两个开关提醒"
+                : "已关闭，本题计时不变色，也不会震动、不会响铃");
+        refreshOvertimeRows(markOn);
+    }
+
+    /** 两个提醒开关随总开关启停：标题转次要色、开关置灰，开关本来的值不动 */
+    private void refreshOvertimeRows(boolean markOn) {
+        if (switchOvertimeVibrate == null) return;
+        int titleColor = getColor(markOn ? R.color.text_primary : R.color.text_secondary);
+        switchOvertimeVibrate.setEnabled(markOn);
+        switchOvertimeSound.setEnabled(markOn);
+        applySwitchState(switchOvertimeVibrate, switchOvertimeVibrate.isChecked(), markOn);
+        applySwitchState(switchOvertimeSound, switchOvertimeSound.isChecked(), markOn);
+        tvOvertimeVibrateTitle.setTextColor(titleColor);
+        tvOvertimeSoundTitle.setTextColor(titleColor);
+        tvOvertimeVibrateHint.setTextColor(getColor(R.color.text_secondary));
+        tvOvertimeSoundHint.setTextColor(getColor(R.color.text_secondary));
     }
 
     /** 打卡行可用性跟随自然日模式：自然日关 → 灰置禁用，不回写持久值 */    private void refreshCheckinRow() {

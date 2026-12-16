@@ -714,7 +714,7 @@
                             android:id="@+id/tv_long_time_title"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="超长用时标红"
+                            android:text="超时"
                             android:textSize="@dimen/text_size_emphasis"
                             android:textStyle="bold"
                             android:textColor="@color/text_primary" />
@@ -723,7 +723,7 @@
                             android:id="@+id/tv_long_time_hint"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="展开记录后，单题用时超过阈值的那几行换成警示色；一轮的总用时保持原来的灰色"
+                            android:text="本题用时超过下面的阈值就算超时：复习页的本题计时变红，并按下面两个开关提醒；关掉后不变色、不震动、不响铃"
                             android:textSize="@dimen/text_size_caption"
                             android:textColor="@color/text_secondary"
                             android:layout_marginTop="2dp" />
@@ -809,7 +809,7 @@
                             android:id="@+id/tv_overtime_vibrate_hint"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="做题时本题用时超过上面的阈值，短震两下提醒；同一道题只提醒一次"
+                            android:text="超时后短震两下；同一道题只提醒一次"
                             android:textSize="@dimen/text_size_caption"
                             android:textColor="@color/text_secondary"
                             android:layout_marginTop="2dp" />
@@ -850,7 +850,7 @@
                             android:id="@+id/tv_overtime_sound_hint"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="超阈值时响一声系统通知铃声；手机静音或勿扰模式下不会响"
+                            android:text="超时后响一声系统通知音；手机静音或勿扰模式下不会响"
                             android:textSize="@dimen/text_size_caption"
                             android:textColor="@color/text_secondary"
                             android:layout_marginTop="2dp" />

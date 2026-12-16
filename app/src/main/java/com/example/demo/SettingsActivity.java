@@ -496,7 +496,7 @@ public class SettingsActivity extends AppCompatActivity {
         tvLongTimeValue.setTextColor(primary);
         tvLongTimeHint.setTextColor(getColor(R.color.text_secondary));
         tvLongTimeHint.setText(markOn
-                ? "复习记录里超过阈值的用时换成警示色：一轮的用时和单题的用时都算"
+                ? "展开记录后，单题用时超过阈值的那几行换成警示色；一轮的总用时保持原来的灰色"
                 : "已关闭，复习记录里的用时保持原来的灰色");
     }
 

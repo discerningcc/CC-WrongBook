@@ -4,9 +4,6 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.text.SpannableString;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -748,7 +745,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         title.setText(baseTitle);
         stats.setText(statsText(s));
         boolean crossDay = s.endTime > 0 && !SessionStorage.isSameDay(s.startTime, s.endTime);
-        bank.setText(thirdLine(s, crossDay));
+        bank.setText(thirdLineText(s, crossDay));
 
         boolean open = expandedSessions.contains(s.id);
         if (open) {
@@ -875,22 +872,6 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         sb.append(" · 题库：").append(s.bankName);
         if (crossDay) sb.append(" · 跨日复习");
         return sb.toString();
-    }
-
-    /** 第三行带标红：整轮用时超过阈值时，只把「用时 xx」这一段换成警示色 */
-    private CharSequence thirdLine(ReviewSession s, boolean crossDay) {
-        String text = thirdLineText(s, crossDay);
-        if (!LongTimeMark.isOver(s.totalElapsedMs, longTimeMarkEnabled, longTimeThresholdMs)) {
-            return text;
-        }
-        int start = text.indexOf("用时 ");
-        if (start < 0) return text;
-        int end = text.indexOf(" · ", start);
-        if (end < 0) end = text.length();
-        SpannableString spannable = new SpannableString(text);
-        spannable.setSpan(new ForegroundColorSpan(getColor(R.color.state_warn_text)),
-                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        return spannable;
     }
 
     /** 删除确认：记下所属会话，弹窗自己关掉时状态一并清空 */

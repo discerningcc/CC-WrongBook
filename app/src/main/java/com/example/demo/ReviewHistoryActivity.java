@@ -44,11 +44,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private static final String KEY_SCROLL_Y = "history_scroll_y";
     private static final String KEY_FILTER_INDEX = "history_filter_index";
     private static final String KEY_SHOW_ALL_BANKS = "history_show_all_banks";
+    private static final String KEY_STATUS_FILTER = "history_status_filter";
     private static final String KEY_UNDO_SESSION = "history_undo_session";
 
     /** 筛选胶囊：0 号「全部」，其余按会话里是否出现过该结果命中 */
     private static final String[] FILTER_LABELS = {"全部", "不会", "模糊", "跳过", "未答"};
     private static final int FILTER_ALL = 0;
+    /** 状态维度两枚胶囊的文案，与卡片上的「已完成 / 未完成」逐字一致 */
+    private static final String[] STATUS_LABELS = {"已完成", "未完成"};
     /** 删除后撤销条的可撤销时间 */
     private static final long UNDO_WINDOW_MS = 8000L;
 
@@ -89,11 +92,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /** 重建后待恢复的滚动位置比例；只恢复一次 */
     private float pendingScrollRatio;
 
-    // 筛选：单选胶囊 + 「全部题库」开关，都随旋转留存
+    // 筛选：内容维度单选胶囊 + 状态维度两枚胶囊 + 「全部题库」开关，都随旋转留存
     private int filterIndex = FILTER_ALL;
+    /** 状态维度：不限 / 只看已完成 / 只看未完成，与内容维度取交集 */
+    private int statusFilter = ReviewSession.STATUS_FILTER_ANY;
     /** 默认只看当前题库；按钮文案固定为「全部题库」，点亮的语义 = 正在显示全部题库 */
     private boolean showAllBanks;
     private final TextView[] filterChips = new TextView[FILTER_LABELS.length];
+    private final TextView[] statusChips = new TextView[STATUS_LABELS.length];
     private TextView bankChip;
 
     // 删除后的撤销条：8 秒内点「撤销」把整条会话原样写回
@@ -149,11 +155,16 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             restoreMenuId = savedInstanceState.getString(KEY_PENDING_MENU);
             pendingScrollRatio = ScrollMemory.read(savedInstanceState, KEY_SCROLL_Y);
             filterIndex = savedInstanceState.getInt(KEY_FILTER_INDEX, FILTER_ALL);
+            statusFilter = savedInstanceState.getInt(KEY_STATUS_FILTER, ReviewSession.STATUS_FILTER_ANY);
             showAllBanks = savedInstanceState.getBoolean(KEY_SHOW_ALL_BANKS, false);
             Object undone = savedInstanceState.getSerializable(KEY_UNDO_SESSION);
             if (undone instanceof ReviewSession) restoreUndoSession = (ReviewSession) undone;
         }
         if (filterIndex < 0 || filterIndex >= FILTER_LABELS.length) filterIndex = FILTER_ALL;
+        if (statusFilter != ReviewSession.STATUS_FILTER_DONE
+                && statusFilter != ReviewSession.STATUS_FILTER_UNDONE) {
+            statusFilter = ReviewSession.STATUS_FILTER_ANY;
+        }
         buildFilterChips(findViewById(R.id.history_filter_row));
         styleFilterChips();
         undoBar = findViewById(R.id.history_undo_bar);
@@ -196,6 +207,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         outState.putString(KEY_PENDING_DELETE, restoreDeleteId);
         outState.putString(KEY_PENDING_MENU, restoreMenuId);
         outState.putInt(KEY_FILTER_INDEX, filterIndex);
+        outState.putInt(KEY_STATUS_FILTER, statusFilter);
         outState.putBoolean(KEY_SHOW_ALL_BANKS, showAllBanks);
         if (undoSession != null) outState.putSerializable(KEY_UNDO_SESSION, undoSession);
         ScrollMemory.save(outState, KEY_SCROLL_Y, scroll);
@@ -294,7 +306,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             } else if (!showAllBanks && bankCount == 0) {
                 emptyText = "当前题库还没有复习记录\n\n点上面「全部题库」看其他题库的记录";
             } else {
-                emptyText = "没有符合条件的记录\n\n换个筛选条件，或点「全部」看所有记录";
+                // 内容维度与状态维度都可能是原因，文案不点名具体哪一枚，只说怎么退出筛选
+                emptyText = "没有符合条件的记录\n\n点一下亮着的胶囊就能取消它，或点「全部」看所有记录";
             }
             addEmptyState(emptyText);
             return;
@@ -368,8 +381,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         container.addView(empty);
     }
 
-    /** 当前筛选项是否命中这条会话：看它有没有出现过该结果 */
+    /** 当前筛选项是否命中这条会话：内容维度看有没有出现过该结果，再与状态维度取交集 */
     private boolean matchesFilter(ReviewSession s) {
+        if (!ReviewSession.matchesStatusFilter(s.status, statusFilter)) return false;
         switch (filterIndex) {
             case 1:
                 return s.countOfResult(ReviewSession.RESULT_FORGET) > 0;
@@ -384,7 +398,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         }
     }
 
-    /** 筛选条：五枚单选胶囊 + 一颗「仅本题库/全部题库」开关胶囊 */
+    /** 筛选条：五枚内容胶囊 + 两枚状态胶囊 + 一颗「仅本题库/全部题库」开关胶囊 */
     private void buildFilterChips(LinearLayout row) {
         if (row == null) return;
         for (int i = 0; i < FILTER_LABELS.length; i++) {
@@ -405,6 +419,30 @@ public class ReviewHistoryActivity extends AppCompatActivity {
                 reloadFromTop();
             });
             filterChips[i] = chip;
+            row.addView(chip);
+        }
+
+        // 状态维度：两枚互斥，都灭 = 不限；点当前这枚即取消回「不限」
+        for (int i = 0; i < STATUS_LABELS.length; i++) {
+            final int value = i == 0 ? ReviewSession.STATUS_FILTER_DONE : ReviewSession.STATUS_FILTER_UNDONE;
+            TextView chip = new TextView(this);
+            chip.setText(STATUS_LABELS[i]);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                    getResources().getDimension(R.dimen.text_size_caption));
+            chip.setGravity(android.view.Gravity.CENTER);
+            chip.setPadding(dp(14), dp(7), dp(14), dp(7));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            // 第一枚状态胶囊前面留出比普通间距稍宽一点的缝，和内容维度分出组
+            lp.setMarginStart(i == 0 ? dp(6) : 0);
+            lp.setMarginEnd(dp(8));
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                statusFilter = statusFilter == value ? ReviewSession.STATUS_FILTER_ANY : value;
+                styleFilterChips();
+                reloadFromTop();
+            });
+            statusChips[i] = chip;
             row.addView(chip);
         }
 
@@ -430,6 +468,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             TextView chip = filterChips[i];
             if (chip == null) continue;
             boolean on = i == filterIndex;
+            chip.setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
+            chip.setTextColor(on ? getColor(R.color.white) : getColor(R.color.text_secondary));
+        }
+        for (int i = 0; i < statusChips.length; i++) {
+            TextView chip = statusChips[i];
+            if (chip == null) continue;
+            int value = i == 0 ? ReviewSession.STATUS_FILTER_DONE : ReviewSession.STATUS_FILTER_UNDONE;
+            boolean on = statusFilter == value;
             chip.setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
             chip.setTextColor(on ? getColor(R.color.white) : getColor(R.color.text_secondary));
         }

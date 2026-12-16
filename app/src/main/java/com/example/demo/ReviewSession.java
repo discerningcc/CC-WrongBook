@@ -20,6 +20,22 @@ public class ReviewSession implements Serializable {
     public static final String STATUS_FINISHED = "FINISHED";
     public static final String STATUS_ABANDONED = "ABANDONED";
 
+    /** 复习记录页的状态维度筛选：0 不限 / 1 只看已完成 / 2 只看未完成 */
+    public static final int STATUS_FILTER_ANY = 0;
+    public static final int STATUS_FILTER_DONE = 1;
+    public static final int STATUS_FILTER_UNDONE = 2;
+
+    /**
+     * 状态筛选是否命中：判定口径与卡片上的「已完成 / 未完成 · 可继续 / 未完成」文案完全一致，
+     * 只有 FINISHED 算已完成，ACTIVE 与 ABANDONED 都算未完成。
+     */
+    public static boolean matchesStatusFilter(String status, int filter) {
+        boolean done = STATUS_FINISHED.equals(status);
+        if (filter == STATUS_FILTER_DONE) return done;
+        if (filter == STATUS_FILTER_UNDONE) return !done;
+        return true;
+    }
+
     public static final String RESULT_KNOW = "KNOW";
     public static final String RESULT_VAGUE = "VAGUE";
     public static final String RESULT_FORGET = "FORGET";

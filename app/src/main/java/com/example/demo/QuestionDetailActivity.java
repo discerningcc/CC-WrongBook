@@ -5,12 +5,11 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
 import android.text.TextUtils;
-import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -427,39 +426,97 @@ public class QuestionDetailActivity extends AppCompatActivity {
         attemptBlock.setVisibility(View.VISIBLE);
         int show = Math.min(attemptCache.size(), MAX_ATTEMPT_ROWS);
         for (int i = 0; i < show; i++) {
-            AttemptStore.Attempt a = attemptCache.get(i);
-            SpannableStringBuilder sb = new SpannableStringBuilder();
-            sb.append(AttemptStore.formatTime(a.t)).append(" · ").append(AttemptStore.label(a.r));
-            // 重学这类事件没有用时，别拼出一个假的「—」
-            int timeStart = -1;
-            int timeEnd = -1;
-            if (AttemptStore.isAnswer(a.r)) {
-                sb.append(" · ");
-                timeStart = sb.length();
-                sb.append(AttemptStore.formatMs(a.ms));
-                timeEnd = sb.length();
-            }
-            if (a.redo) sb.append(" · 重做");
-            // 只把用时那一段染红，时间与结果保持灰色；总闸关闭时整行仍是灰的
-            if (timeStart >= 0
-                    && LongTimeMark.isOver(a.ms, longTimeMarkEnabled, longTimeThresholdMs)) {
-                sb.setSpan(new ForegroundColorSpan(getColor(R.color.state_danger_text)),
-                        timeStart, timeEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-            attemptBlock.addView(attemptRow(sb));
+            attemptBlock.addView(attemptRow(attemptCache.get(i)));
         }
         if (attemptCache.size() > show) {
-            attemptBlock.addView(attemptRow("仅显示最近 " + show + " 条，共 " + attemptCache.size() + " 条"));
+            attemptBlock.addView(attemptHintRow("仅显示最近 " + show + " 条，共 " + attemptCache.size() + " 条"));
         }
     }
 
-    private TextView attemptRow(CharSequence text) {
+    /** 一条作答流水：时间 · 结果胶囊 · 用时 · 重做，单行不折 */
+    private LinearLayout attemptRow(AttemptStore.Attempt a) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = dp(2);
+        row.setPadding(0, pad, 0, pad);
+
+        row.addView(attemptText(AttemptStore.formatTime(a.t)));
+        row.addView(attemptDot());
+        row.addView(attemptPill(AttemptStore.label(a.r), a.r));
+
+        // 重学这类事件没有用时，别拼出一个假的「—」
+        if (AttemptStore.isAnswer(a.r)) {
+            row.addView(attemptDot());
+            TextView tvMs = attemptText(AttemptStore.formatMs(a.ms));
+            // 单题用时超阈值标红；总闸关闭时保持灰色
+            if (LongTimeMark.isOver(a.ms, longTimeMarkEnabled, longTimeThresholdMs)) {
+                tvMs.setTextColor(getColor(R.color.state_danger_text));
+            }
+            row.addView(tvMs);
+        }
+        if (a.redo) {
+            row.addView(attemptDot());
+            row.addView(attemptText("重做"));
+        }
+        return row;
+    }
+
+    /** 结果小胶囊：样式与复习记录那行的小标一致（同尺寸、同圆角、同语义色） */
+    private TextView attemptPill(String label, String result) {
+        TextView tv = attemptText(label);
+        tv.setIncludeFontPadding(false);
+        int h = dp(6);
+        int v = dp(1);
+        tv.setPadding(h, v, h, v);
+        int bg;
+        int fg;
+        if (ReviewSession.RESULT_KNOW.equals(result)) {
+            bg = R.color.state_success_bg;
+            fg = R.color.state_success_text;
+        } else if (ReviewSession.RESULT_VAGUE.equals(result)) {
+            bg = R.color.state_warn_bg;
+            fg = R.color.state_warn_text;
+        } else if (ReviewSession.RESULT_FORGET.equals(result)) {
+            bg = R.color.state_danger_bg;
+            fg = R.color.state_danger_text;
+        } else if (ReviewSession.RESULT_SKIP.equals(result)
+                || ReviewSession.RESULT_EXCLUDED.equals(result)) {
+            bg = R.color.pill_neutral_bg;
+            fg = R.color.text_secondary;
+        } else {
+            bg = R.color.pill_neutral_bg;
+            fg = R.color.text_hint;
+        }
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(getColor(bg));
+        shape.setCornerRadius(dp(4));
+        tv.setBackground(shape);
+        tv.setTextColor(getColor(fg));
+        return tv;
+    }
+
+    /** 行内各段共用的灰字 */
+    private TextView attemptText(CharSequence text) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 getResources().getDimension(R.dimen.text_size_caption));
         tv.setTextColor(getColor(R.color.text_secondary));
         tv.setSingleLine(true);
+        return tv;
+    }
+
+    /** 段分隔点，比原来「 · 」两侧的排版更紧一点 */
+    private TextView attemptDot() {
+        TextView tv = attemptText(" · ");
+        tv.setTextColor(getColor(R.color.text_hint));
+        return tv;
+    }
+
+    /** 行尾的略去提示：整行一句话，不再分段 */
+    private TextView attemptHintRow(CharSequence text) {
+        TextView tv = attemptText(text);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         int pad = dp(3);
         tv.setPadding(0, pad, 0, pad);

@@ -3,6 +3,7 @@ package com.example.demo;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -227,7 +228,8 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView tvCheckinHint;
     private TextView tvCheckinTitle;
     private View checkinGuide;
-    private TextView budgetRow;
+    private View budgetRow;
+    private TextView tvBudgetValue;
     /** 复习量弹窗：档位/自定义/无限与旋转留存统一由控制器承载 */
     private final BudgetDialogController budgetController = new BudgetDialogController();
     /** 复习节奏弹窗：两选一 + 旋转留存 */
@@ -430,12 +432,12 @@ public class SettingsActivity extends AppCompatActivity {
         });
 
         // 每日复习量：点一下弹「快捷档 + 自定义 + 无限」
-        budgetRow = findViewById(R.id.tv_budget_row);
-        refreshBudgetRow(budgetRow);
-        budgetRow.setOnClickListener(v ->
-                budgetController.showBudgetDialog(this, () -> refreshBudgetRow(budgetRow)));
+        budgetRow = findViewById(R.id.row_budget);
+        tvBudgetValue = findViewById(R.id.tv_budget_value);
+        refreshBudgetRow();
+        budgetRow.setOnClickListener(v -> budgetController.showBudgetDialog(this, this::refreshBudgetRow));
 
-        budgetController.restore(savedInstanceState, this, () -> refreshBudgetRow(budgetRow));
+        budgetController.restore(savedInstanceState, this, this::refreshBudgetRow);
 
         // 导入画质：点一下弹「标准 / 高清 / 原图」三选，只影响以后新导入的图
         View qualityRow = findViewById(R.id.row_image_quality);
@@ -463,6 +465,9 @@ public class SettingsActivity extends AppCompatActivity {
             sp.edit().putBoolean(KEY_CHECKIN_DELETE, isChecked).apply();
             applySwitchState(switchCheckinDelete, isChecked, true);
         });
+
+        // 分组快捷胶囊：与上面的分组标题一一对应
+        bindGroupChips();
     }
 
     /** 绑定一条留白滑杆：拖动即时写盘并刷新右侧百分比，程序化 setProgress 不落盘 */
@@ -587,28 +592,28 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
-    private void refreshBudgetRow(TextView row) {
+    /** 每日复习量行：右侧只写当前值，标题与说明固定 */
+    private void refreshBudgetRow() {
+        if (tvBudgetValue == null) return;
         int budget = QuestionStorage.getDailyBudget(this);
-        if (budget <= 0) {
-            row.setText("每日复习量：不限量（有多少做多少）（点此修改）");
-        } else {
-            row.setText("每日复习量：" + budget + " 题/天（点此修改）");
-        }
+        tvBudgetValue.setText(budget <= 0 ? "不限量" : budget + " 题/天");
     }
 
+    /** S 级复习方式行：右侧只写当前方式 */
     private void refreshScheduleRow() {
-        TextView row = findViewById(R.id.tv_schedule_row);
+        TextView value = findViewById(R.id.tv_schedule_value);
+        if (value == null) return;
         boolean levelMode = getScheduleMode(this) == ReviewSchedule.MODE_LEVEL;
-        row.setText(levelMode ? "S 级题怎么复习：30 天左右抽查（点此修改）"
-                : "S 级题怎么复习：越熟越少（点此修改）");
+        value.setText(levelMode ? "30 天左右抽查" : "越熟越少");
     }
 
-    /** 导入画质行：标题写当前档，副标题写这档的实际代价 */
+    /** 导入画质行：右侧写当前档，副标题写这档的实际代价 */
     private void refreshImageQualityRow() {
         int quality = getImageQuality(this);
-        TextView row = findViewById(R.id.tv_image_quality_row);
+        TextView value = findViewById(R.id.tv_image_quality_value);
         TextView hint = findViewById(R.id.tv_image_quality_hint);
-        row.setText("导入画质：" + ImageQuality.label(quality) + "（点此修改）");
+        if (value == null || hint == null) return;
+        value.setText(ImageQuality.label(quality));
         hint.setText(ImageQuality.hint(quality));
     }
 
@@ -657,6 +662,82 @@ public class SettingsActivity extends AppCompatActivity {
         } else {
             switchView.setThumbTintList(getColorStateList(R.color.switch_thumb_disabled));
             switchView.setTrackTintList(getColorStateList(R.color.switch_track_disabled));
+        }
+    }
+
+    /** 分组快捷胶囊：点一下滚到该组标题，滚动时高亮当前所在的组 */
+    private void bindGroupChips() {
+        final android.widget.ScrollView scroll = findViewById(R.id.settings_scroll);
+        final int[] titleIds = {R.id.group_daily, R.id.group_review, R.id.group_display,
+                R.id.group_home, R.id.group_data};
+        final int[] chipIds = {R.id.chip_daily, R.id.chip_review, R.id.chip_display,
+                R.id.chip_home, R.id.chip_data};
+        final View[] titles = new View[titleIds.length];
+        final TextView[] chips = new TextView[chipIds.length];
+        for (int i = 0; i < titleIds.length; i++) {
+            titles[i] = findViewById(titleIds[i]);
+            chips[i] = findViewById(chipIds[i]);
+        }
+        final int gap = Math.round(getResources().getDisplayMetrics().density * 4);
+        final int[] active = {0};
+        // 点过哪枚胶囊就锁住哪枚：滚动动画期间、以及最后一组贴不到顶部时，都不会把高亮抢走；
+        // 手指自己往下拖时解开，交回几何判定
+        final int[] lock = {-1};
+        paintGroupChips(chips, 0);
+        for (int i = 0; i < chips.length; i++) {
+            final int index = i;
+            chips[i].setOnClickListener(v -> {
+                scroll.smoothScrollTo(0, Math.max(0, titles[index].getTop() - gap));
+                lock[0] = index;
+                active[0] = index;
+                paintGroupChips(chips, index);
+            });
+        }
+        scroll.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) lock[0] = -1;
+            return false;
+        });
+        final View content = findViewById(R.id.settings_content);
+        // 手滚时取「已经滚过顶部的那一组」：判定线压在屏幕上方 8dp；滚到底直接算最后一组
+        final int offset = Math.round(getResources().getDisplayMetrics().density * 8);
+        scroll.setOnScrollChangeListener((v, scrollX, scrollY, oldX, oldY) -> {
+            if (lock[0] >= 0) return;
+            int current = 0;
+            for (int i = 0; i < titles.length; i++) {
+                if (titles[i].getTop() - offset <= scrollY) current = i;
+            }
+            if (content != null && scrollY >= content.getHeight() - scroll.getHeight() - 1) {
+                current = titles.length - 1;
+            }
+            if (current != active[0]) {
+                active[0] = current;
+                paintGroupChips(chips, current);
+            }
+        });
+        // 旋转重建后 ScrollView 会自己恢复滚动位置，胶囊高亮按恢复后的位置重算，不要固定回第一组
+        scroll.post(() -> {
+            if (lock[0] >= 0) {
+                paintGroupChips(chips, lock[0]);
+                return;
+            }
+            int y = scroll.getScrollY();
+            int current = 0;
+            for (int i = 0; i < titles.length; i++) {
+                if (titles[i].getTop() - offset <= y) current = i;
+            }
+            if (content != null && y >= content.getHeight() - scroll.getHeight() - 1) {
+                current = titles.length - 1;
+            }
+            active[0] = current;
+            paintGroupChips(chips, current);
+        });
+    }
+
+    private void paintGroupChips(TextView[] chips, int activeIndex) {
+        for (int i = 0; i < chips.length; i++) {
+            boolean on = i == activeIndex;
+            chips[i].setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
+            chips[i].setTextColor(getColor(on ? R.color.white : R.color.text_secondary));
         }
     }
 }

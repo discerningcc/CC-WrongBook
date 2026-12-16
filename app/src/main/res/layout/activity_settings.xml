@@ -23,7 +23,102 @@
             android:layout_height="1dp" />
     </LinearLayout>
 
+    <!-- 分组快捷胶囊：点一下滚到对应分组，滚动时跟着高亮当前所在的组 -->
+    <HorizontalScrollView
+        android:id="@+id/group_chip_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="@dimen/home_padding"
+        android:paddingEnd="@dimen/home_padding"
+        android:paddingTop="4dp"
+        android:paddingBottom="8dp"
+        android:clipToPadding="false"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/group_chip_row"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/chip_daily"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip_off"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="7dp"
+                android:text="每日节奏"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
+
+            <TextView
+                android:id="@+id/chip_review"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip_off"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="7dp"
+                android:text="复习与计时"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
+
+            <TextView
+                android:id="@+id/chip_display"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip_off"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="7dp"
+                android:text="显示与图片"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
+
+            <TextView
+                android:id="@+id/chip_home"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_chip_off"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="7dp"
+                android:text="主页"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
+
+            <TextView
+                android:id="@+id/chip_data"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_chip_off"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="7dp"
+                android:text="数据与维护"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
     <ScrollView
+        android:id="@+id/settings_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -31,925 +126,1075 @@
         android:fillViewport="true">
 
         <LinearLayout
+            android:id="@+id/settings_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:padding="@dimen/home_padding"
             android:gravity="top|center_horizontal">
 
-            <!-- 卡片：复习节奏与打卡（自然日为主项，日历打卡为从属项） -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/home_card"
-            app:cardCornerRadius="@dimen/home_card_corner"
-            android:layout_marginBottom="@dimen/home_card_margin">
-
-            <LinearLayout
+            <!-- ============ 每日节奏 ============ -->
+            <TextView
+                android:id="@+id/group_daily"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="@dimen/home_info_padding">
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="8dp"
+                android:letterSpacing="0.06"
+                android:text="每日节奏"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
 
-                <!-- 主项：自然日模式 -->
+            <androidx.cardview.widget.CardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/home_card_margin"
+                app:cardBackgroundColor="@color/home_card"
+                app:cardCornerRadius="@dimen/home_card_corner">
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
+                    android:orientation="vertical"
+                    android:padding="@dimen/home_info_padding">
 
+                    <!-- 主项：自然日模式 -->
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
 
-                        <TextView
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="自然日模式"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="以每日 0 点划分新一天；关闭后按 24 小时滚动间隔"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_natural_day"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="自然日模式"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="以每日 0 点划分新一天；关闭后按 24 小时滚动间隔"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
                     </LinearLayout>
 
-                    <Switch
-                        android:id="@+id/switch_natural_day"
-                        android:layout_width="wrap_content"
+                    <!-- 从属项：日历打卡（缩进 + 左侧引导线，跟随自然日模式） -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
+                        android:orientation="horizontal"
+                        android:layout_marginTop="14dp">
 
-                <!-- 从属项：日历打卡（缩进 + 左侧引导线，跟随自然日模式） -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:layout_marginTop="16dp">
+                        <View
+                            android:id="@+id/view_checkin_guide"
+                            android:layout_width="2dp"
+                            android:layout_height="match_parent"
+                            android:background="@color/divider"
+                            android:layout_marginStart="4dp"
+                            android:layout_marginEnd="14dp" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tv_checkin_title"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="日历打卡"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis" />
+
+                            <TextView
+                                android:id="@+id/tv_checkin_hint"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_checkin"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
 
                     <View
-                        android:id="@+id/view_checkin_guide"
-                        android:layout_width="2dp"
-                        android:layout_height="match_parent"
-                        android:background="@color/divider"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginEnd="14dp" />
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="14dp"
+                        android:background="@color/divider" />
 
+                    <!-- 每日复习量：整行可点，右侧写当前值 -->
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:id="@+id/row_budget"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="每日复习量"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="每天一共做多少道；做满后仍可继续多做"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
 
                         <TextView
-                            android:id="@+id/tv_checkin_title"
+                            android:id="@+id/tv_budget_value"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="日历打卡"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textColor="@color/text_primary" />
+                            android:layout_marginStart="12dp"
+                            android:text="50 题/天"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_size_emphasis" />
 
                         <TextView
-                            android:id="@+id/tv_checkin_hint"
-                            android:layout_width="match_parent"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
+                            android:layout_marginStart="6dp"
+                            android:text="›"
+                            android:textColor="@color/text_hint"
+                            android:textSize="@dimen/text_size_emphasis" />
                     </LinearLayout>
 
-                    <Switch
-                        android:id="@+id/switch_checkin"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@color/divider" />
 
-        <!-- 卡片：复习辅助 -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/home_card"
-            app:cardCornerRadius="@dimen/home_card_corner"
-            android:layout_marginBottom="@dimen/home_card_margin">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="@dimen/home_info_padding">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
+                    <!-- S 级复习方式：整行可点，右侧写当前方式 -->
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:id="@+id/row_schedule"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="S 级复习方式"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_schedule_hint"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="只改升到 S 之后的间隔；S 之前的复习节奏两种方式一样"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_schedule_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:text="越熟越少"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_size_emphasis" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="复习计时"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="页头显示总时长与本题用时"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
+                            android:layout_marginStart="6dp"
+                            android:text="›"
+                            android:textColor="@color/text_hint"
+                            android:textSize="@dimen/text_size_emphasis" />
                     </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_timer"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
                 </LinearLayout>
+            </androidx.cardview.widget.CardView>
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="16dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="离开复习页不计时"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="息屏、切后台、进管理本题或详情页期间都不推进计时，回来接着算；关闭后按普通离开算，30 分钟内回来会把空档补进本题"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_pause_off_page"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="16dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="复习页隐藏题目等级"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="等级胶囊先显示为「?」，点一下才揭示等级与信息行；关闭后直接显示等级"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_hide_level"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="16dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="做题时屏幕常亮"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="复习和看题目详情时不自动息屏，退出页面后恢复系统设置"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_screen_on"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="16dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="复习页图片自动放大"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="题目只有一张图时放大到可用宽度；多张图保持缩略，可点开全屏"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_review_image"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="16dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="详情页图片自动放大"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="题目详情里单张图片也放大显示；默认关闭"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_detail_image"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
-        <!-- 卡片：主页显示（柱图与备份提示可各自关闭，默认开） -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/home_card"
-            app:cardCornerRadius="@dimen/home_card_corner"
-            android:layout_marginBottom="@dimen/home_card_margin">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="@dimen/home_info_padding">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="未来 7 天到期柱"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="主页信息卡里显示今天到第 6 天的到期分布，点柱子可看当天题数"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_due_chart"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="16dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="备份提醒"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="超过 30 天没导出、或题库建了 7 天还没备份过时，主页底部提示一次"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_backup_hint"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
-        <!-- 卡片：图片编辑 -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/home_card"
-            app:cardCornerRadius="@dimen/home_card_corner"
-            android:layout_marginBottom="@dimen/home_card_margin">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="@dimen/home_info_padding">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="自动去白边"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="点裁剪时自动把选框收紧到题目内容上，仍可手动微调"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_auto_trim"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginTop="10dp"
-                    android:background="@color/divider" />
-
-                <!-- 裁剪框留白 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="10dp">
-
-                    <TextView
-                        android:id="@+id/tv_trim_crop_title"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="裁剪框留白"
-                        android:textSize="@dimen/text_size_emphasis"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary" />
-
-                    <TextView
-                        android:id="@+id/tv_trim_crop_value"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="4%"
-                        android:textSize="@dimen/text_size_emphasis"
-                        android:textColor="@color/text_primary" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tv_trim_crop_hint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="收紧后四周保留的白边，0% 紧贴内容"
-                    android:textSize="@dimen/text_size_caption"
-                    android:textColor="@color/text_secondary"
-                    android:layout_marginTop="2dp" />
-
-                <SeekBar
-                    android:id="@+id/seek_trim_crop"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:max="10" />
-
-                <!-- 列表缩略图留白 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="10dp">
-
-                    <TextView
-                        android:id="@+id/tv_trim_thumb_title"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="列表缩略图留白"
-                        android:textSize="@dimen/text_size_emphasis"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary" />
-
-                    <TextView
-                        android:id="@+id/tv_trim_thumb_value"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="4%"
-                        android:textSize="@dimen/text_size_emphasis"
-                        android:textColor="@color/text_primary" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tv_trim_thumb_hint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="列表卡片首图裁白边后保留的边，0% 紧贴内容"
-                    android:textSize="@dimen/text_size_caption"
-                    android:textColor="@color/text_secondary"
-                    android:layout_marginTop="2dp" />
-
-                <SeekBar
-                    android:id="@+id/seek_trim_thumb"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:max="10" />
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
-        <!-- 卡片：每日复习量 -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/home_card"
-            app:cardCornerRadius="@dimen/home_card_corner">
-
+            <!-- ============ 复习与计时 ============ -->
             <TextView
-                android:id="@+id/tv_budget_row"
+                android:id="@+id/group_review"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="每日复习量：50 题/天"
-                android:textSize="@dimen/text_size_emphasis"
-                android:textColor="@color/text_primary"
-                android:foreground="?attr/selectableItemBackground"
-                android:clickable="true"
-                android:focusable="true"
-                android:padding="@dimen/home_info_padding" />
-        </androidx.cardview.widget.CardView>
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="8dp"
+                android:letterSpacing="0.06"
+                android:text="复习与计时"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
 
-        <!-- 卡片：复习节奏（越熟越少复习 / 熟练后 30 天左右抽查） -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/home_card_margin"
-            app:cardBackgroundColor="@color/home_card"
-            app:cardCornerRadius="@dimen/home_card_corner">
-
-            <LinearLayout
-                android:id="@+id/row_schedule"
+            <androidx.cardview.widget.CardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="@dimen/home_info_padding"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground">
-
-                <TextView
-                    android:id="@+id/tv_schedule_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="S 级题怎么复习：越熟越少（点此修改）"
-                    android:textSize="@dimen/text_size_emphasis"
-                    android:textColor="@color/text_primary" />
-
-                <TextView
-                    android:id="@+id/tv_schedule_hint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="只改升到 S 之后的间隔；S 之前的复习节奏两种方式一样"
-                    android:textSize="@dimen/text_size_caption"
-                    android:textColor="@color/text_secondary" />
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
-        <!-- 卡片：超长用时标红（开关 + 阈值滑杆，只影响复习记录里的显示） -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/home_card_margin"
-            app:cardBackgroundColor="@color/home_card"
-            app:cardCornerRadius="@dimen/home_card_corner">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="@dimen/home_info_padding">
+                android:layout_marginBottom="@dimen/home_card_margin"
+                app:cardBackgroundColor="@color/home_card"
+                app:cardCornerRadius="@dimen/home_card_corner">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
+                    android:orientation="vertical"
+                    android:padding="@dimen/home_info_padding">
 
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
 
-                        <TextView
-                            android:id="@+id/tv_long_time_title"
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="复习计时"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="页头显示总时长与本题用时"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_timer"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="超时"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:id="@+id/tv_long_time_hint"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="本题用时超过下面的阈值就算超时：复习页的本题计时变红，并按下面两个开关提醒；关掉后不变色、不震动、不响铃"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
                     </LinearLayout>
-
-                    <Switch
-                        android:id="@+id/switch_long_time"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginTop="10dp"
-                    android:background="@color/divider" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="10dp">
-
-                    <TextView
-                        android:id="@+id/tv_long_time_threshold_title"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="阈值"
-                        android:textSize="@dimen/text_size_emphasis"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary" />
-
-                    <TextView
-                        android:id="@+id/tv_long_time_value"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="10 分钟"
-                        android:textSize="@dimen/text_size_emphasis"
-                        android:textColor="@color/text_primary" />
-                </LinearLayout>
-
-                <SeekBar
-                    android:id="@+id/seek_long_time"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:max="59" />
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginTop="12dp"
-                    android:background="@color/divider" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="12dp">
 
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="16dp">
 
-                        <TextView
-                            android:id="@+id/tv_overtime_vibrate_title"
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="离开复习页不计时"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="息屏、切后台、进管理本题或详情页期间都不推进计时，回来接着算；关闭后按普通离开算，30 分钟内回来会把空档补进本题"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_pause_off_page"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="超时震动"
-                            android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:id="@+id/tv_overtime_vibrate_hint"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="超时后短震两下；同一道题只提醒一次"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
                     </LinearLayout>
 
-                    <Switch
-                        android:id="@+id/switch_overtime_vibrate"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="14dp"
+                        android:background="@color/divider" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="12dp">
+                    <!-- 超时：总开关管着阈值滑杆与下面两条提醒 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tv_long_time_title"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="超时"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_long_time_hint"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="本题用时超过下面的阈值就算超时：复习页的本题计时变红，并按下面两个开关提醒"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_long_time"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@color/divider" />
 
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="10dp">
 
                         <TextView
-                            android:id="@+id/tv_overtime_sound_title"
-                            android:layout_width="wrap_content"
+                            android:id="@+id/tv_long_time_threshold_title"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:text="超时铃声"
+                            android:layout_weight="1"
+                            android:text="阈值"
+                            android:textColor="@color/text_primary"
                             android:textSize="@dimen/text_size_emphasis"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
+                            android:textStyle="bold" />
 
                         <TextView
-                            android:id="@+id/tv_overtime_sound_hint"
+                            android:id="@+id/tv_long_time_value"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="超时后响一声系统通知音；手机静音或勿扰模式下不会响"
-                            android:textSize="@dimen/text_size_caption"
-                            android:textColor="@color/text_secondary"
-                            android:layout_marginTop="2dp" />
+                            android:text="10 分钟"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_size_emphasis" />
                     </LinearLayout>
 
-                    <Switch
-                        android:id="@+id/switch_overtime_sound"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:thumbTint="@color/switch_thumb"
-                        android:trackTint="@color/switch_track" />
-                </LinearLayout>
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
-        <!-- 卡片：导入画质（标准 / 高清 / 原图，只影响以后新导入的图） -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/home_card_margin"
-            app:cardBackgroundColor="@color/home_card"
-            app:cardCornerRadius="@dimen/home_card_corner">
-
-            <LinearLayout
-                android:id="@+id/row_image_quality"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="@dimen/home_info_padding"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="?attr/selectableItemBackground">
-
-                <TextView
-                    android:id="@+id/tv_image_quality_row"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="导入画质：高清（点此修改）"
-                    android:textSize="@dimen/text_size_emphasis"
-                    android:textColor="@color/text_primary" />
-
-                <TextView
-                    android:id="@+id/tv_image_quality_hint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="长边 2560，平板全屏 1:1，体积约为标准的 2-3 倍"
-                    android:textSize="@dimen/text_size_caption"
-                    android:textColor="@color/text_secondary" />
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
-        <!-- 卡片：允许删除打卡记录（默认关；单天删除与清空全部都由它控制） -->
-        <androidx.cardview.widget.CardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/home_card_margin"
-            app:cardBackgroundColor="@color/home_card"
-            app:cardCornerRadius="@dimen/home_card_corner">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:padding="@dimen/home_info_padding">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="允许删除打卡记录"
-                        android:textSize="@dimen/text_size_emphasis"
-                        android:textColor="@color/text_primary" />
-
-                    <TextView
+                    <SeekBar
+                        android:id="@+id/seek_long_time"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="关闭后日历只读：不能删单天，也没有清空入口"
-                        android:textSize="@dimen/text_size_caption"
-                        android:textColor="@color/text_secondary" />
-                </LinearLayout>
+                        android:max="59" />
 
-                <Switch
-                    android:id="@+id/switch_checkin_delete"
-                    android:layout_width="wrap_content"
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@color/divider" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tv_overtime_vibrate_title"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="超时震动"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_overtime_vibrate_hint"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="超时后短震两下；同一道题只提醒一次"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_overtime_vibrate"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tv_overtime_sound_title"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="超时铃声"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_overtime_sound_hint"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="超时后响一声系统通知音；手机静音或勿扰模式下不会响"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_overtime_sound"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="14dp"
+                        android:background="@color/divider" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="做题时屏幕常亮"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="复习和看题目详情时不自动息屏，退出页面后恢复系统设置"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_screen_on"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+            <!-- ============ 显示与图片 ============ -->
+            <TextView
+                android:id="@+id/group_display"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="8dp"
+                android:letterSpacing="0.06"
+                android:text="显示与图片"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
+
+            <androidx.cardview.widget.CardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/home_card_margin"
+                app:cardBackgroundColor="@color/home_card"
+                app:cardCornerRadius="@dimen/home_card_corner">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:thumbTint="@color/switch_thumb"
-                    android:trackTint="@color/switch_track" />
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
+                    android:orientation="vertical"
+                    android:padding="@dimen/home_info_padding">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="复习页隐藏题目等级"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="等级胶囊先显示为「?」，点一下才揭示等级与信息行；关闭后直接显示等级"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_hide_level"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="16dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="复习页图片自动放大"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="题目只有一张图时放大到可用宽度；多张图保持缩略，可点开全屏"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_review_image"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="16dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="详情页图片自动放大"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="题目详情里单张图片也放大显示；默认关闭"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_detail_image"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="14dp"
+                        android:background="@color/divider" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="自动去白边"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="点裁剪时自动把选框收紧到题目内容上，仍可手动微调"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_auto_trim"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@color/divider" />
+
+                    <!-- 裁剪框留白 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="10dp">
+
+                        <TextView
+                            android:id="@+id/tv_trim_crop_title"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="裁剪框留白"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_size_emphasis"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_trim_crop_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="4%"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_size_emphasis" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tv_trim_crop_hint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="收紧后四周保留的白边，0% 紧贴内容"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="@dimen/text_size_caption" />
+
+                    <SeekBar
+                        android:id="@+id/seek_trim_crop"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:max="10" />
+
+                    <!-- 列表缩略图留白 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="10dp">
+
+                        <TextView
+                            android:id="@+id/tv_trim_thumb_title"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="列表缩略图留白"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_size_emphasis"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_trim_thumb_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="4%"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_size_emphasis" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tv_trim_thumb_hint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="列表卡片首图裁白边后保留的边，0% 紧贴内容"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="@dimen/text_size_caption" />
+
+                    <SeekBar
+                        android:id="@+id/seek_trim_thumb"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:max="10" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="14dp"
+                        android:background="@color/divider" />
+
+                    <!-- 导入画质：整行可点，右侧写当前档 -->
+                    <LinearLayout
+                        android:id="@+id/row_image_quality"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="12dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="导入画质"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_image_quality_hint"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="只影响以后新导入的图片"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_image_quality_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:text="高清"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_size_emphasis" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="›"
+                            android:textColor="@color/text_hint"
+                            android:textSize="@dimen/text_size_emphasis" />
+                    </LinearLayout>
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+            <!-- ============ 主页 ============ -->
+            <TextView
+                android:id="@+id/group_home"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="8dp"
+                android:letterSpacing="0.06"
+                android:text="主页"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
+
+            <androidx.cardview.widget.CardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/home_card_margin"
+                app:cardBackgroundColor="@color/home_card"
+                app:cardCornerRadius="@dimen/home_card_corner">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/home_info_padding">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="未来 7 天到期柱"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="主页信息卡里显示今天到第 6 天的到期分布，点柱子可看当天题数"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_due_chart"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="16dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="备份提醒"
+                                android:textColor="@color/text_primary"
+                                android:textSize="@dimen/text_size_emphasis"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="超过 30 天没导出、或题库建了 7 天还没备份过时，主页底部提示一次"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="@dimen/text_size_caption" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/switch_backup_hint"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:thumbTint="@color/switch_thumb"
+                            android:trackTint="@color/switch_track" />
+                    </LinearLayout>
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+            <!-- ============ 数据与维护 ============ -->
+            <TextView
+                android:id="@+id/group_data"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="8dp"
+                android:letterSpacing="0.06"
+                android:text="数据与维护"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/text_size_caption" />
+
+            <androidx.cardview.widget.CardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/home_card_margin"
+                app:cardBackgroundColor="@color/home_card"
+                app:cardCornerRadius="@dimen/home_card_corner">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:padding="@dimen/home_info_padding">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="允许删除打卡记录"
+                            android:textColor="@color/state_danger_text"
+                            android:textSize="@dimen/text_size_emphasis"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="关闭后日历只能看不能删：没有单天删除，也没有清空入口"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="@dimen/text_size_caption" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/switch_checkin_delete"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:thumbTint="@color/switch_thumb"
+                        android:trackTint="@color/switch_track" />
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
 
         </LinearLayout>
     </ScrollView>

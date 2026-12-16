@@ -65,6 +65,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /** 每个日期头的锚点（按从上到下顺序）与其显示文案 */
     private final List<View> stickyAnchors = new ArrayList<>();
     private final List<String> stickyTexts = new ArrayList<>();
+    /** 只吸顶、不带收展箭头的分节标题（「进行中」） */
+    private final List<View> stickyPlainAnchors = new ArrayList<>();
     /** 已展开的日期分组（dayStart 字符串）；旋转重建后据此恢复 */
     private final Set<String> expandedDays = new HashSet<>();
     /** 最近 7 天里被手动收起的日期（dayStart 字符串）：这些天默认展开，点一下可以收起 */
@@ -120,6 +122,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         stickyBar.setOnClickListener(v -> {
             final View target = stickyAnchor;
             if (target == null) return;
+            if (stickyPlainAnchors.contains(target)) return;   // 分节标题没有可收展的东西
             target.performClick();
             scroll.post(() -> {
                 int barHeight = stickyBar.getHeight();
@@ -256,6 +259,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         container.removeAllViews();
         stickyAnchors.clear();
         stickyTexts.clear();
+        stickyPlainAnchors.clear();
         cardById.clear();
         moreById.clear();
         sessionById.clear();
@@ -300,7 +304,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
 
         // 进行中的会话永远置顶，别让今天的记录把它压到看不见
         if (!active.isEmpty()) {
-            addTextHeader("进行中");
+            View activeHeader = addTextHeader("进行中");
+            stickyAnchors.add(activeHeader);
+            stickyTexts.add("进行中");
+            stickyPlainAnchors.add(activeHeader);
             for (ReviewSession s : active) createSessionCard(inflater, s, container);
         }
 
@@ -515,6 +522,15 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private void showSticky(View anchor, String text) {
         stickyHeader.setText(text);
         stickyAnchor = anchor;
+        if (stickyPlainAnchors.contains(anchor)) {
+            // 「进行中」这类分节标题没有收展态：箭头留白但不可见，文字跟日期头同一列；整条也不响应点击
+            stickyChevron.setVisibility(View.INVISIBLE);
+            stickyBar.setClickable(false);
+            stickyBar.setVisibility(View.VISIBLE);
+            return;
+        }
+        stickyBar.setClickable(true);
+        stickyChevron.setVisibility(View.VISIBLE);
         boolean open = isAnchorOpen(anchor);
         stickyChevron.setRotation(open ? 90f : 0f);
         stickyChevron.setAlpha(open ? 1f : 0.6f);
@@ -626,7 +642,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         stickyTexts.add(header);
     }
 
-    /** 不参与吸顶的分组标题（例如「进行中」） */
+    /** 分节标题（例如「进行中」）：跟日期头一样参与吸顶，但没有收展箭头 */
     private TextView addTextHeader(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);

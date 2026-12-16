@@ -6,11 +6,17 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.CountDownTimer;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.graphics.Rect;
 import android.view.TouchDelegate;
 import android.view.View;
@@ -107,6 +113,11 @@ public class ReviewActivity extends AppCompatActivity {
     /** 超长用时标红：与复习记录共用设置（开关 + 阈值），只作用于「本题」这一段 */
     private boolean longTimeMarkEnabled;
     private long longTimeThresholdMs;
+    /** 超时提醒：震动（默认开）/ 铃声（默认关），阈值同上；只在由未超跨到超的那一帧响一次 */
+    private boolean overtimeVibrate;
+    private boolean overtimeSound;
+    private final OvertimeAlert overtimeAlert = new OvertimeAlert();
+    private Ringtone overtimeRingtone;
     /**
      * 本题停留计时：按题目 id 归属，同一道题反复进入（上一题退回、旋转重建、从题目管理页返回）累计保留，
      * 只有会话整体切换才清空。总时长仍按会话单独累计，两者互不影响。
@@ -479,6 +490,7 @@ public class ReviewActivity extends AppCompatActivity {
         Collections.shuffle(today);
         session = SessionStorage.create(this, bankId, bankName, today);
         finished = false;
+        overtimeAlert.reset();   // 新一轮：上一轮的「已提醒」基线不带过来
         startTimerSession();
         int done = QuestionStorage.getTodayDone(this);
         String tip = "已开始新一轮复习：共 " + session.originalTotal() + " 题";
@@ -992,6 +1004,51 @@ public class ReviewActivity extends AppCompatActivity {
     private void loadLongTimeSettings() {
         longTimeMarkEnabled = SettingsActivity.isLongTimeMarkEnabled(this);
         longTimeThresholdMs = SettingsActivity.getLongTimeThresholdMs(this);
+        overtimeVibrate = SettingsActivity.isOvertimeVibrateEnabled(this);
+        overtimeSound = SettingsActivity.isOvertimeSoundEnabled(this);
+    }
+
+    /** 本题刚跨过阈值：短震两下 + 需要时响一声通知铃声，各只响一次 */
+    private void alertOvertime() {
+        if (overtimeVibrate) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v != null && v.hasVibrator()) {
+                    long[] pattern = {0, 220, 140, 220};
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        v.vibrate(VibrationEffect.createWaveform(pattern, -1));
+                    } else {
+                        v.vibrate(pattern, -1);
+                    }
+                }
+            } catch (Exception ignored) {
+                // 震动不可用（模拟器、被系统限制）时静默跳过，不影响做题
+            }
+        }
+        if (overtimeSound) {
+            try {
+                stopOvertimeRingtone();
+                Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                overtimeRingtone = RingtoneManager.getRingtone(getApplicationContext(), uri);
+                if (overtimeRingtone != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) overtimeRingtone.setLooping(false);
+                    overtimeRingtone.play();
+                    // 通知音本身很短，个别机型会连播，3 秒后收掉
+                    timerHandler.postDelayed(this::stopOvertimeRingtone, 3000);
+                }
+            } catch (Exception ignored) {
+                // 没有可用的通知铃声时静默跳过
+            }
+        }
+    }
+
+    private void stopOvertimeRingtone() {
+        if (overtimeRingtone == null) return;
+        try {
+            if (overtimeRingtone.isPlaying()) overtimeRingtone.stop();
+        } catch (Exception ignored) {
+        }
+        overtimeRingtone = null;
     }
 
     /** 取走离开空档并清零记录；手动暂停期间离开、开关开着（锚点已抹掉）、超 30 分钟、时钟回拨都返回 0 */
@@ -1009,6 +1066,7 @@ public class ReviewActivity extends AppCompatActivity {
         pending = null;
         session = null;
         finished = false;
+        overtimeAlert.reset();   // 换了一轮：提醒基线跟着清零
         stopTicker();
         startNewSession(false);
     }
@@ -1016,6 +1074,8 @@ public class ReviewActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        // 离开页面时收掉可能还在响的超时铃声，别让它在别的页面继续响
+        stopOvertimeRingtone();
         // 旋转重建：把看图、图片菜单和右上角菜单都收掉，别让窗口挂在即将销毁的页面上；
         // 展开态已随 KEY_MENU_OPEN 落进 Bundle，新实例起来会自己重开
         if (isChangingConfigurations()) {
@@ -1175,6 +1235,11 @@ public class ReviewActivity extends AppCompatActivity {
         // 「本题」超阈值只给这一段上警示色（与复习记录同一口径：LongTimeMark + 设置里的开关/阈值），
         // 「总」保持原色，避免整行变色看不出是哪一项超时
         boolean over = LongTimeMark.isOver(dwellNow(), longTimeMarkEnabled, longTimeThresholdMs);
+        // 提醒：暂停期间不走时不触发，恢复后已超时的题也不再补响（OvertimeAlert 用当下状态做基线）
+        if (timerOn && !paused && !finished
+                && overtimeAlert.shouldFire(dwell.currentQuestionId(), over)) {
+            alertOvertime();
+        }
         int tailColor = over
                 ? ContextCompat.getColor(this, R.color.state_warn_text)
                 : baseColor;

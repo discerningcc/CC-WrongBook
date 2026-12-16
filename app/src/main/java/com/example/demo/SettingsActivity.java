@@ -53,6 +53,10 @@ public class SettingsActivity extends AppCompatActivity {
     public static final int DEFAULT_LONG_TIME_MIN = 10;
     public static final int MIN_LONG_TIME_MIN = 1;
     public static final int MAX_LONG_TIME_MIN = 60;
+    /** 复习页本题超阈值时震动提醒（默认开），阈值同上，见 {@link OvertimeAlert} */
+    public static final String KEY_OVERTIME_VIBRATE = "overtime_vibrate_enabled";
+    /** 复习页本题超阈值时响一声通知铃声（默认关） */
+    public static final String KEY_OVERTIME_SOUND = "overtime_sound_enabled";
 
     /** 导入画质弹窗是否开着，供旋转重建后重弹 */
     private static final String KEY_IMAGE_QUALITY_DIALOG_OPEN = "image_quality_dialog_open";
@@ -199,6 +203,18 @@ public class SettingsActivity extends AppCompatActivity {
         int value = Math.max(MIN_LONG_TIME_MIN, Math.min(minutes, MAX_LONG_TIME_MIN));
         context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
                 .edit().putInt(KEY_LONG_TIME_MIN, value).apply();
+    }
+
+    /** 复习页本题超阈值震动（默认开） */
+    public static boolean isOvertimeVibrateEnabled(android.content.Context context) {
+        return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getBoolean(KEY_OVERTIME_VIBRATE, true);
+    }
+
+    /** 复习页本题超阈值铃声（默认关） */
+    public static boolean isOvertimeSoundEnabled(android.content.Context context) {
+        return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getBoolean(KEY_OVERTIME_SOUND, false);
     }
 
     /** 记住拼接弹窗里那次勾选结果；下次打开沿用 */
@@ -361,6 +377,25 @@ public class SettingsActivity extends AppCompatActivity {
             sp.edit().putBoolean(KEY_LONG_TIME_MARK, isChecked).apply();
             applySwitchState(switchLongTime, isChecked, true);
             refreshLongTimeRow(isChecked);
+        });
+
+        // 超时提醒两条：阈值沿用上面的滑杆，只控制到时怎么提醒
+        Switch switchOvertimeVibrate = findViewById(R.id.switch_overtime_vibrate);
+        boolean vibrate = isOvertimeVibrateEnabled(this);
+        switchOvertimeVibrate.setChecked(vibrate);
+        applySwitchState(switchOvertimeVibrate, vibrate, true);
+        switchOvertimeVibrate.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            sp.edit().putBoolean(KEY_OVERTIME_VIBRATE, isChecked).apply();
+            applySwitchState(switchOvertimeVibrate, isChecked, true);
+        });
+
+        Switch switchOvertimeSound = findViewById(R.id.switch_overtime_sound);
+        boolean sound = isOvertimeSoundEnabled(this);
+        switchOvertimeSound.setChecked(sound);
+        applySwitchState(switchOvertimeSound, sound, true);
+        switchOvertimeSound.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            sp.edit().putBoolean(KEY_OVERTIME_SOUND, isChecked).apply();
+            applySwitchState(switchOvertimeSound, isChecked, true);
         });
 
         Switch switchDueChart = findViewById(R.id.switch_due_chart);

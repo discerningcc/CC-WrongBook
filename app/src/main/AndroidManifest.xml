@@ -5,6 +5,9 @@
     <!-- 不声明存储权限：取图走系统文件选择器（SAF），保存相册走 MediaStore（Android 10+ 免权限）
          刻意不声明 CAMERA：拍照走系统相机，权限归相机应用；一旦声明，调用方反而要先申请到该权限 -->
 
+    <!-- 复习页本题超阈值时短震两下（普通权限，安装即授予，无需运行时申请） -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:enableOnBackInvokedCallback="true"
         android:allowBackup="true"

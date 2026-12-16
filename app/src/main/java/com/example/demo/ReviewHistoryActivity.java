@@ -122,8 +122,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         stickyBar.setOnClickListener(v -> {
             final View target = stickyAnchor;
             if (target == null) return;
-            if (stickyPlainAnchors.contains(target)) return;   // 分节标题没有可收展的东西
-            target.performClick();
+            // 「进行中」没有收展态，点了只回到它自己的位置，不折叠
+            if (!stickyPlainAnchors.contains(target)) target.performClick();
             scroll.post(() -> {
                 int barHeight = stickyBar.getHeight();
                 int targetY = Math.max(0, topInContainer(target) + target.getHeight() - barHeight);
@@ -523,13 +523,11 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         stickyHeader.setText(text);
         stickyAnchor = anchor;
         if (stickyPlainAnchors.contains(anchor)) {
-            // 「进行中」这类分节标题没有收展态：箭头留白但不可见，文字跟日期头同一列；整条也不响应点击
+            // 「进行中」这类分节标题没有收展态：箭头留白但不可见，文字跟日期头同一列；点一下只是滚回它自己的位置
             stickyChevron.setVisibility(View.INVISIBLE);
-            stickyBar.setClickable(false);
             stickyBar.setVisibility(View.VISIBLE);
             return;
         }
-        stickyBar.setClickable(true);
         stickyChevron.setVisibility(View.VISIBLE);
         boolean open = isAnchorOpen(anchor);
         stickyChevron.setRotation(open ? 90f : 0f);

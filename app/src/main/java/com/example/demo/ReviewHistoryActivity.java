@@ -45,6 +45,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private static final String KEY_FILTER_INDEX = "history_filter_index";
     private static final String KEY_SHOW_ALL_BANKS = "history_show_all_banks";
     private static final String KEY_STATUS_FILTER = "history_status_filter";
+    private static final String KEY_OVERTIME_FILTER = "history_overtime_filter";
     private static final String KEY_UNDO_SESSION = "history_undo_session";
 
     /** 筛选胶囊：0 号「全部」，其余按会话里是否出现过该结果命中 */
@@ -99,6 +100,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /** 超长用时标红：开关与阈值（毫秒），进页面时读一次，设置里改过再回来会重铺 */
     private boolean longTimeMarkEnabled;
     private long longTimeThresholdMs;
+    /** 「超时」胶囊：独立开关，只在标红开关打开时存在；与内容/状态维度取交集 */
+    private boolean overtimeFilter;
+    private TextView overtimeChip;
     /** 默认只看当前题库；按钮文案固定为「全部题库」，点亮的语义 = 正在显示全部题库 */
     private boolean showAllBanks;
     private final TextView[] filterChips = new TextView[FILTER_LABELS.length];
@@ -160,6 +164,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             filterIndex = savedInstanceState.getInt(KEY_FILTER_INDEX, FILTER_ALL);
             statusFilter = savedInstanceState.getInt(KEY_STATUS_FILTER, ReviewSession.STATUS_FILTER_ANY);
             showAllBanks = savedInstanceState.getBoolean(KEY_SHOW_ALL_BANKS, false);
+            overtimeFilter = savedInstanceState.getBoolean(KEY_OVERTIME_FILTER, false);
             Object undone = savedInstanceState.getSerializable(KEY_UNDO_SESSION);
             if (undone instanceof ReviewSession) restoreUndoSession = (ReviewSession) undone;
         }
@@ -169,6 +174,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             statusFilter = ReviewSession.STATUS_FILTER_ANY;
         }
         loadLongTimeSettings();
+        // 标红关着就无从判断「超时」，胶囊不出现，脚下这条筛选也不该留着
+        if (!longTimeMarkEnabled) overtimeFilter = false;
         buildFilterChips(findViewById(R.id.history_filter_row));
         styleFilterChips();
         undoBar = findViewById(R.id.history_undo_bar);
@@ -213,6 +220,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         outState.putInt(KEY_FILTER_INDEX, filterIndex);
         outState.putInt(KEY_STATUS_FILTER, statusFilter);
         outState.putBoolean(KEY_SHOW_ALL_BANKS, showAllBanks);
+        outState.putBoolean(KEY_OVERTIME_FILTER, overtimeFilter);
         if (undoSession != null) outState.putSerializable(KEY_UNDO_SESSION, undoSession);
         ScrollMemory.save(outState, KEY_SCROLL_Y, scroll);
     }
@@ -225,6 +233,11 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         long thresholdBefore = longTimeThresholdMs;
         loadLongTimeSettings();
         boolean markChanged = markBefore != longTimeMarkEnabled || thresholdBefore != longTimeThresholdMs;
+        if (markChanged) {
+            // 开关管着「超时」胶囊的生死：关掉就顺手清掉这条筛选，再整排重建
+            if (!longTimeMarkEnabled) overtimeFilter = false;
+            rebuildFilterChips();
+        }
         // 数据版本没变就别重建：onCreate 刚铺过一次，onResume 再铺一遍等于白做 300ms 的活
         if (markChanged || dataVersion != SessionStorage.version()) loadData();
         restoreScroll();
@@ -396,9 +409,11 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         container.addView(empty);
     }
 
-    /** 当前筛选项是否命中这条会话：内容维度看有没有出现过该结果，再与状态维度取交集 */
+    /** 当前筛选项是否命中这条会话：内容维度看有没有出现过该结果，再与状态维度、超时维度取交集 */
     private boolean matchesFilter(ReviewSession s) {
         if (!ReviewSession.matchesStatusFilter(s.status, statusFilter)) return false;
+        // 超时是独立的属性维度，和下面这些单选互不排斥
+        if (overtimeFilter && !s.hasOvertimeItem(longTimeThresholdMs)) return false;
         switch (filterIndex) {
             case 1:
                 return s.countOfResult(ReviewSession.RESULT_FORGET) > 0;
@@ -413,7 +428,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         }
     }
 
-    /** 筛选条：五枚内容胶囊 + 两枚状态胶囊 + 一颗「仅本题库/全部题库」开关胶囊 */
+    /** 筛选条：五枚内容胶囊 + 两枚状态胶囊 + 「超时」（标红开关打开才出现） + 一颗「全部题库」开关胶囊 */
     private void buildFilterChips(LinearLayout row) {
         if (row == null) return;
         for (int i = 0; i < FILTER_LABELS.length; i++) {
@@ -461,6 +476,26 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             row.addView(chip);
         }
 
+        // 超时维度：只在设置里「超长用时标红」打开时存在，单独一枚 toggle，可与内容/状态叠加
+        if (longTimeMarkEnabled) {
+            overtimeChip = new TextView(this);
+            overtimeChip.setText("超时");
+            overtimeChip.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                    getResources().getDimension(R.dimen.text_size_caption));
+            overtimeChip.setGravity(android.view.Gravity.CENTER);
+            overtimeChip.setPadding(dp(14), dp(7), dp(14), dp(7));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(8));
+            overtimeChip.setLayoutParams(lp);
+            overtimeChip.setOnClickListener(v -> {
+                overtimeFilter = !overtimeFilter;
+                styleFilterChips();
+                reloadFromTop();
+            });
+            row.addView(overtimeChip);
+        }
+
         bankChip = new TextView(this);
         bankChip.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 getResources().getDimension(R.dimen.text_size_caption));
@@ -494,6 +529,10 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             chip.setBackgroundResource(on ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
             chip.setTextColor(on ? getColor(R.color.white) : getColor(R.color.text_secondary));
         }
+        if (overtimeChip != null) {
+            overtimeChip.setBackgroundResource(overtimeFilter ? R.drawable.bg_chip_on : R.drawable.bg_chip_off);
+            overtimeChip.setTextColor(overtimeFilter ? getColor(R.color.white) : getColor(R.color.text_secondary));
+        }
         if (bankChip != null) {
             // 文案固定「全部题库」：点亮 = 正在显示全部题库，熄灭 = 只看当前题库
             bankChip.setText("全部题库");
@@ -502,9 +541,20 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         }
     }
 
+    /** 整排胶囊重建：「超时」这枚的存亡跟着设置走，回来时可能要加或减一枚 */
+    private void rebuildFilterChips() {
+        LinearLayout row = findViewById(R.id.history_filter_row);
+        if (row == null) return;
+        row.removeAllViews();
+        java.util.Arrays.fill(filterChips, null);
+        java.util.Arrays.fill(statusChips, null);
+        overtimeChip = null;
+        buildFilterChips(row);
+        styleFilterChips();
+    }
+
     /** 换筛选后回到顶部，否则还停在原来的滚动位置会看着像是没生效 */
-    private void reloadFromTop() {
-        loadData();
+    private void reloadFromTop() {        loadData();
         scroll.scrollTo(0, 0);
         container.post(this::updateStickyHeader);
     }

@@ -236,4 +236,16 @@ public class ReviewSession implements Serializable {
     public boolean isFinished() {
         return STATUS_FINISHED.equals(status);
     }
+
+    /**
+     * 这条会话里有没有「超时题」：至少一道已答题的单题用时超过阈值。
+     * 未答/正在计时（dwellMs 仍为 0）的题不算，阈值非法一律不算。
+     */
+    public boolean hasOvertimeItem(long thresholdMs) {
+        if (thresholdMs <= 0 || items == null) return false;
+        for (Item it : items) {
+            if (it.dwellMs > thresholdMs) return true;
+        }
+        return false;
+    }
 }

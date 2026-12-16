@@ -6,7 +6,10 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.ImageView;
@@ -49,6 +52,9 @@ public class QuestionDetailActivity extends AppCompatActivity {
     private final List<AttemptStore.Attempt> attemptCache = new ArrayList<>();
     /** 展开时最多列这么多行，再多折叠成一行「共 N 条」 */
     private static final int MAX_ATTEMPT_ROWS = 20;
+    /** 超时标红：与复习记录共用设置页「超时」总闸与阈值，进页面读一次 */
+    private boolean longTimeMarkEnabled = true;
+    private long longTimeThresholdMs = 10 * 60 * 1000L;
     /** 打开中的操作弹窗类型；旋转重建后据此重显，null 表示无弹窗 */
     private String pendingDialog;
     private static final String KEY_FS_PATHS = "fullscreen_paths";
@@ -400,6 +406,9 @@ public class QuestionDetailActivity extends AppCompatActivity {
     /** 进页面读一次流水，折叠态只用来算条数，展开再渲染 */
     private void loadAttempts() {
         attemptCache.clear();
+        // 标红口径跟复习记录一致：设置页「超时」总闸 + 同一个阈值
+        longTimeMarkEnabled = SettingsActivity.isLongTimeMarkEnabled(this);
+        longTimeThresholdMs = SettingsActivity.getLongTimeThresholdMs(this);
         if (currentQuestion == null || currentQuestion.id == null) return;
         try {
             attemptCache.addAll(AttemptStore.listFor(
@@ -419,19 +428,32 @@ public class QuestionDetailActivity extends AppCompatActivity {
         int show = Math.min(attemptCache.size(), MAX_ATTEMPT_ROWS);
         for (int i = 0; i < show; i++) {
             AttemptStore.Attempt a = attemptCache.get(i);
-            StringBuilder sb = new StringBuilder();
+            SpannableStringBuilder sb = new SpannableStringBuilder();
             sb.append(AttemptStore.formatTime(a.t)).append(" · ").append(AttemptStore.label(a.r));
             // 重学这类事件没有用时，别拼出一个假的「—」
-            if (AttemptStore.isAnswer(a.r)) sb.append(" · ").append(AttemptStore.formatMs(a.ms));
+            int timeStart = -1;
+            int timeEnd = -1;
+            if (AttemptStore.isAnswer(a.r)) {
+                sb.append(" · ");
+                timeStart = sb.length();
+                sb.append(AttemptStore.formatMs(a.ms));
+                timeEnd = sb.length();
+            }
             if (a.redo) sb.append(" · 重做");
-            attemptBlock.addView(attemptRow(sb.toString()));
+            // 只把用时那一段染红，时间与结果保持灰色；总闸关闭时整行仍是灰的
+            if (timeStart >= 0
+                    && LongTimeMark.isOver(a.ms, longTimeMarkEnabled, longTimeThresholdMs)) {
+                sb.setSpan(new ForegroundColorSpan(getColor(R.color.state_danger_text)),
+                        timeStart, timeEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            attemptBlock.addView(attemptRow(sb));
         }
         if (attemptCache.size() > show) {
             attemptBlock.addView(attemptRow("仅显示最近 " + show + " 条，共 " + attemptCache.size() + " 条"));
         }
     }
 
-    private TextView attemptRow(String text) {
+    private TextView attemptRow(CharSequence text) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_PX,

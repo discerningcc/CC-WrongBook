@@ -900,6 +900,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             if (it.hadImages) text += "（含图片）";
             content.setText(text);
             time.setText(it.dwellMs > 0 ? SessionStorage.formatDuration(it.dwellMs) : "");
+            // 没计时就整块收起来：GONE 连 8dp 外边距一起消失，题干左缘回到原来的位置
+            time.setVisibility(it.dwellMs > 0 ? View.VISIBLE : View.GONE);
 
             final String qid = it.questionId;
             row.setOnClickListener(v -> {

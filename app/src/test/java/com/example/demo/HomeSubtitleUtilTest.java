@@ -4,7 +4,7 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 
-/** 主页待复习副标题口径：0 道时不能再出现「可继续多做」 */
+/** 主页待复习副标题口径：0 道只陈述事实，有剩余时才挂「点此查看」 */
 public class HomeSubtitleUtilTest {
 
     @Test
@@ -14,8 +14,8 @@ public class HomeSubtitleUtilTest {
     }
 
     @Test
-    public void dueLine_positiveOffersMore() {
-        assertEquals("待复习还剩 5 道，可继续多做", HomeSubtitleUtil.dueLine(5));
-        assertEquals("待复习还剩 1 道，可继续多做", HomeSubtitleUtil.dueLine(1));
+    public void dueLine_positivePointsAtList() {
+        assertEquals("待复习 5 道 · 点此查看", HomeSubtitleUtil.dueLine(5));
+        assertEquals("待复习 1 道 · 点此查看", HomeSubtitleUtil.dueLine(1));
     }
 }

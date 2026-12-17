@@ -45,6 +45,15 @@ public class QuestionBankActivity extends AppCompatActivity {
     private static final int CAT_FAVORITE = 3;
 
     private static final String[] CAT_LABELS = {"全部", "待复习", "已斩", "收藏"};
+
+    /**
+     * 外部入口用：进入页面时替用户按下某一枚类别胶囊（目前只有主页「待复习 N 道」用）。
+     * 只在首次创建时生效，旋转重建沿用已存的筛选状态。
+     */
+    public static final String EXTRA_PRESET_CAT = "preset_cat";
+    /** 预选「待复习」 */
+    public static final int PRESET_CAT_DUE = CAT_DUE;
+
     private static final String[] LEVEL_LABELS = {"S", "A", "B", "C", "D", "E"};
     private static final long SEARCH_DEBOUNCE_MS = 250;
     private static final String STATE_CAT = "list_cat_states";
@@ -205,6 +214,9 @@ public class QuestionBankActivity extends AppCompatActivity {
                 }
             }
             restoreBatchKind = savedInstanceState.getInt(STATE_BATCH_KIND, -1);
+        } else if (getIntent().getIntExtra(EXTRA_PRESET_CAT, -1) == PRESET_CAT_DUE) {
+            // 从主页「待复习 N 道」进来：等于替用户点一下「待复习」胶囊，其余条件保持空白
+            catStates[CAT_DUE] = ListFilter.INCLUDE;
         }
         updateSortLabel();
 

@@ -83,7 +83,12 @@ public class MainActivity extends AppCompatActivity {
         Runnable openBudget = () ->
                 budgetController.showBudgetDialog(this, this::refreshHome);
         todayRow.setOnClickListener(v -> openBudget.run());
-        todaySub.setOnClickListener(v -> openBudget.run());
+        // 待复习行：改成「查看清单」——直接进题目列表并预选「待复习」，改每日目标仍走上面那行
+        todaySub.setOnClickListener(v -> {
+            Intent i = new Intent(this, QuestionBankActivity.class);
+            i.putExtra(QuestionBankActivity.EXTRA_PRESET_CAT, QuestionBankActivity.PRESET_CAT_DUE);
+            startActivity(i);
+        });
 
         budgetController.restore(savedInstanceState, this, this::refreshHome);
 
@@ -168,7 +173,7 @@ public class MainActivity extends AppCompatActivity {
 
         if (budget <= 0) {
             main.setText("今日已完成 " + done + "（不限量）");
-            sub.setText("待复习 " + due + " 道");
+            sub.setText(HomeSubtitleUtil.dueLine(due));
             progress.setMax(Math.max(1, due));
             progress.setProgress(Math.min(done, due));
         } else if (done >= budget) {
@@ -178,7 +183,7 @@ public class MainActivity extends AppCompatActivity {
             progress.setProgress(budget);
         } else {
             main.setText("今日已完成 " + done + " / " + budget);
-            sub.setText("待复习 " + due + " 道");
+            sub.setText(HomeSubtitleUtil.dueLine(due));
             progress.setMax(budget);
             progress.setProgress(done);
         }

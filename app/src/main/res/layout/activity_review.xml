@@ -74,7 +74,7 @@
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingTop="0dp"
-            android:paddingBottom="8dp">
+            android:paddingBottom="12dp">
 
             <!-- 空态专用：没有题目时 ⋮ 里除退出外都不可用，换成左上角唯一的返回入口。
                  高度锁定 20dp（与 ⋮ 实测行高一致）＋ 关掉字体上下留白，20sp 字形仍能完整显示，
@@ -134,7 +134,7 @@
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:background="@color/divider"
-            android:layout_marginBottom="0dp" />
+            android:layout_marginBottom="12dp" />
 
         <androidx.core.widget.NestedScrollView
             android:id="@+id/question_area"

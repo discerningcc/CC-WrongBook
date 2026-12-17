@@ -80,8 +80,8 @@ public class ReviewActivity extends AppCompatActivity {
     private boolean levelRevealed;
     private String levelRevealedQid;
 
-    /** 顶部提示条自动消失的秒数 */
-    private static final int BANNER_SECONDS = 8;
+    /** 顶部提示条自动消失的秒数（文案里不写这个数字，到点自己淡出） */
+    private static final int BANNER_SECONDS = 15;
     private CountDownTimer bannerTimer;
     private String bannerBaseText = "";
     private boolean bannerShowRestart;
@@ -506,15 +506,14 @@ public class ReviewActivity extends AppCompatActivity {
         finished = false;
         overtimeAlert.reset();   // 新一轮：上一轮的「已提醒」基线不带过来
         startTimerSession();
-        int done = QuestionStorage.getTodayDone(this);
-        String tip = "已开始新一轮复习：共 " + session.originalTotal() + " 题";
-        if (budget <= 0) {
-            tip += "（不限量）";
-        } else if (dueAll > session.originalTotal()) {
-            tip += "（今日目标 " + budget + " · 已完成 " + done + " · 还剩 "
-                    + (budget - done) + "，其余顺延）";
+        // 提示条只说清「本轮多少道、还有多少道留到下一轮」，不重复下面进度行已有的人数
+        String tip = ReviewBannerText.firstRound(session.originalTotal(),
+                Math.max(0, dueAll - session.originalTotal()));
+        if (tip.isEmpty()) {
+            hideBanner();
+        } else {
+            showBanner(tip);
         }
-        showBanner(tip);
         showCurrentQuestion();
     }
 
@@ -543,15 +542,8 @@ public class ReviewActivity extends AppCompatActivity {
         session = SessionStorage.create(this, bankId, bankName, picked);
         finished = false;
         startTimerSession();
-        String tip;
-        if (budget <= 0) {
-            tip = "继续多做：本轮 " + picked.size() + " 题（不限量）";
-        } else if (dueAll > picked.size()) {
-            tip = "继续多做：本轮 " + picked.size() + " 题（还有 " + (dueAll - picked.size()) + " 道顺延）";
-        } else {
-            tip = "继续多做：本轮 " + picked.size() + " 题";
-        }
-        if (quiet) tip += " · 今日不再提示";
+        String tip = ReviewBannerText.extraRound(picked.size(),
+                Math.max(0, dueAll - picked.size()), quiet);
         showBanner(tip);
         showCurrentQuestion();
     }
@@ -566,8 +558,8 @@ public class ReviewActivity extends AppCompatActivity {
             return;
         }
         if (showHint && session.closedOriginalCount() > 0) {
-            showBanner("已恢复上次进度：已完成 " + session.closedOriginalCount()
-                    + " / " + session.originalTotal() + " 题", true);
+            showBanner(ReviewBannerText.resume(
+                    session.originalTotal() - session.closedOriginalCount()), true);
         } else {
             hideBanner();
         }
@@ -943,13 +935,13 @@ public class ReviewActivity extends AppCompatActivity {
         }
     }
 
-    /** 显示顶部提示条，带倒计时，到点自动消失 */
+    /** 显示顶部提示条；不写倒计时，首次作答或到点后自己淡出 */
     private void showBanner(String text) {
         showBanner(text, false);
     }
 
     /**
-     * @param showRestart 是否在提示条里给出「开始新一轮」（只在"恢复上次进度"时出现，
+     * @param showRestart 是否在提示条里给出「重新抽题」（只在"恢复上次进度"时出现，
      *                    新开一轮的时候没必要再放这个按钮）
      */
     private void showBanner(String text, boolean showRestart) {
@@ -957,25 +949,26 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     /**
-     * @param remainingMs 倒计时剩余毫秒；旋转重建后按上次剩余时间续跑
+     * @param remainingMs 剩余毫秒；旋转重建后按上次剩余时间续跑
      */
     private void showBanner(String text, boolean showRestart, long remainingMs) {
         if (bannerContainer == null) return;
         bannerBaseText = text;
         bannerShowRestart = showRestart;
         bannerRemainingMs = Math.max(remainingMs, 0);
+        bannerContainer.animate().cancel();
+        bannerContainer.setAlpha(1f);
         bannerContainer.setVisibility(View.VISIBLE);
         if (btnBannerNew != null) {
             btnBannerNew.setVisibility(showRestart ? View.VISIBLE : View.GONE);
         }
+        tvBanner.setText(text);
 
         if (bannerTimer != null) bannerTimer.cancel();
         bannerTimer = new CountDownTimer(bannerRemainingMs, 1000L) {
             @Override
             public void onTick(long millisUntilFinished) {
                 bannerRemainingMs = millisUntilFinished;
-                int sec = (int) Math.ceil(millisUntilFinished / 1000.0);
-                tvBanner.setText(bannerBaseText + "（" + sec + " 秒后自动消失）");
             }
 
             @Override
@@ -983,8 +976,6 @@ public class ReviewActivity extends AppCompatActivity {
                 hideBanner();
             }
         };
-        int sec = Math.max(1, (int) Math.ceil(bannerRemainingMs / 1000.0));
-        tvBanner.setText(bannerBaseText + "（" + sec + " 秒后自动消失）");
         bannerTimer.start();
     }
 
@@ -997,17 +988,27 @@ public class ReviewActivity extends AppCompatActivity {
         bannerShowRestart = false;
         bannerRemainingMs = 0;
         if (btnBannerNew != null) btnBannerNew.setVisibility(View.GONE);
-        if (bannerContainer != null) bannerContainer.setVisibility(View.GONE);
+        if (bannerContainer == null) return;
+        if (bannerContainer.getVisibility() != View.VISIBLE) {
+            bannerContainer.setVisibility(View.GONE);
+            return;
+        }
+        // 淡出而不是瞬间消失，避免答题时顶部"啪"地跳一下
+        bannerContainer.animate().cancel();
+        bannerContainer.animate().alpha(0f).setDuration(160).withEndAction(() -> {
+            bannerContainer.setVisibility(View.GONE);
+            bannerContainer.setAlpha(1f);
+        }).start();
     }
 
-    /** 「开始新一轮」：当前这一轮先存档，再按今天到期的题重新抽一批 */
+    /** 「重新抽题」：当前这一轮先存档，再按今天到期的题重新抽一批 */
     private void confirmRestart() {
         if (session == null || finished) return;
         // 记下留存标识，旋转重建后由 restoreSavedDialog 原样重弹
         restoreDialog = DIALOG_RESTART;
-        Dialog restartDialog = showPrompt("开始新一轮复习？",
+        Dialog restartDialog = showPrompt("重新抽题？",
                 "当前这一轮会存档到「复习记录」，然后按今天到期的题重新抽一批。",
-                "开始新一轮", () -> {
+                "重新抽题", () -> {
                     restoreDialog = null;
                     startNewSession(true);
                 },

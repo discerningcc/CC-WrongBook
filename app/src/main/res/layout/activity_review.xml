@@ -37,7 +37,7 @@
             android:gravity="center"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="开始新一轮"
+            android:text="重新抽题"
             android:textSize="@dimen/text_size_caption"
             android:textStyle="bold"
             android:textColor="@color/detail_primary"

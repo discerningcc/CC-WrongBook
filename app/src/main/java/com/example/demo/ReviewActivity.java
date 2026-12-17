@@ -17,6 +17,9 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.graphics.Rect;
 import android.view.TouchDelegate;
 import android.view.View;
@@ -774,9 +777,44 @@ public class ReviewActivity extends AppCompatActivity {
         } else {
             tvEncCount.setText("复习 " + q.encounterCount + " 次");
         }
-        tvEncResult.setText(AttemptStore.lastAnswerLine(lastResultRaw(q), lastResultMs(q)));
+        renderLastAnswer(q);
         long days = QuestionStorage.daysSince(this, q);
         tvEncTime.setText(days <= 0 ? "今天更新" : days + " 天前更新");
+    }
+
+    /**
+     * 「上次」那行：首次复习只给纯文字，有结果则把结果做成和复习记录同款的语义胶囊，
+     * 用时超过设置阈值时那一段同样标红（只上色，不震动不响铃）。
+     */
+    private void renderLastAnswer(Question q) {
+        String result = lastResultRaw(q);
+        if (result == null) {
+            tvEncResult.setText("上次：" + AttemptStore.label(null));
+            return;
+        }
+        long ms = lastResultMs(q);
+        SpannableStringBuilder sb = new SpannableStringBuilder("上次： ");
+        int start = sb.length();
+        sb.append(AttemptStore.label(result));
+        int end = sb.length();
+        float density = getResources().getDisplayMetrics().density;
+        sb.setSpan(new PillSpan(
+                        getColor(ResultPillStyle.bgRes(result)),
+                        getColor(ResultPillStyle.fgRes(result)),
+                        (int) (ResultPillStyle.PAD_H_DP * density),
+                        (int) (ResultPillStyle.PAD_V_DP * density),
+                        ResultPillStyle.RADIUS_DP * density),
+                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (ms > 0) {
+            sb.append(" · 用时 ");
+            int msStart = sb.length();
+            sb.append(AttemptStore.formatMs(ms));
+            if (LongTimeMark.isOver(ms, longTimeMarkEnabled, longTimeThresholdMs)) {
+                sb.setSpan(new ForegroundColorSpan(getColor(R.color.state_danger_text)),
+                        msStart, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        tvEncResult.setText(sb);
     }
 
     /**
@@ -841,7 +879,7 @@ public class ReviewActivity extends AppCompatActivity {
                     attemptIndex = map;
                     Question q = currentQuestion();
                     if (q != null && tvEncResult != null && encounterExpanded && !isLevelMasked()) {
-                        tvEncResult.setText(AttemptStore.lastAnswerLine(lastResultRaw(q), lastResultMs(q)));
+                        renderLastAnswer(q);
                     }
                 });
             }, "attempt-index");
@@ -996,6 +1034,9 @@ public class ReviewActivity extends AppCompatActivity {
         resumeTimer(leaveGap, leaveQid);
         // 从设置页改了「超长用时标红」开关或阈值再回来，当场生效
         loadLongTimeSettings();
+        // 上面 showCurrentQuestion() 拿的还是旧阈值，信息行展开时要按新值重刷一次「上次」那行的颜色
+        Question cur = currentQuestion();
+        if (cur != null && encounterExpanded && !isLevelMasked()) renderLastAnswer(cur);
         // 只在计时真的在跑时重刷：完成态/计时关闭时 timerRow 已 GONE，重刷会把暂停图标又点亮
         if (timerOn && session != null && !finished) refreshTimerText();
         ScreenOn.apply(this);   // 做题时常亮：按设置项给窗口加/清标记，旋转重建后也要重新加

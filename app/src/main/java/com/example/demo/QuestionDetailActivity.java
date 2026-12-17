@@ -462,37 +462,18 @@ public class QuestionDetailActivity extends AppCompatActivity {
         return row;
     }
 
-    /** 结果小胶囊：样式与复习记录那行的小标一致（同尺寸、同圆角、同语义色） */
+    /** 结果小胶囊：尺寸与语义色统一走 ResultPillStyle（与复习记录那行、复习页「上次」同源） */
     private TextView attemptPill(String label, String result) {
         TextView tv = attemptText(label);
         tv.setIncludeFontPadding(false);
-        int h = dp(6);
-        int v = dp(1);
+        int h = dp(ResultPillStyle.PAD_H_DP);
+        int v = dp(ResultPillStyle.PAD_V_DP);
         tv.setPadding(h, v, h, v);
-        int bg;
-        int fg;
-        if (ReviewSession.RESULT_KNOW.equals(result)) {
-            bg = R.color.state_success_bg;
-            fg = R.color.state_success_text;
-        } else if (ReviewSession.RESULT_VAGUE.equals(result)) {
-            bg = R.color.state_warn_bg;
-            fg = R.color.state_warn_text;
-        } else if (ReviewSession.RESULT_FORGET.equals(result)) {
-            bg = R.color.state_danger_bg;
-            fg = R.color.state_danger_text;
-        } else if (ReviewSession.RESULT_SKIP.equals(result)
-                || ReviewSession.RESULT_EXCLUDED.equals(result)) {
-            bg = R.color.pill_neutral_bg;
-            fg = R.color.text_secondary;
-        } else {
-            bg = R.color.pill_neutral_bg;
-            fg = R.color.text_hint;
-        }
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(getColor(bg));
-        shape.setCornerRadius(dp(4));
+        shape.setColor(getColor(ResultPillStyle.bgRes(result)));
+        shape.setCornerRadius(dp(ResultPillStyle.RADIUS_DP));
         tv.setBackground(shape);
-        tv.setTextColor(getColor(fg));
+        tv.setTextColor(getColor(ResultPillStyle.fgRes(result)));
         return tv;
     }
 

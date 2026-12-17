@@ -1148,32 +1148,13 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         }
     }
 
-    /** 小标的底色与文字色：沿用复习页那套语义色 */
+    /** 小标的底色与文字色：统一走 ResultPillStyle（与作答历史、复习页「上次」同源） */
     private void stylePill(TextView tv, String result) {
-        int bg;
-        int fg;
-        if (ReviewSession.RESULT_KNOW.equals(result)) {
-            bg = getColor(R.color.state_success_bg);
-            fg = getColor(R.color.state_success_text);
-        } else if (ReviewSession.RESULT_VAGUE.equals(result)) {
-            bg = getColor(R.color.state_warn_bg);
-            fg = getColor(R.color.state_warn_text);
-        } else if (ReviewSession.RESULT_FORGET.equals(result)) {
-            bg = getColor(R.color.state_danger_bg);
-            fg = getColor(R.color.state_danger_text);
-        } else if (ReviewSession.RESULT_SKIP.equals(result)
-                || ReviewSession.RESULT_EXCLUDED.equals(result)) {
-            bg = getColor(R.color.pill_neutral_bg);
-            fg = getColor(R.color.text_secondary);
-        } else {
-            bg = getColor(R.color.pill_neutral_bg);
-            fg = getColor(R.color.text_hint);
-        }
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(bg);
-        shape.setCornerRadius(dp(4));
+        shape.setColor(getColor(ResultPillStyle.bgRes(result)));
+        shape.setCornerRadius(dp(ResultPillStyle.RADIUS_DP));
         tv.setBackground(shape);
-        tv.setTextColor(fg);
+        tv.setTextColor(getColor(ResultPillStyle.fgRes(result)));
     }
 
     private int dp(int v) {

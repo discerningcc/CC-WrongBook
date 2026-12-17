@@ -65,6 +65,27 @@ public class SettingsActivity extends AppCompatActivity {
     /** 设置项的存储位置，编辑页等别处读同一份 */
     private static final String SP_SETTINGS = "settings";
 
+    /** 上次问「今日目标已完成，要继续多做吗」的日期（yyyy-MM-dd），一天只问一次，见 {@link GoalPromptGate} */
+    private static final String KEY_GOAL_ASK_DAY = "goal_ask_day";
+
+    /** 今天是否已经问过「目标已完成」那个询问 */
+    public static boolean isGoalAskDoneToday(android.content.Context context) {
+        String stored = context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getString(KEY_GOAL_ASK_DAY, "");
+        return !GoalPromptGate.shouldAsk(stored, todayKey());
+    }
+
+    /** 用户对那个询问做出选择后调用：当天内不再打断，之后进入直接按「继续多做」走 */
+    public static void markGoalAskDoneToday(android.content.Context context) {
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putString(KEY_GOAL_ASK_DAY, todayKey()).apply();
+    }
+
+    private static String todayKey() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+                .format(new java.util.Date());
+    }
+
     /** 复习节奏：0 = 连续答对优先，1 = 等级优先；跨重启保留 */
     public static int getScheduleMode(android.content.Context context) {
         return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)

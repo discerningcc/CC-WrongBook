@@ -476,13 +476,24 @@ public class ReviewActivity extends AppCompatActivity {
         if (today == null || today.isEmpty()) {
             // 队列空：可能是真没题到期，也可能是今日目标已完成（还有题但预算额度没了）
             if (budget > 0 && dueAll > 0) {
+                // 一天只问一次：今天已经问过（不管当时选继续做还是回首页），再来就直接开一轮，不再打断
+                if (SettingsActivity.isGoalAskDoneToday(this)) {
+                    launchExtraSession(true);
+                    return;
+                }
                 int done = QuestionStorage.getTodayDone(this);
                 String goalMsg = "今日目标 " + budget + " 道，已完成 " + done + " 道；\n还有 " + dueAll
                         + " 道待复习，要继续多做一些吗？" + checkinReminderIfEligible();
                 showPrompt("今日目标已完成", goalMsg,
-                        "继续多做（" + (budget > 0 ? Math.min(dueAll, budget) : dueAll) + " 道）",
-                        this::launchExtraSession,
-                        "回首页", this::finish,
+                        "继续多做（" + Math.min(dueAll, budget) + " 道）",
+                        () -> {
+                            SettingsActivity.markGoalAskDoneToday(this);
+                            launchExtraSession(false);
+                        },
+                        "回首页", () -> {
+                            SettingsActivity.markGoalAskDoneToday(this);
+                            finish();
+                        },
                         null, null,
                         null);
             } else {
@@ -507,15 +518,27 @@ public class ReviewActivity extends AppCompatActivity {
         showCurrentQuestion();
     }
 
+    /** 走默认口径（用户刚在弹窗里选了继续多做） */
+    private void launchExtraSession() {
+        launchExtraSession(false);
+    }
+
     /**
      * 今日目标已答满后，用户选择「继续多做」：按今日目标再开一轮，剩下的题顺延到下一轮。
      * 不限量（budget<=0）时仍把到期题全给。配额规则走 buildExtraQueue，与今日队列一致。
+     *
+     * @param quiet 今天已经问过、这次是自动接上的：横幅里说明一句，免得用户以为程序自己加了额度
      */
-    private void launchExtraSession() {
+    private void launchExtraSession(boolean quiet) {
         commitPending();
         int budget = QuestionStorage.getDailyBudget(this);
         int dueAll = QuestionStorage.getTodayReview(this).size();
         List<Question> picked = QuestionStorage.buildExtraQueue(this, budget);
+        if (picked == null || picked.isEmpty()) {
+            // 到期题都已经落在别的会话里了：不给空队列建会话，直接落到空态
+            showEmptyState();
+            return;
+        }
         Collections.shuffle(picked);
         session = SessionStorage.create(this, bankId, bankName, picked);
         finished = false;
@@ -528,6 +551,7 @@ public class ReviewActivity extends AppCompatActivity {
         } else {
             tip = "继续多做：本轮 " + picked.size() + " 题";
         }
+        if (quiet) tip += " · 今日不再提示";
         showBanner(tip);
         showCurrentQuestion();
     }

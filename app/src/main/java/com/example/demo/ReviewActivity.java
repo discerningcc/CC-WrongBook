@@ -81,7 +81,7 @@ public class ReviewActivity extends AppCompatActivity {
     private String levelRevealedQid;
 
     /** 顶部提示条自动消失的秒数（文案里不写这个数字，到点自己淡出） */
-    private static final int BANNER_SECONDS = 15;
+    private static final int BANNER_SECONDS = 5;
     private CountDownTimer bannerTimer;
     private String bannerBaseText = "";
     private boolean bannerShowRestart;

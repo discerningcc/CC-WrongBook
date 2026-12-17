@@ -129,26 +129,29 @@
 
         </LinearLayout>
 
-        <!-- 工具栏与正文分隔线 -->
+        <!-- 工具栏与正文分隔线：贴在滚动区上沿，滚动时内容会被它裁断 -->
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="@color/divider"
-            android:layout_marginBottom="12dp" />
+            android:background="@color/divider" />
 
+        <!-- clipToPadding=false：不滚动时内容从 paddingTop 下 12dp 开始（留出呼吸感），
+             一旦滚动，内容可以进入这块 padding，被灰线贴着裁断，不再留一条白带 -->
         <androidx.core.widget.NestedScrollView
             android:id="@+id/question_area"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:paddingBottom="20dp">
+            android:paddingTop="12dp"
+            android:clipToPadding="false">
 
         <!-- 🔥 给整个题目容器加id，用来绑定点击事件 -->
         <LinearLayout
             android:id="@+id/question_root"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingBottom="20dp">
 
             <!-- 元信息行：等级药丸 + 完成进度；ID 收进溢出菜单 -->
             <LinearLayout

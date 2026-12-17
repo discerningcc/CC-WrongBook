@@ -54,17 +54,94 @@
 
     </LinearLayout>
 
-    <androidx.core.widget.NestedScrollView
-        android:id="@+id/question_area"
+    <!-- 整张卡片：顶上「计时 + ⋮」这一行固定在卡片内，不随正文滚动 -->
+    <LinearLayout
+        android:id="@+id/review_card"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:orientation="vertical"
         android:background="@drawable/bg_card_grid"
         android:paddingLeft="20dp"
         android:paddingRight="20dp"
         android:paddingTop="12dp"
-        android:paddingBottom="20dp"
         android:layout_marginBottom="12dp">
+
+        <!-- 固定工具栏：左侧计时段（计时开关关闭时隐藏），右侧溢出菜单 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingTop="0dp"
+            android:paddingBottom="12dp">
+
+            <!-- 空态专用：没有题目时 ⋮ 里除退出外都不可用，换成左上角唯一的返回入口。
+                 高度锁定 20dp（与 ⋮ 实测行高一致）＋ 关掉字体上下留白，20sp 字形仍能完整显示，
+                 这样空态这一栏的高度与有题时完全相同，不会把正文往下顶 -->
+            <TextView
+                android:id="@+id/btn_empty_back"
+                android:layout_width="56dp"
+                android:layout_height="20dp"
+                android:layout_marginStart="-15dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="←"
+                android:textSize="@dimen/text_size_display"
+                android:textColor="@color/text_primary"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/timer_row"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:clickable="true">
+
+                <ImageView
+                    android:id="@+id/iv_timer_state"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_marginEnd="4dp"
+                    android:contentDescription="@null" />
+
+                <TextView
+                    android:id="@+id/tv_timer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="@dimen/text_size_caption"
+                    android:textColor="@color/text_hint" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/btn_menu"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:text="⋮"
+                android:textSize="@dimen/text_size_body"
+                android:textColor="@color/detail_primary" />
+
+        </LinearLayout>
+
+        <!-- 工具栏与正文分隔线 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider"
+            android:layout_marginBottom="12dp" />
+
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/question_area"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:paddingBottom="20dp">
 
         <!-- 🔥 给整个题目容器加id，用来绑定点击事件 -->
         <LinearLayout
@@ -72,75 +149,6 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="vertical">
-
-            <!-- 工具栏：左侧计时段（计时开关关闭时隐藏），右侧溢出菜单 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingTop="0dp"
-                android:paddingBottom="12dp">
-
-                <!-- 空态专用：没有题目时 ⋮ 里除退出外都不可用，换成左上角唯一的返回入口。
-                     高度锁定 20dp（与 ⋮ 实测行高一致）＋ 关掉字体上下留白，20sp 字形仍能完整显示，
-                     这样空态这一栏的高度与有题时完全相同，不会把正文往下顶 -->
-                <TextView
-                    android:id="@+id/btn_empty_back"
-                    android:layout_width="56dp"
-                    android:layout_height="20dp"
-                    android:layout_marginStart="-15dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:text="←"
-                    android:textSize="@dimen/text_size_display"
-                    android:textColor="@color/text_primary"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:visibility="gone" />
-
-                <LinearLayout
-                    android:id="@+id/timer_row"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:clickable="true">
-
-                    <ImageView
-                        android:id="@+id/iv_timer_state"
-                        android:layout_width="14dp"
-                        android:layout_height="14dp"
-                        android:layout_marginEnd="4dp"
-                        android:contentDescription="@null" />
-
-                    <TextView
-                        android:id="@+id/tv_timer"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textSize="@dimen/text_size_caption"
-                        android:textColor="@color/text_hint" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/btn_menu"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="end"
-                    android:paddingLeft="12dp"
-                    android:paddingRight="12dp"
-                    android:text="⋮"
-                    android:textSize="@dimen/text_size_body"
-                    android:textColor="@color/detail_primary" />
-
-            </LinearLayout>
-
-            <!-- 工具栏与正文分隔线 -->
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/divider"
-                android:layout_marginBottom="12dp" />
 
             <!-- 元信息行：等级药丸 + 完成进度；ID 收进溢出菜单 -->
             <LinearLayout
@@ -305,7 +313,9 @@
 
         </LinearLayout>
 
-    </androidx.core.widget.NestedScrollView>
+        </androidx.core.widget.NestedScrollView>
+
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"

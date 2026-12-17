@@ -483,9 +483,9 @@ public class ReviewActivity extends AppCompatActivity {
                 }
                 int done = QuestionStorage.getTodayDone(this);
                 String goalMsg = "今日目标 " + budget + " 道，已完成 " + done + " 道；\n还有 " + dueAll
-                        + " 道待复习，要继续多做一些吗？" + checkinReminderIfEligible();
+                        + " 道待复习，要加练一轮吗？" + checkinReminderIfEligible();
                 showPrompt("今日目标已完成", goalMsg,
-                        "继续多做（" + Math.min(dueAll, budget) + " 道）",
+                        "加练 " + Math.min(dueAll, budget) + " 道",
                         () -> {
                             SettingsActivity.markGoalAskDoneToday(this);
                             launchExtraSession(false);

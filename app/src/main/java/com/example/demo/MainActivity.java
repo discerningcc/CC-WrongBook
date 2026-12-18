@@ -519,18 +519,21 @@ public class MainActivity extends AppCompatActivity {
         cal.setTimeInMillis(ReviewDailyBucketUtil.noonOf(day));
         String date = (cal.get(Calendar.MONTH) + 1) + "/" + cal.get(Calendar.DAY_OF_MONTH);
         if (day == today) {
-            // 今柱只数今天新产生的功课：到期 / 添加 / 未过；剩下全是逾期。
-            // 四类相加 = 待复习总数，和主页副标题对得上。
+            // 与柱高同口径：先说今天复习了多少，再把「今天还欠多少」挂到末尾补充
             int[] kinds = QuestionStorage.todayBreakdown(this);
             int total = QuestionStorage.countDue(this);
             int overdue = Math.max(0, total - kinds[TodayBreakdownUtil.DUE_TODAY]
                     - kinds[TodayBreakdownUtil.ADDED_TODAY]
                     - kinds[TodayBreakdownUtil.NOT_PASSED_TODAY]);
-            chartTip.setText("今天（" + date + "）：到期 "
-                    + kinds[TodayBreakdownUtil.DUE_TODAY]
+            // 待复习为 0 时不再罗列四个 0，尾巴收短，一行放得下
+            String tail = (total <= 0)
+                    ? " · 当前待复习 0"
+                    : " · 当前待复习 " + total
+                    + "（到期 " + kinds[TodayBreakdownUtil.DUE_TODAY]
                     + " · 添加 " + kinds[TodayBreakdownUtil.ADDED_TODAY]
                     + " · 未过 " + kinds[TodayBreakdownUtil.NOT_PASSED_TODAY]
-                    + " · 逾期 " + overdue);
+                    + " · 逾期 " + overdue + "）";
+            chartTip.setText(pastTipText(day, cal, date) + tail);
             chartTip.setVisibility(View.VISIBLE);
             return;
         }
@@ -555,6 +558,12 @@ public class MainActivity extends AppCompatActivity {
 
     /** 今天之前那半边的提示条：那天复习了几题、三档各多少；没有记录时明说，避免看着像加载失败 */
     private void showPastChartTip(long day, Calendar cal, String date) {
+        chartTip.setText(pastTipText(day, cal, date));
+        chartTip.setVisibility(View.VISIBLE);
+    }
+
+    /** 复习量口径的提示文本：今天那格也复用它，保证柱高、数字、提示三处同口径 */
+    private String pastTipText(long day, Calendar cal, String date) {
         long today = chartToday();
         String when;
         if (day == today) {
@@ -567,17 +576,15 @@ public class MainActivity extends AppCompatActivity {
         int[] detail = ReviewDailyBucketUtil.detail(pastEntries(), day);
         String base = when + "（" + date + "）" + relDay(day, today) + " · ";
         if (detail[0] <= 0) {
-            chartTip.setText(base + "没有复习记录");
-        } else {
-            // 记得 / 模糊 / 不会按首遍统计，三者之和 = 复习题数；回炉情况另挂一段，避免被当成重复计数
-            String text = base + "复习 " + detail[0] + " 题 · 首遍 记得 " + detail[1]
-                    + " / 模糊 " + detail[2] + " / 不会 " + detail[3];
-            if (detail[4] > 0) {
-                text += " · 回炉 " + detail[4] + " 题" + (detail[5] == detail[4] ? "全答对" : "答对 " + detail[5]);
-            }
-            chartTip.setText(text);
+            return base + "没有复习记录";
         }
-        chartTip.setVisibility(View.VISIBLE);
+        // 记得 / 模糊 / 不会按首遍统计，三者之和 = 复习题数；回炉情况另挂一段，避免被当成重复计数
+        String text = base + "复习 " + detail[0] + " 题 · 首遍 记得 " + detail[1]
+                + " / 模糊 " + detail[2] + " / 不会 " + detail[3];
+        if (detail[4] > 0) {
+            text += " · 回炉 " + detail[4] + " 题" + (detail[5] == detail[4] ? "全答对" : "答对 " + detail[5]);
+        }
+        return text;
     }
 
     // ==================== 备份提示 ====================

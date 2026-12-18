@@ -16,6 +16,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
+import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -396,10 +397,29 @@ public class MainActivity extends AppCompatActivity {
         chart.setTodayIndex(chartTodayIndex);
         chart.setLabels(chartLabels(t, cells));
         chart.setData(data);
+        chart.setChecked(chartChecked(t));
         chart.setSelected(chartSelected);
         applyChartScroll();
         showChartTip();
         updateTodayChip();
+    }
+
+    /**
+     * 每格「那天是否打过卡」：打卡是全局一天一条，与题库无关，所以切题库后勾不变。
+     * 每次都重读 checkins.json（文件很小）：打卡 / 删打卡之后主页要立刻反映。
+     */
+    private boolean[] chartChecked(Timeline t) {
+        boolean[] out = new boolean[t.length];
+        long today = chartToday();
+        Set<String> keys = CheckinStorage.loadKeySet(this);
+        if (keys == null || keys.isEmpty()) return out;
+        for (int i = 0; i < t.length; i++) {
+            long day = t.dayAt(i);
+            // 未来不可能有打卡，后面的格子直接不看
+            if (day > today) break;
+            out[i] = keys.contains(CheckinStorage.dateKeyOf(ReviewDailyBucketUtil.noonOf(day)));
+        }
+        return out;
     }
 
     /**
@@ -731,6 +751,7 @@ public class MainActivity extends AppCompatActivity {
                 "今天在轴上：往右是未来的到期量，每格是那天预计到期的题目数量；点某一格看当天构成（今天会拆成到期 / 添加 / 未过 / 逾期），提示条会写明这天和今天差几天。\n" +
                 "往左是过去的复习量，每格是那天实际复习过的题目数量，同一题当天只算一次、跳过不计；点某一格看首遍的记得 / 模糊 / 不会，回炉情况另标。\n" +
                 "柱色分两半：今天之前淡一档，今天之后正常，今天那格是主色。\n" +
+                "柱顶那行是打卡记号：蓝色 ✓ 表示那天完成过打卡；灰色 ○ 表示那天有复习但没打卡；空着就是那天没复习。\n" +
                 "柱宽在标题菜单里切宽松 7 格 / 标准 10 格 / 紧凑 14 格；天数不限，左右滑动可以一直往前往后看，滑远了点标题右边的「回今天」回来。";
 
         Dialog dialog = AppDialog.info(this, "柱图怎么读", content);

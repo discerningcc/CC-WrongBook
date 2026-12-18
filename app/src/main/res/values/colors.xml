@@ -87,4 +87,6 @@
     <!-- 主页时间轴柱图：今天之后（待到期）用该色；今天之前（已完成）淡一档但仍要看得见，一眼分清左右两半 -->
     <color name="home_chart_bar">#A9CBF5</color>
     <color name="home_chart_past">#D5E4F9</color>
+    <!-- 柱顶打卡记号：比柱子深一档的蓝，勾要一眼看见又不能抢今天的格 -->
+    <color name="home_chart_mark">#3D7CC9</color>
 </resources>

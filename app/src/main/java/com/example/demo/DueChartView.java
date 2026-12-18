@@ -33,19 +33,26 @@ public class DueChartView extends View {
     private final Paint zeroPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint countPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** 柱顶上方的「已打卡 ✓ / 有复习未打卡 ○」标记用描边画，不依赖字体里有没有勾这个字符 */
+    private final Paint markPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF barRect = new RectF();
+    /** 顶部标记行高度：标在这一条固定基线上，柱子高矮都不影响它 */
+    private static final float MARK_STRIP_DP = 10f;
 
     private final int colorPrimary;
     private final int colorBar;
     private final int colorPast;
     private final int colorZero;
     private final int colorText;
+    private final int colorMark;
 
     /** 时间轴总格数（含今天两侧的上下文格），可一直滑到哪算哪 */
     private int days = COUNT;
     /** 一屏放几格（柱宽档位）：格宽 = 视口宽 ÷ 它 */
     private int cellsPerScreen = DEFAULT_CELLS_PER_SCREEN;
     private int[] counts = new int[COUNT];
+    /** 每格「那天是否打过卡」：打过画 ✓，过去有复习但没打卡画 ○，其余不画 */
+    private boolean[] checked = new boolean[COUNT];
     private String[] labels = new String[COUNT];
     private int selected = -1;
     private float downX;
@@ -74,6 +81,7 @@ public class DueChartView extends View {
         colorPast = context.getColor(R.color.home_chart_past);
         colorZero = context.getColor(R.color.divider);
         colorText = context.getColor(R.color.text_secondary);
+        colorMark = context.getColor(R.color.home_chart_mark);
 
         // 字号用 dp，不跟系统字体放大走：柱图高度固定，字被放大就会把柱子挤没
         countPaint.setTextSize(11f * density);
@@ -94,6 +102,7 @@ public class DueChartView extends View {
         if (next == days) return;
         days = next;
         if (counts.length < days) counts = new int[days];
+        if (checked.length < days) checked = new boolean[days];
         if (labels.length < days) labels = new String[days];
         if (selected >= days) selected = -1;
         if (todayIndex >= days) todayIndex = 0;
@@ -122,6 +131,15 @@ public class DueChartView extends View {
     public void setData(int[] data) {
         for (int i = 0; i < days; i++) {
             counts[i] = (data != null && i < data.length) ? Math.max(0, data[i]) : 0;
+        }
+        updateContentDescription();
+        invalidate();
+    }
+
+    /** 每格那天是否打过卡：打过画 ✓；过去有复习但没打卡画 ○；未来与空白天不画 */
+    public void setChecked(boolean[] data) {
+        for (int i = 0; i < days; i++) {
+            checked[i] = data != null && i < data.length && data[i];
         }
         updateContentDescription();
         invalidate();
@@ -177,11 +195,17 @@ public class DueChartView extends View {
                 if (i > 0) sb.append('，');
                 sb.append(labels[i] == null ? "" : labels[i])
                         .append(' ').append(counts[i]).append(" 道");
+                if (checked[i]) sb.append("已打卡");
             }
         } else {
             int total = 0;
-            for (int i = 0; i < days; i++) total += counts[i];
+            int checkedDays = 0;
+            for (int i = 0; i < days; i++) {
+                total += counts[i];
+                if (checked[i]) checkedDays++;
+            }
             sb.append("共 ").append(days).append(" 天，合计 ").append(total).append(" 道");
+            if (checkedDays > 0) sb.append("，其中 ").append(checkedDays).append(" 天已打卡");
         }
         setContentDescription(sb.toString());
     }
@@ -206,14 +230,20 @@ public class DueChartView extends View {
         if (width <= 0 || height <= 0) return;
 
         float cell = width / (float) days;
+        float markStrip = MARK_STRIP_DP * density;            // 顶部标记行：✓ / ○ 固定挂在这条上
+        float markCenterY = markStrip / 2f;
         float labelBaseline = height - 3f * density;          // 底部标签基线
         float chartBottom = height - 19f * density;           // 柱子底线
-        float countLift = 18f * density;                      // 顶部数字预留高度
+        float countLift = 18f * density + markStrip;          // 顶部数字预留高度（含标记行）
         float maxBar = chartBottom - countLift;                // 最高柱高度
         float countBaseline = chartBottom - maxBar - 4f * density;   // 计数统一一行，不会压到柱顶
         float minBar = 4f * density;
         float barWidth = cell * 0.56f;
         float zeroWidth = cell * 0.22f;
+
+        markPaint.setStyle(Paint.Style.STROKE);
+        markPaint.setStrokeCap(Paint.Cap.ROUND);
+        markPaint.setStrokeJoin(Paint.Join.ROUND);
 
         int max = 0;
         for (int i = 0; i < days; i++) max = Math.max(max, counts[i]);
@@ -227,6 +257,15 @@ public class DueChartView extends View {
             boolean dim = selected >= 0 && !isSel;
             boolean isToday = (todayIndex == i);
             int count = counts[i];
+
+            // 标记行：打过卡的那天打勾；还没到的日子与空白日不画
+            if (i <= todayIndex) {
+                if (checked[i]) {
+                    drawCheckMark(canvas, cx, markCenterY, dim);
+                } else if (!isToday && count > 0) {
+                    drawOpenMark(canvas, cx, markCenterY, dim);
+                }
+            }
 
             if (count <= 0) {
                 // 0 值不画柱，只留一小截基座短桩（别画满格，否则像一条分割线）
@@ -263,6 +302,27 @@ public class DueChartView extends View {
                 canvas.drawText(label, cx, labelBaseline, labelPaint);
             }
         }
+    }
+
+    /** 打过卡的记号：深一档的蓝勾，笔画干净，不依赖字体里的 ✓ 字形 */
+    private void drawCheckMark(Canvas canvas, float cx, float cy, boolean dim) {
+        float r = 3.6f * density;
+        android.graphics.Path p = new android.graphics.Path();
+        p.moveTo(cx - r, cy + 0.1f * density);
+        p.lineTo(cx - 0.9f * density, cy + r - 0.7f * density);
+        p.lineTo(cx + r, cy - r + 0.4f * density);
+        markPaint.setColor(colorMark);
+        markPaint.setAlpha(dim ? 110 : 255);
+        markPaint.setStrokeWidth(1.9f * density);
+        canvas.drawPath(p, markPaint);
+    }
+
+    /** 有复习但那天没打卡：空心小圈，灰但看得清，跟勾同轴，扫一眼就能和勾区分开 */
+    private void drawOpenMark(Canvas canvas, float cx, float cy, boolean dim) {
+        markPaint.setColor(colorText);
+        markPaint.setAlpha(dim ? 90 : 215);
+        markPaint.setStrokeWidth(1.5f * density);
+        canvas.drawCircle(cx, cy, 3f * density, markPaint);
     }
 
     @Override

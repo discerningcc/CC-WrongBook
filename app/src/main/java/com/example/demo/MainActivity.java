@@ -439,10 +439,15 @@ public class MainActivity extends AppCompatActivity {
         chip.setVisibility(visible ? View.GONE : View.VISIBLE);
     }
 
-    /** 把今天摆回视口（未来仍能继续往右滑，过去往左滑） */
+    /** 把今天摆回视口（未来仍能继续往右滑，过去往左滑），顺手选中今天，回来就能看到当天的构成 */
     private void scrollToToday() {
         HorizontalScrollView scroll = findViewById(R.id.due_chart_scroll);
         if (scroll == null) return;
+        if (chartTimeline != null && chartTodayIndex >= 0 && chartTodayIndex < chartTimeline.length) {
+            chartSelected = chartTodayIndex;
+            chart.setSelected(chartSelected);
+            showChartTip();
+        }
         scroll.smoothScrollTo(todayScrollX(scroll), 0);
     }
 

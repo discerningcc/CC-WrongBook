@@ -418,8 +418,11 @@ public class ReviewHistoryActivity extends AppCompatActivity {
                     : expandedDays.contains(dayKey);
             if (dayKey.equals(autoOpenDay)) open = true;
             // 今天这一组立即建（进来第一眼就看它），其余展开的日期排到首帧之后逐帧补
-            boolean deferBuild = open && day != today;
-            addDayGroup(header, day, recent, bucket.size(), open, bucket, deferBuild);
+            boolean deferCards = open && day != today;
+            // 更早的、默认折叠的日期组连标题行也一起延后：上百个标题行同样会挤在首帧里
+            // （最近 7 天里被手动收起的那几天不延后，它们位置靠上、用户刚动过）
+            boolean deferHeader = !open && !recent;
+            addDayGroup(header, day, recent, bucket.size(), open, bucket, deferCards, deferHeader);
         }
         pumpDeferredDayBuilds();
 
@@ -748,12 +751,15 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             stickyPin = null;
         }
         int scrollY = scroll.getScrollY();
+        // 吸顶条比日期头矮：日期头顶进吸顶条盖住的那一段，这一行其实已经看不见了。
+        // 若等它整个滚出去再切，这期间屏幕顶上会少一个日期（那天像凭空消失）。
+        int stickyH = stickyBar.getHeight() > 0 ? stickyBar.getHeight() : dp(28);
         String text = null;
         View anchor = null;
         for (int i = 0; i < stickyAnchors.size(); i++) {
             View a = stickyAnchors.get(i);
             int top = topInContainer(a);
-            if (top + a.getHeight() <= scrollY) {
+            if (scrollY > 0 && top < scrollY + stickyH) {
                 text = stickyTexts.get(i);
                 anchor = a;
             } else {
@@ -809,10 +815,26 @@ public class ReviewHistoryActivity extends AppCompatActivity {
      * 卡片在这一天第一次展开时才建，收起再展开直接复用。
      */
     private void addDayGroup(String header, long day, boolean recent, int count,
-                             boolean open, List<ReviewSession> sessions, boolean deferBuild) {
-        String dayKey = String.valueOf(day);
+                             boolean open, List<ReviewSession> sessions,
+                             boolean deferCards, boolean deferHeader) {
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
+        // 先把位置占住：日期顺序、footer 的位置都不受影响，即使里面还没建内容
+        container.addView(holder);
+        if (deferHeader) {
+            // 更早的折叠日期组：连标题行也排到首帧之后，首帧只负责最近 7 天和「进行中」
+            deferredDayBuilds.add(() ->
+                    buildDayGroupInto(holder, header, day, recent, count, open, sessions, deferCards));
+            return;
+        }
+        buildDayGroupInto(holder, header, day, recent, count, open, sessions, deferCards);
+    }
+
+    /** 把一天的标题行（以及需要立即建的卡片）挂到已经占好位的 holder 上 */
+    private void buildDayGroupInto(LinearLayout holder, String header, long day, boolean recent,
+                                   int count, boolean open, List<ReviewSession> sessions,
+                                   boolean deferCards) {
+        String dayKey = String.valueOf(day);
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -864,8 +886,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             }
         };
         if (open) {
-            if (deferBuild) {
-                // 首帧先不要它：只把「展开后要建卡」这件事排进队列，等首帧画完再一天一帧补
+            if (deferCards) {
+                // 首帧先不要它：只把「展开后要建卡」这件事排进队列，等首帧画完再逐帧补
                 deferredDayBuilds.add(build);
             } else {
                 build.run();
@@ -891,25 +913,28 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         holder.addView(head, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
         holder.addView(body);
-        container.addView(holder);
         // 日期头参与吸顶
         stickyAnchors.add(head);
         stickyTexts.add(header);
     }
 
     /**
-     * 分帧补建：队列里一天建一次，建完等下一帧再来。
-     * 首帧只需今天那一组，其余日期在接下来的几帧里陆续补上，不会一口气占满主线程。
+     * 分帧补建：首帧只负责今天那一组，其余排在队列里逐帧补上，不一口气占满主线程。
+     * 每帧给一个时间预算：折叠组的标题行很轻，一帧能连建好几个；展开组的卡片重，
+     * 建完一天就已超预算，自然回到「一天一帧」。
      */
     private void pumpDeferredDayBuilds() {
         if (deferredDayBuilds.isEmpty()) {
             container.post(this::updateStickyHeader);
             return;
         }
-        Runnable build = deferredDayBuilds.remove(0);
         container.postOnAnimation(() -> {
             if (isFinishing() || isDestroyed()) return;
-            build.run();
+            long deadline = System.nanoTime() + 4_000_000L;   // 每帧最多花 4ms 建组
+            while (!deferredDayBuilds.isEmpty()) {
+                deferredDayBuilds.remove(0).run();
+                if (System.nanoTime() >= deadline) break;
+            }
             container.post(this::updateStickyHeader);
             pumpDeferredDayBuilds();
         });

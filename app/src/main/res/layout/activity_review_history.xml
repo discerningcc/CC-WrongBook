@@ -67,6 +67,15 @@
                 android:background="@drawable/bg_filter_fade"
                 android:visibility="gone" />
 
+            <!-- 左缘渐隐：往右滑过之后再出现的，用来收掉左边被切开的半枚胶囊 -->
+            <View
+                android:id="@+id/history_filter_fade_left"
+                android:layout_width="32dp"
+                android:layout_height="36dp"
+                android:layout_gravity="left|center_vertical"
+                android:background="@drawable/bg_filter_fade_left"
+                android:visibility="gone" />
+
         </FrameLayout>
 
         <LinearLayout

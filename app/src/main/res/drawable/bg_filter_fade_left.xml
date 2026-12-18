@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 横滑胶囊行左缘渐隐：往右滑过之后，左边那枚被切开的胶囊会「化掉」，与右缘用同一套观感。
+     起止色跟 @color/page_bg(#F0F2F5) 保持一致，改底色时这里要同步 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:startColor="#F0F2F5"
+        android:centerColor="#B3F0F2F5"
+        android:endColor="#00F0F2F5" />
+</shape>

@@ -82,21 +82,48 @@
             android:paddingVertical="6dp"/>
     </HorizontalScrollView>
 
-    <!-- 等级筛选胶囊：全部 / S A B C D E（带各等级数量） -->
-    <HorizontalScrollView
+    <!-- 等级筛选胶囊：全部 / S A B C D E（带各等级数量）
+         外面套一层 FrameLayout 只为放右缘渐隐：窄屏这一排一定滑不到头，
+         没有渐隐时最后一枚胶囊会被屏幕边缘硬切一半，看着像坏了 -->
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none"
-        android:paddingHorizontal="12dp"
-        android:clipToPadding="false">
+        android:layout_height="wrap_content">
 
-        <LinearLayout
-            android:id="@+id/chip_row_level"
-            android:layout_width="wrap_content"
+        <HorizontalScrollView
+            android:id="@+id/chip_level_scroll"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingVertical="2dp"/>
-    </HorizontalScrollView>
+            android:scrollbars="none"
+            android:paddingHorizontal="12dp"
+            android:clipToPadding="false">
+
+            <LinearLayout
+                android:id="@+id/chip_row_level"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp"/>
+        </HorizontalScrollView>
+
+        <!-- 高度写死成胶囊行高（略高于 32dp 的胶囊，别露出上下白边），不能用 match_parent。
+             左右各一条：右侧表示「后面还有」，左侧表示「前面已滑过头」 -->
+        <View
+            android:id="@+id/chip_level_fade"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="right|center_vertical"
+            android:background="@drawable/bg_filter_fade"
+            android:visibility="gone" />
+
+        <View
+            android:id="@+id/chip_level_fade_left"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="left|center_vertical"
+            android:background="@drawable/bg_filter_fade_left"
+            android:visibility="gone" />
+
+    </FrameLayout>
 
     <!-- 统计条 -->
     <TextView

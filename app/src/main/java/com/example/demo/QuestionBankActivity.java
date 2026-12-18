@@ -19,6 +19,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.ImageView;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.SearchView;
@@ -222,6 +223,7 @@ public class QuestionBankActivity extends AppCompatActivity {
 
         buildChips(findViewById(R.id.chip_row));
         buildLevelChips(findViewById(R.id.chip_row_level));
+        wireLevelChipFade();
 
         // 标题栏：点击进入题库管理
         findViewById(R.id.tv_bank_title).setOnClickListener(v ->
@@ -428,6 +430,32 @@ public class QuestionBankActivity extends AppCompatActivity {
             boolean excluded = ListFilter.isLevelExcluded(levelState, i);
             chip.setText(excluded ? ListFilter.levelLabel(LEVEL_LABELS[i], ListFilter.EXCLUDE)
                     : LEVEL_LABELS[i] + " " + level[i]);
+        }
+        // 数量从一位数变成两三位后整排会变长，渐隐要不要亮要跟着重算
+        HorizontalScrollView sv = findViewById(R.id.chip_level_scroll);
+        if (sv != null) sv.post(this::updateLevelChipFade);
+    }
+
+    /** 等级胶囊右缘渐隐：右侧还有胶囊没露出来才显示，滑到最右收掉（与复习记录筛选条同一套口径） */
+    private void wireLevelChipFade() {
+        HorizontalScrollView sv = findViewById(R.id.chip_level_scroll);
+        if (sv == null) return;
+        sv.setOnScrollChangeListener((v, sx, sy, osx, osy) -> updateLevelChipFade());
+        sv.post(this::updateLevelChipFade);
+    }
+
+    private void updateLevelChipFade() {
+        View fade = findViewById(R.id.chip_level_fade);
+        View fadeLeft = findViewById(R.id.chip_level_fade_left);
+        HorizontalScrollView sv = findViewById(R.id.chip_level_scroll);
+        if (sv == null || sv.getChildCount() == 0) return;
+        int max = Math.max(0, sv.getChildAt(0).getWidth() - sv.getWidth());
+        int x = sv.getScrollX();
+        if (fade != null) {
+            fade.setVisibility(max > dp(4) && x < max - dp(4) ? View.VISIBLE : View.GONE);
+        }
+        if (fadeLeft != null) {
+            fadeLeft.setVisibility(x > dp(4) ? View.VISIBLE : View.GONE);
         }
     }
 

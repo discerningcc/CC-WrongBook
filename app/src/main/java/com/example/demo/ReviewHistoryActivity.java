@@ -630,17 +630,20 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         styleFilterChips();
     }
 
-    /** 横滑区右侧还有胶囊没露出来就显示渐隐，滑到头就收掉 */
+    /** 横滑区两侧渐隐：右边还有胶囊没露出来就显示右缘，滑过之后左边那枚被切开的用左缘收掉 */
     private void updateFilterFade() {
-        if (filterFade == null) return;
         HorizontalScrollView sv = findViewById(R.id.history_filter_scroll);
+        View fadeLeft = findViewById(R.id.history_filter_fade_left);
         if (sv == null || sv.getChildCount() == 0) {
-            filterFade.setVisibility(View.GONE);
+            if (filterFade != null) filterFade.setVisibility(View.GONE);
+            if (fadeLeft != null) fadeLeft.setVisibility(View.GONE);
             return;
         }
         int max = Math.max(0, sv.getChildAt(0).getWidth() - sv.getWidth());
-        boolean more = max > dp(4) && sv.getScrollX() < max - dp(4);
-        filterFade.setVisibility(more ? View.VISIBLE : View.GONE);
+        int x = sv.getScrollX();
+        boolean more = max > dp(4) && x < max - dp(4);
+        if (filterFade != null) filterFade.setVisibility(more ? View.VISIBLE : View.GONE);
+        if (fadeLeft != null) fadeLeft.setVisibility(x > dp(4) ? View.VISIBLE : View.GONE);
     }
 
     /** 是否压着筛选：结果、状态、超时任一不是默认值 */

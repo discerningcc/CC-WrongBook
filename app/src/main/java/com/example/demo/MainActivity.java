@@ -2,8 +2,10 @@ package com.example.demo;
 
 import android.app.Dialog;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
+import android.view.TouchDelegate;
 import android.view.View;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -150,6 +152,26 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.iv_checkin_calendar).setOnClickListener(v ->
                 startActivity(new Intent(this, CheckinCalendarActivity.class))
         );
+
+        // 两枚图标视觉仍 32dp，只把可点范围放宽到 40dp，避免手机上手点不中
+        expandHitArea(findViewById(R.id.ic_setting), 40);
+    }
+
+    /** 把可点区域扩到 targetDp 见方，视觉与布局尺寸都不动（仅触摸判定外扩） */
+    private void expandHitArea(View target, int targetDp) {
+        if (target == null || !(target.getParent() instanceof View)) return;
+        View parent = (View) target.getParent();
+        float density = getResources().getDisplayMetrics().density;
+        int targetPx = Math.round(targetDp * density);
+        parent.post(() -> {
+            Rect r = new Rect();
+            target.getHitRect(r);
+            if (r.width() <= 0 || r.height() <= 0) return;   // 不可见/未测量时跳过
+            int dx = Math.max(0, (targetPx - r.width()) / 2);
+            int dy = Math.max(0, (targetPx - r.height()) / 2);
+            r.inset(-dx, -dy);
+            parent.setTouchDelegate(new TouchDelegate(r, target));
+        });
     }
 
     private void refreshHome() {
@@ -403,6 +425,8 @@ public class MainActivity extends AppCompatActivity {
         boolean naturalOn = QuestionStorage.isNaturalDayEnabled(this);
         boolean checkinOn = QuestionStorage.isCheckinEnabled(this);
         row.setVisibility(View.VISIBLE);
+        // 行可见后才有真实坐标，此时再把日历图标的热区放宽到 40dp
+        expandHitArea(findViewById(R.id.iv_checkin_calendar), 40);
 
         if (!naturalOn || !checkinOn) {
             // 保留 weight 占位槽，日历图标仍靠右端；左侧以品牌名占位避免空白突兀

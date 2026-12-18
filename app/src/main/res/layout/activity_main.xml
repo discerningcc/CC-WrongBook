@@ -39,9 +39,8 @@
 
                     <TextView
                         android:id="@+id/tv_current_bank"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
                         android:foreground="?attr/selectableItemBackground"
@@ -50,6 +49,12 @@
                         android:textSize="@dimen/text_size_emphasis"
                         android:textStyle="bold"
                         android:textColor="@color/detail_primary" />
+
+                    <!-- 占位：题库标题按文字宽度吃点击，齿轮仍靠右 -->
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
 
                     <ImageView
                         android:id="@+id/ic_setting"
@@ -65,7 +70,7 @@
 
                 <TextView
                     android:id="@+id/tv_today_main"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:clickable="true"
@@ -80,7 +85,7 @@
 
                 <TextView
                     android:id="@+id/tv_today_sub"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:clickable="true"
@@ -113,7 +118,7 @@
 
                     <TextView
                         android:id="@+id/tv_due_title"
-                        android:layout_width="match_parent"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:paddingTop="4dp"
                         android:paddingBottom="4dp"
@@ -153,15 +158,20 @@
 
                     <TextView
                         android:id="@+id/tv_checkin"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
                         android:foreground="?attr/selectableItemBackground"
                         android:padding="6dp"
                         android:textSize="@dimen/text_size_caption"
                         android:textColor="@color/text_secondary" />
+
+                    <!-- 占位：打卡文案按文字宽度吃点击，日历图标仍靠右 -->
+                    <Space
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
 
                     <ImageView
                         android:id="@+id/iv_checkin_calendar"
@@ -325,8 +335,9 @@
         <!-- 数据备份提示：题库非空、且超 30 天未备份/长期没备份过时才出现 -->
         <TextView
             android:id="@+id/tv_backup_hint"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="start"
             android:layout_marginTop="4dp"
             android:clickable="true"
             android:focusable="true"

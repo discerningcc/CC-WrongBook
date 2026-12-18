@@ -38,4 +38,17 @@ public final class TodayBreakdownUtil {
         if (left == 0) return DUE_TODAY;
         return NONE;       // 逾期与未到期都不进今柱
     }
+
+    /**
+     * 今柱提示条的尾巴：待复习为 0 时并进第一行收短（主页副标题已经写着 0 道，不必铺开四个 0）；
+     * 不为 0 时另起一行完整列出四类，避免长句在屏宽里被折断成乱糟糟的两行。
+     */
+    public static String tipTail(int total, int dueToday, int addedToday, int notPassedToday, int overdue) {
+        if (total <= 0) return " · 当前待复习 0";
+        return "\n当前待复习 " + total
+                + "（到期 " + dueToday
+                + " · 添加 " + addedToday
+                + " · 未过 " + notPassedToday
+                + " · 逾期 " + overdue + "）";
+    }
 }

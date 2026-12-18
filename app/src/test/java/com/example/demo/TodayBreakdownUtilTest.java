@@ -52,4 +52,20 @@ public class TodayBreakdownUtilTest {
     public void kindCountMatchesThreeCategories() {
         assertEquals(3, TodayBreakdownUtil.KIND_COUNT);
     }
+
+    @Test
+    public void tipTail_zeroPendingStaysOnFirstLine() {
+        String tail = TodayBreakdownUtil.tipTail(0, 0, 0, 0, 0);
+        assertEquals(" · 当前待复习 0", tail);
+        assertEquals(-1, tail.indexOf('\n'));
+    }
+
+    @Test
+    public void tipTail_pendingStartsSecondLineWithBreakdown() {
+        String tail = TodayBreakdownUtil.tipTail(9, 2, 3, 1, 3);
+        assertEquals("\n当前待复习 9（到期 2 · 添加 3 · 未过 1 · 逾期 3）", tail);
+        assertEquals(0, tail.indexOf('\n'));
+        // 四类相加 = 待复习总数，文案里的数要自洽
+        assertEquals(9, 2 + 3 + 1 + 3);
+    }
 }

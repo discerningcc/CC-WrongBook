@@ -525,15 +525,13 @@ public class MainActivity extends AppCompatActivity {
             int overdue = Math.max(0, total - kinds[TodayBreakdownUtil.DUE_TODAY]
                     - kinds[TodayBreakdownUtil.ADDED_TODAY]
                     - kinds[TodayBreakdownUtil.NOT_PASSED_TODAY]);
-            // 待复习为 0 时不再罗列四个 0，尾巴收短，一行放得下
-            String tail = (total <= 0)
-                    ? " · 当前待复习 0"
-                    : " · 当前待复习 " + total
-                    + "（到期 " + kinds[TodayBreakdownUtil.DUE_TODAY]
-                    + " · 添加 " + kinds[TodayBreakdownUtil.ADDED_TODAY]
-                    + " · 未过 " + kinds[TodayBreakdownUtil.NOT_PASSED_TODAY]
-                    + " · 逾期 " + overdue + "）";
-            chartTip.setText(pastTipText(day, cal, date) + tail);
+            // 待复习为 0 时并进第一行收短；不为 0 时另起一行完整列四类，免得长句折成乱糟糟的两行
+            chartTip.setText(pastTipText(day, cal, date)
+                    + TodayBreakdownUtil.tipTail(total,
+                    kinds[TodayBreakdownUtil.DUE_TODAY],
+                    kinds[TodayBreakdownUtil.ADDED_TODAY],
+                    kinds[TodayBreakdownUtil.NOT_PASSED_TODAY],
+                    overdue));
             chartTip.setVisibility(View.VISIBLE);
             return;
         }

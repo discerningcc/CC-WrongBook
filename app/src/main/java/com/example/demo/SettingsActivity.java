@@ -43,6 +43,11 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_CHECKIN_DELETE = "checkin_delete_enabled";
     /** 主页柱图显示模式：0 = 未来 7 天到期（默认），1 = 过去 7 天复习量 */
     public static final String KEY_DUE_CHART_MODE = "due_chart_mode";
+    /** 主页柱图窗口天数：7（默认）/ 14 / 30，超出屏幕宽度时可横向滑动 */
+    public static final String KEY_CHART_DAYS = "chart_days";
+    public static final int DEFAULT_CHART_DAYS = 7;
+    public static final int CHART_DAYS_WIDE = 14;
+    public static final int CHART_DAYS_FULL = 30;
     /** 复习节奏：0 = 连续答对优先（默认），1 = 等级优先（旧版节奏），见 {@link ReviewSchedule} */
     public static final String KEY_SCHEDULE_MODE = "schedule_mode";
     /** 导入画质：0 标准 / 1 高清（默认）/ 2 原图，见 {@link ImageQuality} */
@@ -134,6 +139,22 @@ public class SettingsActivity extends AppCompatActivity {
     public static void setDueChartMode(android.content.Context context, int mode) {
         context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
                 .edit().putInt(KEY_DUE_CHART_MODE, mode).apply();
+    }
+
+    /** 主页柱图显示天数：7 / 14 / 30 三档，默认 7；超出后横向滑动查看 */
+    public static int getChartDays(android.content.Context context) {
+        return normalizeChartDays(context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getInt(KEY_CHART_DAYS, DEFAULT_CHART_DAYS));
+    }
+
+    public static void setChartDays(android.content.Context context, int days) {
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putInt(KEY_CHART_DAYS, normalizeChartDays(days)).apply();
+    }
+
+    /** 只认 7 / 14 / 30，脏值一律回落到 7 天，避免柱图宽度算出负数 */
+    public static int normalizeChartDays(int days) {
+        return (days == CHART_DAYS_WIDE || days == CHART_DAYS_FULL) ? days : DEFAULT_CHART_DAYS;
     }
 
     /** 主页备份提示开关 */

@@ -767,7 +767,7 @@ public class QuestionStorage {
                 continue;
             }
             // 未来格本来就还没到期，不能拿 isDue 过滤，否则 1..6 格会被清空
-            int bucket = DueBucketUtil.bucketOf(interval, daysSince, false);
+            int bucket = DueBucketUtil.bucketOf(interval, daysSince, false, size);
             if (bucket > 0 && bucket < size) buckets[bucket]++;
         }
         return buckets;

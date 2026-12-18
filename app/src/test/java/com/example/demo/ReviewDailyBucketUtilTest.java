@@ -193,4 +193,39 @@ public class ReviewDailyBucketUtilTest {
     public void nullEntriesGiveEmptyBuckets() {
         assertArrayEquals(new int[7], ReviewDailyBucketUtil.buckets(null, TODAY));
     }
+
+    /** 窗口拉长到 14 / 30 天：更早的记录要出现在对应格，最右仍是今天 */
+    @Test
+    public void longerWindowKeepsOlderDays() {
+        List<ReviewDailyBucketUtil.Entry> list = new ArrayList<>();
+        list.add(entry(TODAY, "q0", ReviewSession.RESULT_KNOW));
+        list.add(entry(TODAY - 6, "q6", ReviewSession.RESULT_KNOW));
+        list.add(entry(TODAY - 7, "q7", ReviewSession.RESULT_KNOW));
+        list.add(entry(TODAY - 13, "q13", ReviewSession.RESULT_KNOW));
+        list.add(entry(TODAY - 14, "q14", ReviewSession.RESULT_KNOW));
+
+        int[] wide = ReviewDailyBucketUtil.buckets(list, TODAY, 14);
+        assertEquals(14, wide.length);
+        assertEquals(1, wide[13]);   // 今天
+        assertEquals(1, wide[7]);    // 7 天前
+        assertEquals(1, wide[0]);    // 13 天前，正好在最左
+        int sum = 0;
+        for (int c : wide) sum += c;
+        assertEquals(4, sum);        // 14 天前那条已在窗口外
+
+        int[] full = ReviewDailyBucketUtil.buckets(list, TODAY, 30);
+        assertEquals(30, full.length);
+        assertEquals(1, full[16]);   // 13 天前
+        assertEquals(1, full[29]);   // 今天
+        assertEquals(1, full[23]);   // 6 天前
+    }
+
+    /** 窗口天数传 0 / 负数也不炸，至少留一格给今天 */
+    @Test
+    public void windowDaysIsClampedToOne() {
+        List<ReviewDailyBucketUtil.Entry> list = new ArrayList<>();
+        list.add(entry(TODAY, "q1", ReviewSession.RESULT_KNOW));
+        assertArrayEquals(new int[]{1}, ReviewDailyBucketUtil.buckets(list, TODAY, 0));
+        assertArrayEquals(new int[]{1}, ReviewDailyBucketUtil.buckets(list, TODAY, -5));
+    }
 }

@@ -50,6 +50,25 @@ public class DueBucketUtilTest {
         assertEquals(-1, DueBucketUtil.bucketOf(1, 3, true));
     }
 
+    /** 窗口拉到 14 / 30 天：原来落在窗口外的第 8~29 天要能进格，天数本身仍不进未来格 */
+    @Test
+    public void bucketOf_customWindow() {
+        assertEquals(7, DueBucketUtil.bucketOf(7, 0, false, 14));    // 7 天窗口外，14 天里是第 7 格
+        assertEquals(13, DueBucketUtil.bucketOf(30, 17, false, 14)); // 第 13 天到期
+        assertEquals(-1, DueBucketUtil.bucketOf(30, 17, false, 7));  // 同一题在 7 天窗口里不可见
+        assertEquals(29, DueBucketUtil.bucketOf(30, 1, false, 30));
+        assertEquals(-1, DueBucketUtil.bucketOf(30, 0, false, 30));  // 第 30 天到期，30 格窗口也装不下
+        assertEquals(-1, DueBucketUtil.bucketOf(1, 1, false, 30));   // 今天到期仍归今柱
+        assertEquals(-1, DueBucketUtil.bucketOf(1, 0, true, 30));    // 斩题不进任何格
+    }
+
+    /** 窗口传脏值时不崩：小于 2 收成 2，保证至少能判断「今天 / 明天」 */
+    @Test
+    public void bucketOf_windowIsClamped() {
+        assertEquals(1, DueBucketUtil.bucketOf(1, 0, false, 1));
+        assertEquals(-1, DueBucketUtil.bucketOf(3, 0, false, 0));
+    }
+
     @Test
     public void heightFraction_sqrtAndCaps() {
         assertEquals(0f, DueBucketUtil.heightFraction(0, 157), 0.0001f);

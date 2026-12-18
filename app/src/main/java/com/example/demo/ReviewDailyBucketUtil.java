@@ -62,15 +62,24 @@ public final class ReviewDailyBucketUtil {
      * 窗口外的记录、未作答、跳过、斩题都不进柱。
      */
     public static int[] buckets(List<Entry> entries, long todayDay) {
-        int[] out = new int[BUCKET_COUNT];
+        return buckets(entries, todayDay, BUCKET_COUNT);
+    }
+
+    /**
+     * 过去 days 天（含今天）每天复习过的不同题数；下标 days-1 = 今天，下标 0 = days-1 天前。
+     * 窗口外的记录、未作答、跳过、斩题都不进柱。
+     */
+    public static int[] buckets(List<Entry> entries, long todayDay, int days) {
+        int size = days < 1 ? 1 : days;
+        int[] out = new int[size];
         if (entries == null) return out;
         Set<String> seen = new HashSet<>();
         for (Entry e : entries) {
             if (e == null || e.questionId == null || !countsAsReview(e.result)) continue;
             long back = todayDay - e.day;
-            if (back < 0 || back >= BUCKET_COUNT) continue;
+            if (back < 0 || back >= size) continue;
             if (!seen.add(e.day + "|" + e.questionId)) continue;
-            out[BUCKET_COUNT - 1 - (int) back]++;
+            out[size - 1 - (int) back]++;
         }
         return out;
     }

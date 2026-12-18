@@ -130,12 +130,22 @@
                         android:textSize="@dimen/text_size_caption"
                         android:textColor="@color/text_secondary" />
 
-                    <com.example.demo.DueChartView
-                        android:id="@+id/due_chart"
+                    <!-- 天数档位 7/14/30 可切换：一屏放得下就均分，放不下就在这条里横滑 -->
+                    <HorizontalScrollView
+                        android:id="@+id/due_chart_scroll"
                         android:layout_width="match_parent"
                         android:layout_height="@dimen/home_chart_height"
                         android:layout_marginTop="4dp"
-                        android:contentDescription="未来 7 天到期分布" />
+                        android:fillViewport="true"
+                        android:scrollbars="none"
+                        android:overScrollMode="never">
+
+                        <com.example.demo.DueChartView
+                            android:id="@+id/due_chart"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:contentDescription="未来 7 天到期分布" />
+                    </HorizontalScrollView>
 
                     <TextView
                         android:id="@+id/tv_chart_tip"

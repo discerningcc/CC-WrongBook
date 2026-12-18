@@ -18,11 +18,20 @@ public final class DueBucketUtil {
      * 今天到期的题由 TodayBreakdownUtil 决定上不上柱，这里一律返回 -1。
      */
     public static int bucketOf(int intervalDays, long daysSince, boolean excluded) {
+        return bucketOf(intervalDays, daysSince, excluded, BUCKET_COUNT);
+    }
+
+    /**
+     * 同上，但可指定窗口长度：柱图能显示 7 / 14 / 30 天时，
+     * 「第 N 天到期」的落格判定要跟着窗口走，否则选 14 天也只有前 6 格有数。
+     */
+    public static int bucketOf(int intervalDays, long daysSince, boolean excluded, int window) {
+        int size = window < 2 ? 2 : window;
         if (excluded) return -1;
         if (intervalDays <= 0) return -1;   // E 级恒今天，交给 TodayBreakdownUtil
         long left = intervalDays - daysSince;
         if (left <= 0) return -1;           // 今天到期或逾期，都不在未来格里
-        if (left >= BUCKET_COUNT) return -1;
+        if (left >= size) return -1;
         return (int) left;
     }
 

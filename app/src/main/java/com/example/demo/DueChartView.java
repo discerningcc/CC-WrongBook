@@ -22,6 +22,10 @@ public class DueChartView extends View {
     }
 
     private static final int COUNT = DueBucketUtil.BUCKET_COUNT;
+    /** 一格的最小宽度：内容比这更宽就横向滑动，够宽就均分整行（平板 7 天仍是均分） */
+    private static final float MIN_CELL_DP = 56f;
+    /** 手指移动超过这个距离就不算「点格」，交给外面的 HorizontalScrollView 滚 */
+    private final int touchSlop;
 
     private final float density;
     private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -35,9 +39,14 @@ public class DueChartView extends View {
     private final int colorZero;
     private final int colorText;
 
-    private final int[] counts = new int[COUNT];
-    private final String[] labels = new String[COUNT];
+    /** 显示天数：7 / 14 / 30，柱子个数跟着变，宽度不够就滚动 */
+    private int days = COUNT;
+    private int[] counts = new int[COUNT];
+    private String[] labels = new String[COUNT];
     private int selected = -1;
+    private float downX;
+    private float downY;
+    private boolean moved;
     /** 「今天」所在的格子：未来视图是第 0 格，过去视图是最右格；这一格默认用主色高亮 */
     private int todayIndex = 0;
     private OnBucketSelectedListener listener;
@@ -55,6 +64,7 @@ public class DueChartView extends View {
     public DueChartView(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         density = getResources().getDisplayMetrics().density;
+        touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         colorPrimary = context.getColor(R.color.home_primary);
         colorBar = context.getColor(R.color.home_chart_bar);
         colorZero = context.getColor(R.color.divider);
@@ -73,8 +83,26 @@ public class DueChartView extends View {
         setFocusable(true);
     }
 
+    /** 换天数档位：柱数变了要重新测量（宽度不够就比屏幕宽，交给外层横向滚动） */
+    public void setDays(int d) {
+        int next = d < 1 ? 1 : d;
+        if (next == days) return;
+        days = next;
+        if (counts.length < days) counts = new int[days];
+        if (labels.length < days) labels = new String[days];
+        if (selected >= days) selected = -1;
+        if (todayIndex >= days) todayIndex = 0;
+        requestLayout();
+        updateContentDescription();
+        invalidate();
+    }
+
+    public int getDays() {
+        return days;
+    }
+
     public void setData(int[] data) {
-        for (int i = 0; i < COUNT; i++) {
+        for (int i = 0; i < days; i++) {
             counts[i] = (data != null && i < data.length) ? Math.max(0, data[i]) : 0;
         }
         updateContentDescription();
@@ -83,7 +111,7 @@ public class DueChartView extends View {
 
     public void setLabels(String[] source) {
         if (source != null) {
-            for (int i = 0; i < COUNT && i < source.length; i++) {
+            for (int i = 0; i < days && i < source.length; i++) {
                 labels[i] = source[i];
             }
         }
@@ -92,7 +120,7 @@ public class DueChartView extends View {
     }
 
     public void setSelected(int index) {
-        selected = (index >= 0 && index < COUNT) ? index : -1;
+        selected = (index >= 0 && index < days) ? index : -1;
         invalidate();
     }
 
@@ -101,7 +129,7 @@ public class DueChartView extends View {
      * 这一格默认用主色高亮，与是否被点击无关，等价于原来写死的第 0 格。
      */
     public void setTodayIndex(int index) {
-        todayIndex = (index >= 0 && index < COUNT) ? index : 0;
+        todayIndex = (index >= 0 && index < days) ? index : 0;
         invalidate();
     }
 
@@ -110,7 +138,7 @@ public class DueChartView extends View {
     }
 
     public int countAt(int index) {
-        return (index >= 0 && index < COUNT) ? counts[index] : 0;
+        return (index >= 0 && index < days) ? counts[index] : 0;
     }
 
     public void setOnBucketSelectedListener(OnBucketSelectedListener l) {
@@ -123,15 +151,31 @@ public class DueChartView extends View {
         updateContentDescription();
     }
 
-    /** 整块给一句描述，否则读屏只念到一个空 View */
+    /** 整块给一句描述，否则读屏只念到一个空 View；天数多时只报概要，逐格念会读不完 */
     private void updateContentDescription() {
         StringBuilder sb = new StringBuilder(contentPrefix);
-        for (int i = 0; i < COUNT; i++) {
-            if (i > 0) sb.append('，');
-            sb.append(labels[i] == null ? "" : labels[i])
-                    .append(' ').append(counts[i]).append(" 道");
+        if (days <= COUNT) {
+            for (int i = 0; i < days; i++) {
+                if (i > 0) sb.append('，');
+                sb.append(labels[i] == null ? "" : labels[i])
+                        .append(' ').append(counts[i]).append(" 道");
+            }
+        } else {
+            int total = 0;
+            for (int i = 0; i < days; i++) total += counts[i];
+            sb.append("共 ").append(days).append(" 天，合计 ").append(total).append(" 道");
         }
         setContentDescription(sb.toString());
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int height = resolveSize(getSuggestedMinimumHeight(), heightMeasureSpec);
+        // 宽度只认「每格至少 MIN_CELL_DP」算出来的需求，不吃父级的 AT_MOST：
+        // 否则 30 天会被压进一屏、格子挤成一条线。比一屏窄时外层 HorizontalScrollView
+        // 的 fillViewport 会把我们拉到整屏宽，那时格子自动均分（平板 7 天就是这样）。
+        int width = Math.max(1, Math.round(days * MIN_CELL_DP * density));
+        setMeasuredDimension(width, height);
     }
 
     @Override
@@ -141,7 +185,7 @@ public class DueChartView extends View {
         int height = getHeight();
         if (width <= 0 || height <= 0) return;
 
-        float cell = width / (float) COUNT;
+        float cell = width / (float) days;
         float labelBaseline = height - 3f * density;          // 底部标签基线
         float chartBottom = height - 19f * density;           // 柱子底线
         float countLift = 18f * density;                      // 顶部数字预留高度
@@ -152,9 +196,9 @@ public class DueChartView extends View {
         float zeroWidth = cell * 0.22f;
 
         int max = 0;
-        for (int i = 0; i < COUNT; i++) max = Math.max(max, counts[i]);
+        for (int i = 0; i < days; i++) max = Math.max(max, counts[i]);
 
-        for (int i = 0; i < COUNT; i++) {
+        for (int i = 0; i < days; i++) {
             float cx = cell * (i + 0.5f);
             float left = cx - barWidth / 2f;
             float right = cx + barWidth / 2f;
@@ -197,12 +241,27 @@ public class DueChartView extends View {
         if (!isEnabled()) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                downX = event.getX();
+                downY = event.getY();
+                moved = false;
                 return true;
+            case MotionEvent.ACTION_MOVE:
+                // 手指挪动超过 slop 就认定是滑动：等会儿抬手不要再顺手选中一格弹提示
+                if (Math.abs(event.getX() - downX) > touchSlop
+                        || Math.abs(event.getY() - downY) > touchSlop) {
+                    moved = true;
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                moved = false;
+                return super.onTouchEvent(event);
             case MotionEvent.ACTION_UP: {
+                boolean dragged = moved;
+                moved = false;
                 int width = getWidth();
-                if (width > 0) {
-                    int idx = (int) (event.getX() / (width / (float) COUNT));
-                    if (idx >= 0 && idx < COUNT && event.getX() >= 0) {
+                if (!dragged && width > 0) {
+                    int idx = (int) (event.getX() / (width / (float) days));
+                    if (idx >= 0 && idx < days && event.getX() >= 0) {
                         selected = (selected == idx) ? -1 : idx;
                         invalidate();
                         performClick();
@@ -210,7 +269,7 @@ public class DueChartView extends View {
                         return true;
                     }
                 }
-                performClick();
+                if (!dragged) performClick();
                 return true;
             }
             default:

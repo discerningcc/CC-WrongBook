@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 筛选条右缘渐隐：从透明渐到页面底色，提示后面还有胶囊。
+     中段就压到七成不透明，被切开的胶囊早一点「化掉」，不会只剩半个白底杵在边上。
      起止色跟 @color/page_bg(#F0F2F5) 保持一致，改底色时这里要同步 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <gradient
         android:angle="0"
         android:startColor="#00F0F2F5"
+        android:centerColor="#B3F0F2F5"
         android:endColor="#F0F2F5" />
 </shape>

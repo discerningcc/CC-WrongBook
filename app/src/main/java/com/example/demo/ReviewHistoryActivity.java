@@ -432,8 +432,13 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         pumpDeferredDayBuilds();
 
         TextView footer = new TextView(this);
-        footer.setText("每个题库最多保留最近 " + SettingsActivity.getHistoryCap(this)
-                + " 条记录，更早的会自动清理 · 点此调整");
+        // 窄屏单行收口：原来那句「更早的会自动清理」会把行折成两行，末行只剩「调整」两个字
+        footer.setText("最多保留最近 " + SettingsActivity.getHistoryCap(this) + " 条记录 · 点此调整");
+        // 强制单行 + 超宽省略：万一以后文案变长也只截尾，不再折出孤字
+        footer.setSingleLine(true);
+        footer.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        footer.setMaxWidth(Math.max(dp(160),
+                getResources().getDisplayMetrics().widthPixels - dp(64)));
         footer.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 getResources().getDimension(R.dimen.text_size_caption));
         footer.setTextColor(getColor(R.color.text_hint));

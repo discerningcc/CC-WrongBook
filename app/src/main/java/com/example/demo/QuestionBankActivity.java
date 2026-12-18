@@ -918,14 +918,16 @@ public class QuestionBankActivity extends AppCompatActivity {
 
         String head = "共 " + allQuestions.size() + " 题 · 待复习 " + due
                 + " · 已斩 " + excluded + " · 收藏 " + favorite;
-        String levels = " · S" + level[0] + " A" + level[1] + " B" + level[2]
+        String levels = "S" + level[0] + " A" + level[1] + " B" + level[2]
                 + " C" + level[3] + " D" + level[4] + " E" + level[5];
         String prefix = (ListFilter.anyCategoryActive(catStates)
                 || ListFilter.anyLevelActive(levelState) || !tokens.isEmpty())
                 ? "显示 " + shown.size() + " / " + allQuestions.size() + " · "
                 : "";
 
-        tvStats.setText(prefix + head + levels);
+        // 固定两行：第一行规模与状态、第二行等级分布。靠自动折行时窄屏会把「E3」这类末项
+        // 单独甩到第二行，看着像漏字，所以直接按语义断行
+        tvStats.setText(prefix + head + "\n" + levels);
     }
 
     private static int levelIndex(String status) {

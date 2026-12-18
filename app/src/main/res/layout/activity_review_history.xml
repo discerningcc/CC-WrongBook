@@ -57,11 +57,12 @@
             </HorizontalScrollView>
 
             <!-- 右缘渐隐：后面还有胶囊没露出来时给个提示。
-                 高度写死成胶囊行高，不能用 match_parent，否则会把外层撑成整屏高 -->
+                 高度写死成胶囊行高（36dp 略高于 34dp 的胶囊，别露出上下两条白边），
+                 不能用 match_parent，否则会把外层撑成整屏高 -->
             <View
                 android:id="@+id/history_filter_fade"
-                android:layout_width="20dp"
-                android:layout_height="34dp"
+                android:layout_width="32dp"
+                android:layout_height="36dp"
                 android:layout_gravity="right|center_vertical"
                 android:background="@drawable/bg_filter_fade"
                 android:visibility="gone" />
@@ -72,6 +73,7 @@
             android:id="@+id/history_filter_fixed"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginLeft="8dp"
             android:orientation="horizontal"
             android:gravity="center_vertical" />
 

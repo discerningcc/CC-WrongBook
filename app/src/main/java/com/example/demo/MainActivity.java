@@ -404,17 +404,20 @@ public class MainActivity extends AppCompatActivity {
             updateTodayChip();
             return;
         }
-        chartTimeline = t;
-        chartTodayIndex = (int) (chartToday() - t.startDay);
         // 位置和选中都按「日期」认：题库、轴长、柱宽任一变都要重算，下标/像素在这里不可信
         String bank = QuestionStorage.getCurrentBankId(this);
         boolean bankChanged = chartAxisBank != null && !chartAxisBank.equals(bank);
         boolean remap = bankChanged || chartAxisStart != t.startDay || chartAxisLength != t.length
                 || chartAxisCells != cells || !Double.isNaN(pendingViewDay);
+        // 必须趁旧轴还在，把「现在看的是哪天」按旧轴记下来：新轴一量，ScrollView 会把 scrollX 夹一下，
+        // 滚动回调随后就会用夹过的像素改写位置，等布局完再取值拿到的已经是别的日子
+        if (remap && Double.isNaN(pendingViewDay)) pendingViewDay = captureViewDay();
         chartAxisStart = t.startDay;
         chartAxisLength = t.length;
         chartAxisCells = cells;
         chartAxisBank = bank;
+        chartTimeline = t;
+        chartTodayIndex = (int) (chartToday() - t.startDay);
         if (bankChanged) {
             // 换了题库就不再沿用上一个库选中的那天：那边有记录，这边可能一条都没有
             chartSelected = -1;
@@ -471,7 +474,11 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    /** 把视口左端摆到锚点日期；锚点落在新轴外（切到更短的题库最常见）就回落到「今天在第 2 格」 */
+    /**
+     * 把视口左端摆到锚点日期。
+     * 锚点落在新轴之外：夹到那一侧的端点——宁可停在那个库能显示的最早/最晚一天，
+     * 也不要把正在看过去的人扔回今天；只有压根没有锚点（首帧、轴刚出现）才用「今天在第 2 格」。
+     */
     private void scrollToViewDay(HorizontalScrollView scroll) {
         if (chart == null || chartTimeline == null) return;
         int len = chartTimeline.length;
@@ -482,18 +489,17 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         viewDayRetry = 0;
-        double cell = chart.getWidth() / (double) len;
+        int chartWidth = chart.getWidth();
+        double cell = chartWidth / (double) len;
         if (cell <= 0) return;
         double target = Double.isNaN(pendingViewDay) ? chartViewDay : pendingViewDay;
+        int idx = ChartAnchorUtil.indexFor(target, chartTimeline.startDay, len, todayAnchorIndex());
         pendingViewDay = Double.NaN;
-        double idx = Double.isNaN(target) ? -1 : target - chartTimeline.startDay;
-        if (idx < 0 || idx > len - 1) idx = todayAnchorIndex();
-        int max = Math.max(0, chart.getWidth() - scroll.getWidth());
-        int x = (int) Math.round(cell * idx);
-        x = Math.max(0, Math.min(max, x));
+        int max = Math.max(0, chartWidth - scroll.getWidth());
+        int x = Math.max(0, Math.min(max, (int) Math.round(cell * idx)));
         scroll.scrollTo(x, 0);
         // 存夹取之后的真实位置：否则滑到最右端时记下的日期比实际能看到的那天还远
-        chartViewDay = chartTimeline.startDay + x / cell;
+        chartViewDay = ChartAnchorUtil.dayAt(x, chartWidth, chartTimeline.startDay, len);
     }
 
     /** 「今天在第 2 格」对应的左端格号：左边留一格昨天当参照 */
@@ -513,13 +519,19 @@ public class MainActivity extends AppCompatActivity {
 
     /** 记下用户滑到的那天：柱宽、题库、屏幕方向怎么变，语义都不丢 */
     private void syncViewDayFromScroll() {
+        // 正在还原锚点时别被滚动回调改写：换轴瞬间 ScrollView 会先把 scrollX 夹一下，
+        // 那一下的像素属于新轴，用它算出来的「日子」是假的
+        if (!Double.isNaN(pendingViewDay)) return;
+        double day = captureViewDay();
+        if (!Double.isNaN(day)) chartViewDay = day;
+    }
+
+    /** 按当前轴与当前像素读出左端是哪一天；轴或宽度还没就绪时返回 NaN */
+    private double captureViewDay() {
         HorizontalScrollView scroll = findViewById(R.id.due_chart_scroll);
-        if (scroll == null || chart == null || chartTimeline == null) return;
-        int len = chartTimeline.length;
-        if (len <= 0 || chart.getWidth() <= 0) return;
-        double cell = chart.getWidth() / (double) len;
-        if (cell <= 0) return;
-        chartViewDay = chartTimeline.startDay + scroll.getScrollX() / cell;
+        if (scroll == null || chart == null || chartTimeline == null) return Double.NaN;
+        return ChartAnchorUtil.dayAt(scroll.getScrollX(), chart.getWidth(),
+                chartTimeline.startDay, chartTimeline.length);
     }
 
     /** 让今天落在视口第 2 格所需的 scrollX（最左端就是他自己的位置） */
@@ -832,7 +844,9 @@ public class MainActivity extends AppCompatActivity {
         outState.putBoolean(KEY_CHART_MENU, chartMenuOpen);
         outState.putLong(KEY_CHART_SELECTED_DAY, chartSelectedDay);
         // 位置按「左端是哪一天」存：柱宽或题库在重建前后不同也能落回同一天
-        syncViewDayFromScroll();
-        outState.putDouble(KEY_CHART_VIEW_DAY, chartViewDay);
+        double viewDay = Double.isNaN(pendingViewDay) ? captureViewDay() : pendingViewDay;
+        if (Double.isNaN(viewDay)) viewDay = chartViewDay;
+        if (!Double.isNaN(viewDay)) chartViewDay = viewDay;
+        outState.putDouble(KEY_CHART_VIEW_DAY, viewDay);
     }
 }

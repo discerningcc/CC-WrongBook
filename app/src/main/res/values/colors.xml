@@ -84,7 +84,7 @@
     <color name="home_primary">#5D9CEC</color>
     <color name="home_bg">@color/page_bg</color>
     <color name="home_card">#FFFFFF</color>
-    <!-- 主页时间轴柱图：今天之后（待到期）用该色；今天之前（已完成）再淡一档，一眼分清左右两半 -->
-    <color name="home_chart_bar">#E3EDFB</color>
-    <color name="home_chart_past">#F3F7FD</color>
+    <!-- 主页时间轴柱图：今天之后（待到期）用该色；今天之前（已完成）淡一档但仍要看得见，一眼分清左右两半 -->
+    <color name="home_chart_bar">#A9CBF5</color>
+    <color name="home_chart_past">#D5E4F9</color>
 </resources>

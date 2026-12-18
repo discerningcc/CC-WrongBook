@@ -78,6 +78,11 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private final Set<String> collapsedDays = new HashSet<>();
     /** 已展开的会话卡片（会话 id）；旋转重建后据此恢复 */
     private final Set<String> expandedSessions = new HashSet<>();
+    /**
+     * 首帧之后再补建卡片的日期组：最近 7 天默认展开，全在 onCreate 里建完会拖慢首帧，
+     * 所以今天那组立即建，其余按帧排队，一天一帧地补上。
+     */
+    private final java.util.List<Runnable> deferredDayBuilds = new ArrayList<>();
 
     // 长按删除确认弹窗：记下所属会话，旋转（仅配置变更）后在重建时重弹
     private Dialog deleteDialog;
@@ -325,6 +330,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         stickyPin = null;   // 列表重建，旧的日期头已经作废
         stickyAnchor = null;
 
+        // 上一次留下的延迟建卡任务全部作废，免得往已经清空的容器里插卡
+        deferredDayBuilds.clear();
+
         String currentBankId = QuestionStorage.getCurrentBankId(this);
         List<ReviewSession> list = new ArrayList<>();
         List<ReviewSession> active = new ArrayList<>();
@@ -409,8 +417,11 @@ public class ReviewHistoryActivity extends AppCompatActivity {
                     ? !collapsedDays.contains(dayKey)
                     : expandedDays.contains(dayKey);
             if (dayKey.equals(autoOpenDay)) open = true;
-            addDayGroup(header, day, recent, bucket.size(), open, bucket);
+            // 今天这一组立即建（进来第一眼就看它），其余展开的日期排到首帧之后逐帧补
+            boolean deferBuild = open && day != today;
+            addDayGroup(header, day, recent, bucket.size(), open, bucket, deferBuild);
         }
+        pumpDeferredDayBuilds();
 
         TextView footer = new TextView(this);
         footer.setText("每个题库最多保留最近 100 条记录，更早的会自动清理");
@@ -798,7 +809,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
      * 卡片在这一天第一次展开时才建，收起再展开直接复用。
      */
     private void addDayGroup(String header, long day, boolean recent, int count,
-                             boolean open, List<ReviewSession> sessions) {
+                             boolean open, List<ReviewSession> sessions, boolean deferBuild) {
         String dayKey = String.valueOf(day);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
@@ -852,7 +863,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
                 }
             }
         };
-        if (open) build.run();
+        if (open) {
+            if (deferBuild) {
+                // 首帧先不要它：只把「展开后要建卡」这件事排进队列，等首帧画完再一天一帧补
+                deferredDayBuilds.add(build);
+            } else {
+                build.run();
+            }
+        }
 
         head.setOnClickListener(v -> {
             boolean expand = body.getVisibility() != View.VISIBLE;
@@ -877,6 +895,24 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         // 日期头参与吸顶
         stickyAnchors.add(head);
         stickyTexts.add(header);
+    }
+
+    /**
+     * 分帧补建：队列里一天建一次，建完等下一帧再来。
+     * 首帧只需今天那一组，其余日期在接下来的几帧里陆续补上，不会一口气占满主线程。
+     */
+    private void pumpDeferredDayBuilds() {
+        if (deferredDayBuilds.isEmpty()) {
+            container.post(this::updateStickyHeader);
+            return;
+        }
+        Runnable build = deferredDayBuilds.remove(0);
+        container.postOnAnimation(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            build.run();
+            container.post(this::updateStickyHeader);
+            pumpDeferredDayBuilds();
+        });
     }
 
     /** 分节标题（例如「进行中」）：跟日期头一样参与吸顶，但没有收展箭头 */

@@ -94,7 +94,21 @@ public class SessionStorage {
 
     // ==================== 读写 ====================
 
+    /**
+     * 已解析会话的进程内缓存：目录里一条会话一个 JSON，进一次记录页要读上百个文件并反射解析，
+     * 每次重来一遍太浪费。缓存跟着版本号走——任何保存/删除都会让 VERSION 自增，下一次读取自动失效。
+     */
+    private static List<ReviewSession> cacheAll;
+    private static long cacheVersion = -1;
+    private static final Object CACHE_LOCK = new Object();
+
     public static List<ReviewSession> loadAll(Context context) {
+        synchronized (CACHE_LOCK) {
+            if (cacheAll != null && cacheVersion == VERSION.get()) {
+                // 返回副本：调用方可能要自己排序/增删，别动到缓存本身
+                return new ArrayList<>(cacheAll);
+            }
+        }
         migrateLegacy(context);
         migrateNames(context);
         List<ReviewSession> list = new ArrayList<>();
@@ -114,7 +128,11 @@ public class SessionStorage {
                 Log.w(TAG, "skip corrupt session file: " + f.getName(), e);
             }
         }
-        return list;
+        synchronized (CACHE_LOCK) {
+            cacheAll = list;
+            cacheVersion = VERSION.get();
+        }
+        return new ArrayList<>(list);
     }
 
     /** 保存单个会话：只写它自己的那个文件（序列化在当前线程，写盘交给后台队列） */

@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
  * 一条一文件的好处：答题时只重写当前这一条（约 20 KB），历史记录一个字节都不碰；
  * 时间/状态/题库写在文件名里，找「没做完的那一条」或「某题库最近几条」只看目录项，
  * 只解析真正需要的那一份正文。写入先写 .tmp 再改名，崩在中间旧文件仍完好。
- * 每个题库最多保留 MAX_SESSIONS_PER_BANK 条已归档记录，未完成（ACTIVE）的会话不会被裁掉。
+ * 每个题库最多保留「复习记录上限」条已归档记录（设置里可调，默认 500），未完成（ACTIVE）的会话不会被裁掉。
  * 旧版文件名只有会话 id，首次启动会自动改名成新格式；更早的单文件 sessions.json 会拆成一条一文件并留 .bak。
  */
 public class SessionStorage {
@@ -41,7 +41,6 @@ public class SessionStorage {
     private static final String DIR_NAME = "review_history";
     private static final String LEGACY_FILE = "sessions.json";
     private static final String LEGACY_BACKUP = "sessions.json.bak";
-    private static final int MAX_SESSIONS_PER_BANK = 100;
     private static final int SNAPSHOT_LEN = 60;
 
     /** 写队列：会话 id → 该会话最新一份 JSON；同一会话多次保存只留最后一份，不堆叠 */
@@ -366,9 +365,9 @@ public class SessionStorage {
     // ==================== 内部实现 ====================
 
     /**
-     * 裁剪：只针对某一个题库，保留最近 MAX_SESSIONS_PER_BANK 条已结束会话，多余的删文件。
+     * 裁剪：只针对某一个题库，保留最近「复习记录上限」条已结束会话，多余的删文件。
      * ACTIVE（正在做的那一轮）永远不参与裁剪，也不会被删。
-     * 只在会话结束时调用一次，答题过程中不会触发。
+     * 只在会话结束时、导入完成后、或设置里调低上限时调用。
      */
     private static void trimBank(Context context, String bankId) {
         migrateNames(context);
@@ -383,17 +382,125 @@ public class SessionStorage {
             boolean sameBank = wantBank == null ? m.bankId == null : wantBank.equals(m.bankId);
             if (sameBank) archived.add(f);
         }
-        if (archived.size() <= MAX_SESSIONS_PER_BANK) return;
+        List<File> victims = pickOverflow(archived, capFor(context));
+        int removed = deleteFiles(victims);
+        // 内存缓存里还留着刚删的这几条，必须让版本号往前走，下一次读取才会重建
+        if (removed > 0) VERSION.incrementAndGet();
+    }
+
+    /**
+     * 立即按当前上限裁剪某个题库，返回删掉的条数（导入完成、切换/覆盖题库后用）。
+     * 与写线程里的 {@link #trimBank} 同一套判定，只是把结果交回给调用方做提示。
+     */
+    public static int trimBankNow(Context context, String bankId) {
+        migrateNames(context);
+        File[] files = dir(context).listFiles();
+        if (files == null) return 0;
+        String wantBank = bankId == null ? null : safeId(bankId);
+        List<File> archived = new ArrayList<>();
+        for (File f : files) {
+            NameMeta m = parseName(f.getName());
+            if (m == null || ReviewSession.STATUS_ACTIVE.equals(m.status)) continue;
+            boolean sameBank = wantBank == null ? m.bankId == null : wantBank.equals(m.bankId);
+            if (sameBank) archived.add(f);
+        }
+        int removed = trimArchived(context, archived);
+        if (removed > 0) VERSION.incrementAndGet();
+        return removed;
+    }
+
+    /**
+     * 按当前上限裁剪所有题库，返回总共删掉的条数。
+     * 设置里把上限调低后调用一次即可，不必挨个题库点进去。
+     */
+    public static int trimAll(Context context) {
+        migrateNames(context);
+        File[] files = dir(context).listFiles();
+        if (files == null) return 0;
+        Map<String, List<File>> byBank = new LinkedHashMap<>();
+        for (File f : files) {
+            NameMeta m = parseName(f.getName());
+            if (m == null || ReviewSession.STATUS_ACTIVE.equals(m.status)) continue;
+            String key = m.bankId == null ? "" : m.bankId;
+            List<File> group = byBank.get(key);
+            if (group == null) {
+                group = new ArrayList<>();
+                byBank.put(key, group);
+            }
+            group.add(f);
+        }
+        int removed = 0;
+        for (List<File> group : byBank.values()) removed += trimArchived(context, group);
+        if (removed > 0) VERSION.incrementAndGet();
+        return removed;
+    }
+
+    /**
+     * 预演：按给定上限裁一遍会删掉多少条，只数不删（设置弹窗里的红字提示用）。
+     */
+    public static int countOverCap(Context context, int cap) {
+        return overCap(archivedCountByBank(context), cap);
+    }
+
+    /** 各题库当前已归档会话条数（键为空串表示没有归属题库）；拖滑杆时反复预演用，避免每帧扫目录 */
+    public static Map<String, Integer> archivedCountByBank(Context context) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        File[] files = dir(context).listFiles();
+        if (files == null) return out;
+        for (File f : files) {
+            NameMeta m = parseName(f.getName());
+            if (m == null || ReviewSession.STATUS_ACTIVE.equals(m.status)) continue;
+            String key = m.bankId == null ? "" : m.bankId;
+            Integer old = out.get(key);
+            out.put(key, old == null ? 1 : old + 1);
+        }
+        return out;
+    }
+
+    /** 纯计数：按 cap 裁这批题库一共会删几条 */
+    static int overCap(Map<String, Integer> countByBank, int cap) {
+        int over = 0;
+        for (Integer total : countByBank.values()) over += overflowCount(total, cap);
+        return over;
+    }
+
+    /** 纯计数：某个题库已有 total 条归档会话时，按 cap 该删几条 */
+    static int overflowCount(int total, int cap) {
+        int safeCap = cap < 1 ? 1 : cap;
+        return Math.max(0, total - safeCap);
+    }
+
+    /** 按当前上限裁一个题库的归档文件，返回删掉的条数 */
+    private static int trimArchived(Context context, List<File> archived) {
+        return deleteFiles(pickOverflow(archived, capFor(context)));
+    }
+
+    /** 从该题库的归档文件里挑出超出上限的那些（按开始时间倒排后，排在 cap 之后的） */
+    private static List<File> pickOverflow(List<File> archived, int cap) {
+        List<File> victims = new ArrayList<>();
+        if (archived.size() <= cap) return victims;
         Collections.sort(archived, new Comparator<File>() {
             @Override
             public int compare(File a, File b) {
                 return Long.compare(parseName(b.getName()).startTime, parseName(a.getName()).startTime);
             }
         });
-        for (int i = MAX_SESSIONS_PER_BANK; i < archived.size(); i++) {
-            File f = archived.get(i);
-            if (f.exists() && !f.delete()) f.deleteOnExit();
+        for (int i = cap; i < archived.size(); i++) victims.add(archived.get(i));
+        return victims;
+    }
+
+    private static int deleteFiles(List<File> victims) {
+        int removed = 0;
+        for (File f : victims) {
+            if (f.exists() && f.delete()) removed++;
+            else if (f.exists()) f.deleteOnExit();
         }
+        return removed;
+    }
+
+    /** 当前生效的上限：用户可在设置里调，默认 500 */
+    private static int capFor(Context context) {
+        return SettingsActivity.getHistoryCap(appOf(context));
     }
 
     /** 旧版单文件 sessions.json → 拆成一条一个文件，原文件改名成 sessions.json.bak 留底 */

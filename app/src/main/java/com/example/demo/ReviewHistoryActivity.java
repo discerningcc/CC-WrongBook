@@ -427,7 +427,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         pumpDeferredDayBuilds();
 
         TextView footer = new TextView(this);
-        footer.setText("每个题库最多保留最近 100 条记录，更早的会自动清理");
+        footer.setText("每个题库最多保留最近 " + SettingsActivity.getHistoryCap(this)
+                + " 条记录，更早的会自动清理");
         footer.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 getResources().getDimension(R.dimen.text_size_caption));
         footer.setTextColor(getColor(R.color.text_hint));

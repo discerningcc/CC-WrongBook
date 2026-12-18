@@ -58,6 +58,12 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_OVERTIME_VIBRATE = "overtime_vibrate_enabled";
     /** 复习页本题超阈值时响一声通知铃声（默认关） */
     public static final String KEY_OVERTIME_SOUND = "overtime_sound_enabled";
+    /** 复习记录上限（每个题库最多保留多少条已完成会话，默认 500，范围 100..1000，每档 100） */
+    public static final String KEY_HISTORY_CAP = "history_cap";
+    public static final int DEFAULT_HISTORY_CAP = 500;
+    public static final int MIN_HISTORY_CAP = 100;
+    public static final int MAX_HISTORY_CAP = 1000;
+    public static final int HISTORY_CAP_STEP = 100;
 
     /** 导入画质弹窗是否开着，供旋转重建后重弹 */
     private static final String KEY_IMAGE_QUALITY_DIALOG_OPEN = "image_quality_dialog_open";
@@ -239,6 +245,26 @@ public class SettingsActivity extends AppCompatActivity {
                 .getBoolean(KEY_OVERTIME_SOUND, false);
     }
 
+    /** 复习记录上限：每个题库最多保留多少条已完成会话，非法值吸附到 100 的倍数并夹进 100..1000 */
+    public static int getHistoryCap(android.content.Context context) {
+        return clampHistoryCap(context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getInt(KEY_HISTORY_CAP, DEFAULT_HISTORY_CAP));
+    }
+
+    /** 写复习记录上限；只改设置值，真正按新上限删文件由调用方显式触发 */
+    public static void setHistoryCap(android.content.Context context, int cap) {
+        context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .edit().putInt(KEY_HISTORY_CAP, clampHistoryCap(cap)).apply();
+    }
+
+    /** 上限夹紧：先吸附到 100 的整档，再夹进 [100, 1000] */
+    static int clampHistoryCap(int cap) {
+        int snapped = Math.round(cap / (float) HISTORY_CAP_STEP) * HISTORY_CAP_STEP;
+        if (snapped < MIN_HISTORY_CAP) return MIN_HISTORY_CAP;
+        if (snapped > MAX_HISTORY_CAP) return MAX_HISTORY_CAP;
+        return snapped;
+    }
+
     /** 记住拼接弹窗里那次勾选结果；下次打开沿用 */
     public static void setStitchDeleteSource(android.content.Context context, boolean deleteSource) {
         context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
@@ -253,6 +279,8 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView tvBudgetValue;
     /** 复习量弹窗：档位/自定义/无限与旋转留存统一由控制器承载 */
     private final BudgetDialogController budgetController = new BudgetDialogController();
+    /** 复习记录上限弹窗：滑杆 + 删除预演 + 旋转留存 */
+    private final HistoryCapDialogController historyCapController = new HistoryCapDialogController();
     /** 复习节奏弹窗：两选一 + 旋转留存 */
     private final ScheduleDialogController scheduleController = new ScheduleDialogController();
     /** 程序化刷新开关时屏蔽监听回写，避免禁用态误落盘 */
@@ -474,7 +502,16 @@ public class SettingsActivity extends AppCompatActivity {
         refreshBudgetRow();
         budgetRow.setOnClickListener(v -> budgetController.showBudgetDialog(this, this::refreshBudgetRow));
 
+        // 复习记录上限：点一下弹滑杆，确定时才按新上限清理更早的记录
+        View historyCapRow = findViewById(R.id.row_history_cap);
+        refreshHistoryCapRow();
+        if (historyCapRow != null) {
+            historyCapRow.setOnClickListener(v ->
+                    historyCapController.show(this, this::refreshHistoryCapRow));
+        }
+
         budgetController.restore(savedInstanceState, this, this::refreshBudgetRow);
+        historyCapController.restore(savedInstanceState, this, this::refreshHistoryCapRow);
 
         // 导入画质：点一下弹「标准 / 高清 / 原图」三选，只影响以后新导入的图
         View qualityRow = findViewById(R.id.row_image_quality);
@@ -667,6 +704,13 @@ public class SettingsActivity extends AppCompatActivity {
         value.setText(levelMode ? "30 天左右抽查" : "越熟越少");
     }
 
+    /** 复习记录上限行：右侧写当前上限（条/题库） */
+    private void refreshHistoryCapRow() {
+        TextView value = findViewById(R.id.tv_history_cap_value);
+        if (value == null) return;
+        value.setText(getHistoryCap(this) + " 条");
+    }
+
     /** 导入画质行：右侧写当前档，副标题写这档的实际代价 */
     private void refreshImageQualityRow() {
         int quality = getImageQuality(this);
@@ -706,6 +750,7 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         budgetController.saveInstanceState(outState);
+        historyCapController.saveInstanceState(outState);
         scheduleController.saveInstanceState(outState);
         outState.putBoolean(KEY_IMAGE_QUALITY_DIALOG_OPEN, imageQualityOpen);
     }

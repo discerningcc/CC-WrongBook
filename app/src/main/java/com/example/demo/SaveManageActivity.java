@@ -643,8 +643,8 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
 
     @Override
     public void onImportSuccess(QuestionBank bank, int checkinCount, int sessionCount,
-                               boolean overwritten, boolean hasProgress, boolean packHasProgress,
-                               boolean checkinsReplaced) {
+                               int trimmedSessions, boolean overwritten, boolean hasProgress,
+                               boolean packHasProgress, boolean checkinsReplaced) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
@@ -665,6 +665,10 @@ public class SaveManageActivity extends AppCompatActivity implements TaskHolderF
             }
             if (sessionCount > 0) {
                 message.append("\n同时补回 ").append(sessionCount).append(" 次复习记录");
+            }
+            if (trimmedSessions > 0) {
+                message.append("\n包里的记录超过复习记录上限，已清理 ").append(trimmedSessions)
+                        .append(" 条更早的记录");
             }
             if (!hasProgress) {
                 message.append(packHasProgress

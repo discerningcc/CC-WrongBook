@@ -1203,6 +1203,67 @@
                 app:cardCornerRadius="@dimen/home_card_corner">
 
                 <LinearLayout
+                    android:id="@+id/row_history_cap"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:padding="@dimen/home_info_padding"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="复习记录上限"
+                            android:textColor="@color/text_primary"
+                            android:textSize="@dimen/text_size_emphasis"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_history_cap_hint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="每个题库最多保留最近多少条已完成的复习记录，超出后自动清理更早的"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="@dimen/text_size_caption" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tv_history_cap_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:text="500 条"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/text_size_emphasis" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="›"
+                        android:textColor="@color/text_hint"
+                        android:textSize="@dimen/text_size_emphasis" />
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+            <androidx.cardview.widget.CardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/home_card_margin"
+                app:cardBackgroundColor="@color/home_card"
+                app:cardCornerRadius="@dimen/home_card_corner">
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"

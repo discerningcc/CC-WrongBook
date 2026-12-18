@@ -20,8 +20,9 @@ public class TaskHolderFragment extends Fragment {
         void showProgress(String title, String step, String detail, int percent);
         void updateProgress(String step, String detail, int percent);
         void onExportSuccess();
-        void onImportSuccess(QuestionBank bank, int checkinCount, int sessionCount, boolean overwritten,
-                             boolean hasProgress, boolean packHasProgress, boolean checkinsReplaced);
+        void onImportSuccess(QuestionBank bank, int checkinCount, int sessionCount, int trimmedSessions,
+                             boolean overwritten, boolean hasProgress, boolean packHasProgress,
+                             boolean checkinsReplaced);
         /** 备份包读完了，可以弹「覆盖 / 另存」选择了 */
         void onInspectReady(QuestionStorage.BackupInfo info, Uri uri);
         /** 撤销还原完成 */
@@ -49,6 +50,8 @@ public class TaskHolderFragment extends Fragment {
     QuestionBank importedBank;
     int importedCheckinCount = 0;
     int importedSessionCount = 0;
+    /** 导入后按上限清掉的更早记录条数 */
+    int importedTrimmedSessions = 0;
     boolean importedOverwritten = false;
     boolean importedHasProgress = true;
     boolean importedPackHasProgress = true;
@@ -203,6 +206,7 @@ public class TaskHolderFragment extends Fragment {
                 importedBank = result.bank;
                 importedCheckinCount = result.checkinCount;
                 importedSessionCount = result.sessionCount;
+                importedTrimmedSessions = result.trimmedSessions;
                 importedOverwritten = result.overwritten;
                 importedHasProgress = result.hasProgress;
                 importedPackHasProgress = result.packHasProgress;
@@ -270,8 +274,8 @@ public class TaskHolderFragment extends Fragment {
                     h.onUndoSuccess(undoBankName);
                 } else {
                     h.onImportSuccess(importedBank, importedCheckinCount, importedSessionCount,
-                            importedOverwritten, importedHasProgress, importedPackHasProgress,
-                            importedCheckinsReplaced);
+                            importedTrimmedSessions, importedOverwritten, importedHasProgress,
+                            importedPackHasProgress, importedCheckinsReplaced);
                 }
             }
             if (taskType != INSPECT) clearResult();   // 备份摘要要留到用户做出选择
@@ -325,8 +329,8 @@ public class TaskHolderFragment extends Fragment {
     private void notifyImportSuccess() {
         Host h = host();
         if (h != null) h.onImportSuccess(importedBank, importedCheckinCount, importedSessionCount,
-                importedOverwritten, importedHasProgress, importedPackHasProgress,
-                importedCheckinsReplaced);
+                importedTrimmedSessions, importedOverwritten, importedHasProgress,
+                importedPackHasProgress, importedCheckinsReplaced);
     }
 
     private void notifyInspectReady() {

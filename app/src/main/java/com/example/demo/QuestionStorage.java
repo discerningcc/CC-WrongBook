@@ -1231,6 +1231,8 @@ public class QuestionStorage {
         public boolean checkinsReplaced;
         /** 本次并入的复习会话条数 */
         public int sessionCount;
+        /** 导入后按「复习记录上限」清掉的更早记录条数（0 表示没超出上限） */
+        public int trimmedSessions;
         /** 本次写入的逐次作答流水条数 */
         public int attemptCount;
         /** 是否走了覆盖还原（界面据此换成功文案） */
@@ -1849,6 +1851,8 @@ public class QuestionStorage {
             if (plan.sessions) {
                 importedSessionIds = importSessions(context, new File(tmpDir, "sessions"), bank);
             }
+            // 包里的历史可能比「复习记录上限」多：导入完立即按当前上限裁一次，超出部分不再留在磁盘上
+            int trimmedSessions = SessionStorage.trimBankNow(context, bank.id);
 
             // 逐次作答流水：覆盖路径先把旧流水留住（撤销时整份写回），再按包内条目替换
             String attemptsBefore = null;
@@ -1897,6 +1901,7 @@ public class QuestionStorage {
             result.checkinCount = Math.max(0, checkinCount);
             result.checkinsReplaced = checkinsReplaced;
             result.sessionCount = importedSessionIds.size();
+            result.trimmedSessions = trimmedSessions;
             result.attemptCount = Math.max(0, attemptCount);
             result.hasProgress = plan.progress;
             result.packHasProgress = packProgress;

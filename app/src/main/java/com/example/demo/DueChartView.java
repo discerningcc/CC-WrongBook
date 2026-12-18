@@ -171,10 +171,16 @@ public class DueChartView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int height = resolveSize(getSuggestedMinimumHeight(), heightMeasureSpec);
-        // 宽度只认「每格至少 MIN_CELL_DP」算出来的需求，不吃父级的 AT_MOST：
-        // 否则 30 天会被压进一屏、格子挤成一条线。比一屏窄时外层 HorizontalScrollView
-        // 的 fillViewport 会把我们拉到整屏宽，那时格子自动均分（平板 7 天就是这样）。
-        int width = Math.max(1, Math.round(days * MIN_CELL_DP * density));
+        int width;
+        if (days <= COUNT) {
+            // 7 天以内：永远铺满一屏、格子均分。手机屏幕只有 360dp 左右，
+            // 若也套用最小格宽，7 天会被挤出一格要滑一下才能看全，属于退化。
+            width = Math.max(1, MeasureSpec.getSize(widthMeasureSpec));
+        } else {
+            // 超过 7 天：每格至少 MIN_CELL_DP，算出来比一屏宽就交给外层横向滚动；
+            // 比一屏窄（平板上 14 天）时 fillViewport 会拉到整屏宽，仍是均分。
+            width = Math.max(1, Math.round(days * MIN_CELL_DP * density));
+        }
         setMeasuredDimension(width, height);
     }
 

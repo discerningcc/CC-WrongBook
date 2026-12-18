@@ -174,7 +174,7 @@
                             android:id="@+id/due_chart"
                             android:layout_width="wrap_content"
                             android:layout_height="match_parent"
-                            android:contentDescription="未来 7 天到期分布" />
+                            android:contentDescription="到期与复习量分布" />
                     </HorizontalScrollView>
 
                     <TextView

@@ -480,8 +480,16 @@ public class MainActivity extends AppCompatActivity {
         String when = (day == today + 1)
                 ? "明天"
                 : "周" + "日一二三四五六".charAt(cal.get(Calendar.DAY_OF_WEEK) - 1);
-        chartTip.setText(when + "（" + date + "）· " + chart.countAt(chartSelected) + " 道到期");
+        chartTip.setText(when + "（" + date + "）" + relDay(day, today)
+                + " · " + chart.countAt(chartSelected) + " 道到期");
         chartTip.setVisibility(View.VISIBLE);
+    }
+
+    /** 与今天差几天：「 · 3 天前」/「 · 2 天后」；就是今天则不加 */
+    private String relDay(long day, long today) {
+        long diff = day - today;
+        if (diff == 0) return "";
+        return " · " + Math.abs(diff) + (diff > 0 ? " 天后" : " 天前");
     }
 
     /** 今天之前那半边的提示条：那天复习了几题、三档各多少；没有记录时明说，避免看着像加载失败 */
@@ -496,7 +504,7 @@ public class MainActivity extends AppCompatActivity {
             when = "周" + "日一二三四五六".charAt(cal.get(Calendar.DAY_OF_WEEK) - 1);
         }
         int[] detail = ReviewDailyBucketUtil.detail(pastEntries(), day);
-        String base = when + "（" + date + "）· ";
+        String base = when + "（" + date + "）" + relDay(day, today) + " · ";
         if (detail[0] <= 0) {
             chartTip.setText(base + "没有复习记录");
         } else {
@@ -679,7 +687,7 @@ public class MainActivity extends AppCompatActivity {
     /** 「柱图 · 用法」：一根轴左右两半各表示什么，并给一条安排复习计划的建议 */
     private void showChartHelpDialog() {
         String content =
-                "今天在轴上：往右是未来的到期量，每格是那天预计到期的题目数量；点某一格看当天构成（今天会拆成到期 / 添加 / 未过 / 逾期）。\n" +
+                "今天在轴上：往右是未来的到期量，每格是那天预计到期的题目数量；点某一格看当天构成（今天会拆成到期 / 添加 / 未过 / 逾期），提示条会写明这天和今天差几天。\n" +
                 "往左是过去的复习量，每格是那天实际复习过的题目数量，同一题当天只算一次、跳过不计；点某一格看首遍的记得 / 模糊 / 不会，回炉情况另标。\n" +
                 "柱色分两半：今天之前淡一档，今天之后正常，今天那格是主色。\n" +
                 "柱宽在标题菜单里切宽松 7 格 / 标准 10 格 / 紧凑 14 格；天数不限，左右滑动可以一直往前往后看，滑远了点标题右边的「回今天」回来。";

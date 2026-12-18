@@ -132,6 +132,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /** 列表是按 SessionStorage 的哪一版数据铺的；onResume 时版本对得上就不重铺 */
     private long dataVersion = -1;
 
+    /** 底部那行「复习记录上限」点开的弹窗：与设置页同一套滑杆与删除预演，旋转留存 */
+    private final HistoryCapDialogController historyCapController = new HistoryCapDialogController();
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -205,6 +208,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         undoText = findViewById(R.id.history_undo_text);
         findViewById(R.id.history_undo_action).setOnClickListener(v -> undoDelete());
         loadData();
+        historyCapController.restore(savedInstanceState, this, this::loadData);
         // 旋转重建时撤销条跟着回来，剩下多少秒继续倒数（简单起见按整段重新计时）
         if (restoreUndoSession != null) {
             showUndoBar(restoreUndoSession);
@@ -246,6 +250,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         outState.putBoolean(KEY_OVERTIME_FILTER, overtimeFilter);
         if (undoSession != null) outState.putSerializable(KEY_UNDO_SESSION, undoSession);
         ScrollMemory.save(outState, KEY_SCROLL_Y, scroll);
+        historyCapController.saveInstanceState(outState);
     }
 
     @Override
@@ -428,12 +433,21 @@ public class ReviewHistoryActivity extends AppCompatActivity {
 
         TextView footer = new TextView(this);
         footer.setText("每个题库最多保留最近 " + SettingsActivity.getHistoryCap(this)
-                + " 条记录，更早的会自动清理");
+                + " 条记录，更早的会自动清理 · 点此调整");
         footer.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 getResources().getDimension(R.dimen.text_size_caption));
         footer.setTextColor(getColor(R.color.text_hint));
         footer.setGravity(android.view.Gravity.CENTER);
         footer.setPadding(dp(16), dp(24), dp(16), dp(24));
+        // 这行字就是上限的说明，顺手让它成为入口：点一下弹与设置页同一个滑杆，
+        // 确定并清理后整页按新条数重铺（被删的那几条不该还挂在列表里）
+        footer.setClickable(true);
+        footer.setFocusable(true);
+        TypedValue ripple = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
+            footer.setBackgroundResource(ripple.resourceId);
+        }
+        footer.setOnClickListener(v -> historyCapController.show(this, this::loadData));
         container.addView(footer);
 
         // 铺完后算一次吸顶条：刚进来时第一条日期头还完整可见，吸顶条应是隐藏的

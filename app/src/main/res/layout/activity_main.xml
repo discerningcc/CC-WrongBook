@@ -131,8 +131,8 @@
                             android:clickable="true"
                             android:focusable="true"
                             android:foreground="?attr/selectableItemBackground"
-                            android:contentDescription="主页柱图 · 点此切换或看说明"
-                            android:text="未来到期量 ▾"
+                            android:contentDescription="主页柱图 · 点此切换柱宽或看说明"
+                            android:text="到期 / 复习量 ▾"
                             android:textSize="@dimen/text_size_caption"
                             android:textColor="@color/text_secondary" />
 

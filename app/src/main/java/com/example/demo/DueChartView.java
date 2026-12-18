@@ -37,6 +37,7 @@ public class DueChartView extends View {
 
     private final int colorPrimary;
     private final int colorBar;
+    private final int colorPast;
     private final int colorZero;
     private final int colorText;
 
@@ -70,6 +71,7 @@ public class DueChartView extends View {
         touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         colorPrimary = context.getColor(R.color.home_primary);
         colorBar = context.getColor(R.color.home_chart_bar);
+        colorPast = context.getColor(R.color.home_chart_past);
         colorZero = context.getColor(R.color.divider);
         colorText = context.getColor(R.color.text_secondary);
 
@@ -141,8 +143,8 @@ public class DueChartView extends View {
     }
 
     /**
-     * 指定「今天」在第几格：未来视图传 0，过去视图传最右格。
-     * 这一格默认用主色高亮，与是否被点击无关，等价于原来写死的第 0 格。
+     * 指定「今天」在第几格：一根轴里今天在中间某格，左侧淡一档表示已完成、右侧正常表示待到期。
+     * 这一格默认用主色高亮，与是否被点击无关。
      */
     public void setTodayIndex(int index) {
         todayIndex = (index >= 0 && index < days) ? index : 0;
@@ -230,14 +232,17 @@ public class DueChartView extends View {
                 // 0 值不画柱，只留一小截基座短桩（别画满格，否则像一条分割线）
                 barRect.set(cx - zeroWidth / 2f, chartBottom - 3f * density,
                         cx + zeroWidth / 2f, chartBottom);
-                zeroPaint.setColor(colorZero);
+                // 今天即使还是 0 道，也要留个主色记号，否则一根轴上看不出今天在哪
+                zeroPaint.setColor((isToday || isSel) ? colorPrimary : colorZero);
                 zeroPaint.setAlpha(dim ? 110 : 255);
                 canvas.drawRoundRect(barRect, 1.5f * density, 1.5f * density, zeroPaint);
             } else {
                 float frac = DueBucketUtil.heightFraction(count, max);
                 float h = minBar + (maxBar - minBar) * frac;
                 barRect.set(left, chartBottom - h, right, chartBottom);
-                barPaint.setColor((isToday || isSel) ? colorPrimary : colorBar);
+                // 颜色区分左右两半：今天之前是「已完成」用更淡的一档，今天之后是「待到期」用正常淡主色
+                int base = (i < todayIndex) ? colorPast : colorBar;
+                barPaint.setColor((isToday || isSel) ? colorPrimary : base);
                 barPaint.setAlpha(dim ? 110 : 255);
                 canvas.drawRoundRect(barRect, 2f * density, 2f * density, barPaint);
                 // 数字贴在各自柱顶上方，矮柱的数字不会飘到天花板上去

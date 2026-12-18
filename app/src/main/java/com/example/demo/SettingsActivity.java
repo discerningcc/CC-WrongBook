@@ -41,7 +41,7 @@ public class SettingsActivity extends AppCompatActivity {
     public static final String KEY_STITCH_DELETE_SOURCE = "stitch_delete_source";
     /** 允许删除打卡记录（默认关）：单天删除与日历里的清空入口都由它控制 */
     public static final String KEY_CHECKIN_DELETE = "checkin_delete_enabled";
-    /** 主页柱图显示模式：0 = 未来 7 天到期（默认），1 = 过去 7 天复习量 */
+    /** 主页柱图模式（历史遗留：0 = 未来 7 天、1 = 过去 7 天）；柱图已合并成一根轴，不再读取，只留读写口兼容旧数据 */
     public static final String KEY_DUE_CHART_MODE = "due_chart_mode";
     /** 主页柱图一屏放几格（柱宽档位）：7 宽松 / 10 标准（默认）/ 14 紧凑；天数不再限量，可一直滑 */
     public static final String KEY_CHART_CELLS = "chart_cells";

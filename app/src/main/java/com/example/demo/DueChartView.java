@@ -9,8 +9,8 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * 主页「未来 7 天到期」柱状图：7 格等宽，第 0 格是今天。
- * 只画柱子、柱顶计数、底部单字星期标签，不画坐标轴和网格；
+ * 主页到期柱图：时间轴可长可短，格宽由「一屏几格」决定，超出视口后由外层 HorizontalScrollView 横滑。
+ * 只画柱子、柱顶计数、底部日期标签，不画坐标轴和网格；
  * 高度归一用平方根（今天 157 道、明天 2 道这种悬殊分布才看得见后几格），
  * 精确信息由柱顶数字承担。点击某格高亮并回调，再点一次取消。
  */
@@ -22,8 +22,9 @@ public class DueChartView extends View {
     }
 
     private static final int COUNT = DueBucketUtil.BUCKET_COUNT;
-    /** 一格的最小宽度：内容比这更宽就横向滑动，够宽就均分整行（平板 7 天仍是均分） */
-    private static final float MIN_CELL_DP = 56f;
+    /** 一屏格数的默认值 / 边界：柱宽档位（7 宽松、10 标准、14 紧凑） */
+    private static final int DEFAULT_CELLS_PER_SCREEN = 10;
+    private static final int MIN_CELLS_PER_SCREEN = 5;
     /** 手指移动超过这个距离就不算「点格」，交给外面的 HorizontalScrollView 滚 */
     private final int touchSlop;
 
@@ -39,19 +40,21 @@ public class DueChartView extends View {
     private final int colorZero;
     private final int colorText;
 
-    /** 显示天数：7 / 14 / 30，柱子个数跟着变，宽度不够就滚动 */
+    /** 时间轴总格数（含今天两侧的上下文格），可一直滑到哪算哪 */
     private int days = COUNT;
+    /** 一屏放几格（柱宽档位）：格宽 = 视口宽 ÷ 它 */
+    private int cellsPerScreen = DEFAULT_CELLS_PER_SCREEN;
     private int[] counts = new int[COUNT];
     private String[] labels = new String[COUNT];
     private int selected = -1;
     private float downX;
     private float downY;
     private boolean moved;
-    /** 「今天」所在的格子：未来视图是第 0 格，过去视图是最右格；这一格默认用主色高亮 */
+    /** 「今天」所在的格子：未来视图是第 1 格（第 0 格是昨天），过去视图是最右格；这一格默认用主色高亮 */
     private int todayIndex = 0;
     private OnBucketSelectedListener listener;
     /** 读屏前缀：柱图会切换含义，描述要跟着模式走 */
-    private String contentPrefix = "未来 7 天到期分布：";
+    private String contentPrefix = "未来到期分布：";
 
     public DueChartView(Context context) {
         this(context, null);
@@ -83,7 +86,7 @@ public class DueChartView extends View {
         setFocusable(true);
     }
 
-    /** 换天数档位：柱数变了要重新测量（宽度不够就比屏幕宽，交给外层横向滚动） */
+    /** 换时间轴长度：格数变了要重新测量（比一屏宽就交给外层横向滚动） */
     public void setDays(int d) {
         int next = d < 1 ? 1 : d;
         if (next == days) return;
@@ -99,6 +102,19 @@ public class DueChartView extends View {
 
     public int getDays() {
         return days;
+    }
+
+    /** 一屏几格：只影响格宽与标签密度，不影响能滑到多远（那由时间轴长度决定） */
+    public void setCellsPerScreen(int cells) {
+        int next = Math.max(MIN_CELLS_PER_SCREEN, cells);
+        if (next == cellsPerScreen) return;
+        cellsPerScreen = next;
+        requestLayout();
+        invalidate();
+    }
+
+    public int getCellsPerScreen() {
+        return cellsPerScreen;
     }
 
     public void setData(int[] data) {
@@ -151,10 +167,10 @@ public class DueChartView extends View {
         updateContentDescription();
     }
 
-    /** 整块给一句描述，否则读屏只念到一个空 View；天数多时只报概要，逐格念会读不完 */
+    /** 整块给一句描述，否则读屏只念到一个空 View；一屏放不下时只报概要，逐格念会读不完 */
     private void updateContentDescription() {
         StringBuilder sb = new StringBuilder(contentPrefix);
-        if (days <= COUNT) {
+        if (days <= cellsPerScreen) {
             for (int i = 0; i < days; i++) {
                 if (i > 0) sb.append('，');
                 sb.append(labels[i] == null ? "" : labels[i])
@@ -171,16 +187,12 @@ public class DueChartView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int height = resolveSize(getSuggestedMinimumHeight(), heightMeasureSpec);
-        int width;
-        if (days <= COUNT) {
-            // 7 天以内：永远铺满一屏、格子均分。手机屏幕只有 360dp 左右，
-            // 若也套用最小格宽，7 天会被挤出一格要滑一下才能看全，属于退化。
-            width = Math.max(1, MeasureSpec.getSize(widthMeasureSpec));
-        } else {
-            // 超过 7 天：每格至少 MIN_CELL_DP，算出来比一屏宽就交给外层横向滚动；
-            // 比一屏窄（平板上 14 天）时 fillViewport 会拉到整屏宽，仍是均分。
-            width = Math.max(1, Math.round(days * MIN_CELL_DP * density));
-        }
+        int viewport = MeasureSpec.getSize(widthMeasureSpec);
+        if (viewport <= 0) viewport = getResources().getDisplayMetrics().widthPixels;
+        // 格宽 = 视口宽 ÷ 一屏格数，所以「一屏 N 格」在平板和手机上都能成立。
+        // 时间轴总格数超过一屏就自然变宽，交给外层 HorizontalScrollView 横向滑动。
+        float cell = viewport / (float) cellsPerScreen;
+        int width = Math.max(viewport, Math.round(days * cell));
         setMeasuredDimension(width, height);
     }
 
@@ -235,10 +247,16 @@ public class DueChartView extends View {
                 canvas.drawText(String.valueOf(count), cx, countY, countPaint);
             }
 
-            String label = labels[i] == null ? "" : labels[i];
-            labelPaint.setColor((isToday || isSel) ? colorPrimary : colorText);
-            labelPaint.setAlpha(dim ? 130 : 255);
-            canvas.drawText(label, cx, labelBaseline, labelPaint);
+            // 一屏超过 7 格时格子窄、日期又是「12/19」这种长标签，隔一格标一次，
+            // 但今天和当前选中的那格必须标出来
+            boolean dense = cellsPerScreen > COUNT;
+            boolean showLabel = !dense || (i % 2 == 0) || isToday || isSel;
+            if (showLabel) {
+                String label = labels[i] == null ? "" : labels[i];
+                labelPaint.setColor((isToday || isSel) ? colorPrimary : colorText);
+                labelPaint.setAlpha(dim ? 130 : 255);
+                canvas.drawText(label, cx, labelBaseline, labelPaint);
+            }
         }
     }
 

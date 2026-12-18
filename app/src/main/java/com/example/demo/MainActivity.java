@@ -26,8 +26,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_CHART_MENU = "chart_menu_open";
     /** 柱图选中格：旋转重建后保留 */
     private static final String KEY_CHART_SELECTED = "chart_selected";
-    private static final int DAYS_AHEAD = DueBucketUtil.BUCKET_COUNT;
-    /** 柱图模式：未来到期 / 过去复习量，存在设置里跨重启保留；窗口天数另存设置项 */
+    /** 柱图模式：未来到期 / 过去复习量，存在设置里跨重启保留；柱宽另存设置项 */
     private static final int CHART_MODE_FUTURE = 0;
     private static final int CHART_MODE_PAST = 1;
 
@@ -40,18 +39,19 @@ public class MainActivity extends AppCompatActivity {
     private boolean chartHelpOpen = false;
     /** 柱图菜单打开态：同上 */
     private boolean chartMenuOpen = false;
-    /** 未来 7 天柱图选中格；-1 = 未选中 */
+    /** 柱图选中格（时间轴绝对下标）；-1 = 未选中 */
     private int chartSelected = -1;
     private DueChartView chart;
     private TextView chartTip;
-    /** 过去窗口的数据缓存：同一次刷新里柱图和提示条共用一份，别重复解析会话文件 */
+    /** 当前时间轴与「今天」在第几格：提示条、点击换算、「回今天」都用它 */
+    private Timeline chartTimeline;
+    private int chartTodayIndex = -1;
+    /** 过去视图的数据缓存：同一次刷新里柱图和提示条共用一份，别重复解析会话文件 */
     private List<ReviewDailyBucketUtil.Entry> pastCache;
     private long pastCacheDay = Long.MIN_VALUE;
-    /** 缓存对应的窗口天数：改天数档位后必须重新读，不然还拿 7 天的旧列表 */
-    private int pastCacheDays = -1;
-    /** 上次摆放视口时的模式与天数：只有它们变了才重置横滑位置 */
+    /** 上次摆放视口时的模式与柱宽：只有它们变了才重置横滑位置 */
     private boolean chartScrollPast = false;
-    private int chartScrollDays = -1;
+    private int chartScrollCells = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -104,6 +104,11 @@ public class MainActivity extends AppCompatActivity {
 
         // 「柱图菜单」：切换未来 / 过去，用法说明保留在同一入口里
         findViewById(R.id.tv_due_title).setOnClickListener(v -> showChartMenu());
+
+        // 时间轴可以滑很远，「回今天」只在今天那格跑出视口时出现
+        findViewById(R.id.tv_chart_today).setOnClickListener(v -> scrollToToday());
+        HorizontalScrollView chartScroll = findViewById(R.id.due_chart_scroll);
+        chartScroll.setOnScrollChangeListener((v, sx, sy, oldSx, oldSy) -> updateTodayChip());
 
         // 旋转重建后恢复柱图菜单；仅系统重建（savedInstanceState 非空）时执行
         if (savedInstanceState != null && savedInstanceState.getBoolean(KEY_CHART_MENU, false)) {
@@ -182,10 +187,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void refreshHome() {
         pastCache = null;   // 每次刷新重新读会话，别拿上一次的缓存当新数据
+        futureSeries = null;   // 到期分布同理，题目改过之后必须重算
         List<Question> all = QuestionStorage.loadAll(this);
         int total = all.size();
         // 两套口径：文案「待复习 N 道」= 今天该复习的全部（含逾期与 E 级）；柱图每格 = 那一天到期的新题
-        int[] buckets = QuestionStorage.dueBuckets(this, chartDays());
         int due = QuestionStorage.countDue(this);
         int budget = QuestionStorage.getDailyBudget(this);
         int done = QuestionStorage.getTodayDone(this);
@@ -220,160 +225,242 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btn_review).setAlpha(bankEmpty ? 0.5f : 1f);
 
         renderCheckin(budget, done, due);
-        renderDueChart(buckets, total);
+        renderDueChart(total);
         renderBackupHint(total);
     }
 
-    // ==================== 未来到期柱图 ====================
+    // ==================== 到期柱图 ====================
 
-    /** 当前窗口天数：7 / 14 / 30，设置里改，默认 7；一屏放不下就横向滑动 */
-    private int chartDays() {
-        return SettingsActivity.getChartDays(this);
+    /** 一屏几格（柱宽档位）；天数不设档，能滑到哪由时间轴长度决定 */
+    private int chartCells() {
+        return SettingsActivity.getChartCells(this);
     }
 
-    /** 未来视图标签：7 天用「今 + 单字星期」，更长窗口换「今 / 明 + M/d」，不然日期对不上号 */
-    private String[] chartLabels(int days) {
-        String[] labels = new String[days];
-        String week = "日一二三四五六";
-        Calendar cal = Calendar.getInstance();
-        cal.setTimeInMillis(System.currentTimeMillis());
-        for (int i = 0; i < days; i++) {
-            if (i > 0) cal.add(Calendar.DAY_OF_MONTH, 1);   // 逐日推进，跨月/跨年由 Calendar 自己处理
-            labels[i] = dayLabel(cal, i, days, week);
+    private long chartToday() {
+        return ReviewDailyBucketUtil.dayOf(System.currentTimeMillis());
+    }
+
+    /** 时间轴：起点日 + 格数；格下标 = 日 − 起点日，标签、提示、点击都靠它换算 */
+    private static final class Timeline {
+        final long startDay;
+        final int length;
+
+        Timeline(long startDay, int length) {
+            this.startDay = startDay;
+            this.length = Math.max(1, length);
         }
-        return labels;
+
+        long dayAt(int index) {
+            return startDay + index;
+        }
     }
 
-    /** 过去视图标签：最左是 N-1 天前、最右「今」，时间从左到右递增，与未来视图方向一致 */
-    private String[] pastLabels(int days) {
-        String[] labels = new String[days];
-        String week = "日一二三四五六";
+    /** 未来视图最多看到第 60 天：S 级间隔 30 天 + 7 天空白缓冲后仍有余量，再远必然全空 */
+    private static final int FUTURE_MAX_OFFSET = 60;
+
+    private int[] futureSeries;
+    private long futureSeriesDay = Long.MIN_VALUE;
+
+    /** 未来到期分布（下标 = 距今天数）：一次算到上限，窗口终点由它推出来 */
+    private int[] futureSeries() {
+        long today = chartToday();
+        if (futureSeries == null || futureSeriesDay != today) {
+            futureSeries = QuestionStorage.dueBuckets(this, FUTURE_MAX_OFFSET + 1);
+            futureSeriesDay = today;
+        }
+        return futureSeries;
+    }
+
+    /** 未来时间轴：第 0 格是昨天（留一格上下文），第 1 格是今天；末端按「最远到期 +7、至少 30、上限 60」 */
+    private Timeline futureTimeline() {
+        int[] series = futureSeries();
+        int last = 0;
+        for (int i = 1; i < series.length; i++) if (series[i] > 0) last = i;
+        int end = Math.min(FUTURE_MAX_OFFSET, Math.max(last, 30) + 7);
+        return new Timeline(chartToday() - 1, end + 2);
+    }
+
+    /** 过去时间轴：最右是今天，往左至少 7 天；有更早的记录就回溯到最早记录前 3 天 */
+    private Timeline pastTimeline() {
+        long today = chartToday();
+        long earliest = today;
+        for (ReviewDailyBucketUtil.Entry e : pastEntries()) earliest = Math.min(earliest, e.day);
+        long start = Math.min(today - 7, earliest - 3);
+        if (start > today) start = today;
+        return new Timeline(start, (int) (today - start) + 1);
+    }
+
+    /** 把「距今天数」的分布铺到时间轴上，昨天的格恒 0，超上限的部分不取 */
+    private int[] futureData(Timeline t) {
+        int[] series = futureSeries();
+        long today = chartToday();
+        int[] data = new int[t.length];
+        for (int i = 0; i < t.length; i++) {
+            long offset = t.dayAt(i) - today;
+            data[i] = (offset >= 0 && offset < series.length) ? series[(int) offset] : 0;
+        }
+        return data;
+    }
+
+    private int[] pastData(Timeline t) {
+        return ReviewDailyBucketUtil.buckets(pastEntries(), chartToday(), t.length);
+    }
+
+    /** 标签：今 / 明 / 昨 固定；宽松档用单字星期，标准与紧凑档换 M/d，长标签才排得开 */
+    private String[] chartLabels(Timeline t, int cells) {
+        String[] labels = new String[t.length];
         Calendar cal = Calendar.getInstance();
-        cal.add(Calendar.DAY_OF_MONTH, -(days - 1));
-        for (int i = 0; i < days; i++) {
-            if (i == days - 1) {
+        long today = chartToday();
+        String week = "日一二三四五六";
+        for (int i = 0; i < t.length; i++) {
+            long day = t.dayAt(i);
+            cal.setTimeInMillis(ReviewDailyBucketUtil.noonOf(day));
+            if (day == today) {
                 labels[i] = "今";
-                continue;
+            } else if (day == today + 1) {
+                labels[i] = "明";
+            } else if (day == today - 1) {
+                labels[i] = "昨";
+            } else if (cells <= SettingsActivity.CHART_CELLS_LOOSE) {
+                labels[i] = String.valueOf(week.charAt(cal.get(Calendar.DAY_OF_WEEK) - 1));
+            } else {
+                labels[i] = (cal.get(Calendar.MONTH) + 1) + "/" + cal.get(Calendar.DAY_OF_MONTH);
             }
-            labels[i] = dayLabel(cal, i, days, week);
-            cal.add(Calendar.DAY_OF_MONTH, 1);
         }
         return labels;
     }
 
-    /** 短窗口沿用原来的「今 / 明 / 一」；长窗口格子窄、日期跨月多，改「今 / 明 / M/d」 */
-    private String dayLabel(Calendar cal, int index, int days, String week) {
-        if (index == 0) return "今";
-        if (days <= DAYS_AHEAD) {
-            if (index == 1) return "明";
-            return String.valueOf(week.charAt(cal.get(Calendar.DAY_OF_WEEK) - 1));
-        }
-        return (cal.get(Calendar.MONTH) + 1) + "/" + cal.get(Calendar.DAY_OF_MONTH);
-    }
-
-    /** 过去窗口只统计当前题库的作答；只认记得 / 模糊 / 不会，窗口外的不带进来 */
+    /** 过去视图只统计当前题库的作答；只认记得 / 模糊 / 不会，按天切窗口由 buckets 负责 */
     private List<ReviewDailyBucketUtil.Entry> pastEntries() {
-        long today = ReviewDailyBucketUtil.dayOf(System.currentTimeMillis());
-        if (pastCache != null && pastCacheDay == today
-                && pastCacheDays == chartDays()) return pastCache;
+        long today = chartToday();
+        if (pastCache != null && pastCacheDay == today) return pastCache;
         List<ReviewDailyBucketUtil.Entry> out = new ArrayList<>();
         String bankId = QuestionStorage.getCurrentBankId(this);
-        long fromDay = today - (chartDays() - 1);
         if (bankId != null) {
             for (ReviewSession s : SessionStorage.loadAll(this)) {
                 if (s == null || !bankId.equals(s.bankId) || s.items == null) continue;
                 for (ReviewSession.Item it : s.items) {
                     if (it == null || it.questionId == null || it.answeredAt <= 0) continue;
-                    ReviewDailyBucketUtil.Entry e = new ReviewDailyBucketUtil.Entry(
-                            it.answeredAt, it.questionId, it.result, it.redo);
-                    if (e.day < fromDay || e.day > today) continue;
-                    out.add(e);
+                    out.add(new ReviewDailyBucketUtil.Entry(
+                            it.answeredAt, it.questionId, it.result, it.redo));
                 }
             }
         }
         out.sort((a, b) -> Long.compare(a.time, b.time));
         pastCache = out;
         pastCacheDay = today;
-        pastCacheDays = chartDays();
         return out;
     }
 
-    private int[] pastBuckets() {
-        long today = ReviewDailyBucketUtil.dayOf(System.currentTimeMillis());
-        return ReviewDailyBucketUtil.buckets(pastEntries(), today, chartDays());
-    }
-
-    private void renderDueChart(int[] buckets, int total) {
+    private void renderDueChart(int total) {
         View section = findViewById(R.id.due_section);
         if (!SettingsActivity.isDueChartEnabled(this)) {
             // 设置里关掉：整块收起，选中态一并清掉，别留一个看不见的选中格
             section.setVisibility(View.GONE);
+            chartTimeline = null;
             chartSelected = -1;
             chart.setSelected(-1);
             chartTip.setVisibility(View.GONE);
+            updateTodayChip();
             return;
         }
-        int days = chartDays();
         boolean past = SettingsActivity.getDueChartMode(this) == CHART_MODE_PAST;
-        int[] data = past ? pastBuckets() : buckets;
+        int cells = chartCells();
+        Timeline t = past ? pastTimeline() : futureTimeline();
+        int[] data = past ? pastData(t) : futureData(t);
         int sum = 0;
         for (int c : data) sum += c;
         // 未来视图沿用「窗口全空就整块收起」；过去视图即使全 0 也要在，否则切过去会整块消失
-        boolean show = total > 0 && (past || sum > 0);
+        boolean show = past || (total > 0 && sum > 0);
         section.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) {
+            chartTimeline = null;
             chartSelected = -1;
             chart.setSelected(-1);
             chartTip.setVisibility(View.GONE);
+            updateTodayChip();
             return;
         }
-        String title = (past ? "过去 " : "未来 ") + days + " 天";
+        chartTimeline = t;
+        chartTodayIndex = (int) (chartToday() - t.startDay);
+        // 未来那格「昨天」只是上下文，标题里的天数从今天算起
+        int span = past ? t.length : t.length - 1;
+        String title = (past ? "过去 " : "未来 ") + span + " 天";
         TextView tvTitle = findViewById(R.id.tv_due_title);
         tvTitle.setText(title + " ▾");
         tvTitle.setContentDescription(title + " · 点此切换或看说明");
-        chart.setContentPrefix(past ? "过去 " + days + " 天复习量：" : "未来 " + days + " 天到期分布：");
-        chart.setDays(days);
-        // 两种视图里「今天」不在同一格：未来是最左、过去是最右（即最后一格），高亮跟着走
-        chart.setTodayIndex(past ? days - 1 : 0);
-        chart.setLabels(past ? pastLabels(days) : chartLabels(days));
+        chart.setContentPrefix(past ? "过去 " + span + " 天复习量：" : "未来 " + span + " 天到期分布：");
+        chart.setCellsPerScreen(cells);
+        chart.setDays(t.length);
+        chart.setTodayIndex(chartTodayIndex);
+        chart.setLabels(chartLabels(t, cells));
         chart.setData(data);
         chart.setSelected(chartSelected);
         applyChartScroll(past);
         showChartTip();
+        updateTodayChip();
     }
 
     /**
-     * 横滑位置：切模式 / 改天数时把视口摆到该看的一头（未来看今天=最左，过去看今天=最右）；
+     * 横滑位置：切模式 / 改柱宽时把视口摆到该看的一头（未来看今天，过去看今天=最右）；
      * 普通刷新不动，保留用户自己滑到的位置。
      */
     private void applyChartScroll(boolean past) {
         HorizontalScrollView scroll = findViewById(R.id.due_chart_scroll);
         if (scroll == null) return;
-        boolean changed = chartScrollPast != past || chartScrollDays != chartDays();
+        int cells = chartCells();
+        boolean changed = chartScrollPast != past || chartScrollCells != cells;
         chartScrollPast = past;
-        chartScrollDays = chartDays();
+        chartScrollCells = cells;
         if (!changed) return;
         scroll.post(() -> {
             int max = Math.max(0, chart.getWidth() - scroll.getWidth());
             scroll.scrollTo(past ? max : 0, 0);
+            updateTodayChip();
         });
     }
 
+    /** 「回今天」只在今天那格被滑出视口时出现，避免滑远之后失去参照 */
+    private void updateTodayChip() {
+        TextView chip = findViewById(R.id.tv_chart_today);
+        HorizontalScrollView scroll = findViewById(R.id.due_chart_scroll);
+        if (chip == null || scroll == null) return;
+        if (chartTimeline == null || chart.getWidth() <= 0 || chartTodayIndex < 0) {
+            chip.setVisibility(View.GONE);
+            return;
+        }
+        float cell = chart.getWidth() / (float) chartTimeline.length;
+        float left = cell * chartTodayIndex;
+        float right = left + cell;
+        boolean visible = left >= scroll.getScrollX() - 1
+                && right <= scroll.getScrollX() + scroll.getWidth() + 1;
+        chip.setVisibility(visible ? View.GONE : View.VISIBLE);
+    }
+
+    /** 未来视图回到最左（今天在第 2 格），过去视图回到最右（今天在最右格） */
+    private void scrollToToday() {
+        HorizontalScrollView scroll = findViewById(R.id.due_chart_scroll);
+        if (scroll == null) return;
+        int max = Math.max(0, chart.getWidth() - scroll.getWidth());
+        scroll.smoothScrollTo(SettingsActivity.getDueChartMode(this) == CHART_MODE_PAST ? max : 0, 0);
+    }
+
     private void showChartTip() {
-        int days = chartDays();
-        if (chartSelected < 0 || chartSelected >= days) {
+        Timeline t = chartTimeline;
+        if (t == null || chartSelected < 0 || chartSelected >= t.length) {
             chartTip.setVisibility(View.GONE);
             return;
         }
+        long today = chartToday();
+        long day = t.dayAt(chartSelected);
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(ReviewDailyBucketUtil.noonOf(day));
+        String date = (cal.get(Calendar.MONTH) + 1) + "/" + cal.get(Calendar.DAY_OF_MONTH);
         if (SettingsActivity.getDueChartMode(this) == CHART_MODE_PAST) {
-            showPastChartTip();
+            showPastChartTip(day, cal, date);
             return;
         }
-        Calendar cal = Calendar.getInstance();
-        cal.add(Calendar.DAY_OF_MONTH, chartSelected);
-        String date = (cal.get(Calendar.MONTH) + 1) + "/" + cal.get(Calendar.DAY_OF_MONTH);
-        String when;
-        if (chartSelected == 0) {
+        if (day == today) {
             // 今柱只数今天新产生的功课：到期 / 添加 / 未过；剩下全是逾期。
             // 四类相加 = 待复习总数，和主页副标题对得上。
             int[] kinds = QuestionStorage.todayBreakdown(this);
@@ -389,26 +476,26 @@ public class MainActivity extends AppCompatActivity {
             chartTip.setVisibility(View.VISIBLE);
             return;
         }
-        if (chartSelected == 1) {
-            when = "明天";
-        } else {
-            when = "周" + "日一二三四五六".charAt(cal.get(Calendar.DAY_OF_WEEK) - 1);
+        if (day < today) {
+            // 未来视图最左侧留了一格「昨天」当上下文，它不属于到期窗口
+            chartTip.setText("昨天（" + date + "）· 已过去，不计入未来到期");
+            chartTip.setVisibility(View.VISIBLE);
+            return;
         }
+        String when = (day == today + 1)
+                ? "明天"
+                : "周" + "日一二三四五六".charAt(cal.get(Calendar.DAY_OF_WEEK) - 1);
         chartTip.setText(when + "（" + date + "）· " + chart.countAt(chartSelected) + " 道到期");
         chartTip.setVisibility(View.VISIBLE);
     }
 
     /** 过去视图的提示条：那天复习了几题、三档各多少；没有记录时明说，避免看着像加载失败 */
-    private void showPastChartTip() {
-        long today = ReviewDailyBucketUtil.dayOf(System.currentTimeMillis());
-        long day = today - (chartDays() - 1 - chartSelected);
-        Calendar cal = Calendar.getInstance();
-        cal.setTimeInMillis(ReviewDailyBucketUtil.noonOf(day));
-        String date = (cal.get(Calendar.MONTH) + 1) + "/" + cal.get(Calendar.DAY_OF_MONTH);
+    private void showPastChartTip(long day, Calendar cal, String date) {
+        long today = chartToday();
         String when;
-        if (chartSelected == chartDays() - 1) {
+        if (day == today) {
             when = "今天";
-        } else if (chartSelected == chartDays() - 2) {
+        } else if (day == today - 1) {
             when = "昨天";
         } else {
             when = "周" + "日一二三四五六".charAt(cal.get(Calendar.DAY_OF_WEEK) - 1);
@@ -554,49 +641,49 @@ public class MainActivity extends AppCompatActivity {
         helpOpen = true;
     }
 
-    /** 柱图菜单：未来 / 过去两种视图 + 显示天数 + 用法说明，点标题一个入口里完成 */
+    /** 柱图菜单：未来 / 过去两种视图 + 柱宽 + 用法说明，点标题一个入口里完成 */
     private void showChartMenu() {
         int mode = SettingsActivity.getDueChartMode(this);
-        int days = chartDays();
+        int cells = chartCells();
         String[] labels = new String[]{
                 (mode == CHART_MODE_FUTURE ? "✓ " : "") + "未来到期量",
                 (mode == CHART_MODE_PAST ? "✓ " : "") + "过去复习量",
-                "显示天数：" + days + " 天 ▸",
+                "柱宽：一屏 " + cells + " 格 ▸",
                 "用法说明"
         };
         Runnable[] runs = new Runnable[]{
                 () -> switchChartMode(CHART_MODE_FUTURE),
                 () -> switchChartMode(CHART_MODE_PAST),
-                this::showChartDaysDialog,
+                this::showChartCellsDialog,
                 this::showChartHelpDialog
         };
-        Dialog dialog = AppDialog.actions(this, "主页柱图", "选择柱子显示的内容与天数", labels, runs, null);
+        Dialog dialog = AppDialog.actions(this, "主页柱图", "选择柱子显示的内容与粗细", labels, runs, null);
         dialog.setOnDismissListener(d -> chartMenuOpen = false);
         chartMenuOpen = true;
     }
 
-    /** 天数三档：7 / 14 / 30；一屏放得下就均分，放不下左右滑 */
-    private void showChartDaysDialog() {
-        int days = chartDays();
+    /** 柱宽三档：一屏 7 / 10 / 14 格；格越少柱越粗、格越多看同一屏里的天数越多 */
+    private void showChartCellsDialog() {
+        int cells = chartCells();
         String[] labels = new String[]{
-                (days == 7 ? "✓ " : "") + "7 天",
-                (days == 14 ? "✓ " : "") + "14 天",
-                (days == 30 ? "✓ " : "") + "30 天"
+                (cells == SettingsActivity.CHART_CELLS_LOOSE ? "✓ " : "") + "宽松 · 一屏 7 格",
+                (cells == SettingsActivity.DEFAULT_CHART_CELLS ? "✓ " : "") + "标准 · 一屏 10 格",
+                (cells == SettingsActivity.CHART_CELLS_DENSE ? "✓ " : "") + "紧凑 · 一屏 14 格"
         };
         Runnable[] runs = new Runnable[]{
-                () -> setChartDays(7),
-                () -> setChartDays(14),
-                () -> setChartDays(30)
+                () -> setChartCells(SettingsActivity.CHART_CELLS_LOOSE),
+                () -> setChartCells(SettingsActivity.DEFAULT_CHART_CELLS),
+                () -> setChartCells(SettingsActivity.CHART_CELLS_DENSE)
         };
-        AppDialog.actions(this, "显示天数", "天数超过一屏宽度时可以左右滑动查看", labels, runs, null);
+        AppDialog.actions(this, "柱宽", "杆子越粗看得越清，越细则同一屏里天数越多；左右滑可以一直往前看", labels, runs, null);
     }
 
-    private void setChartDays(int days) {
-        if (chartDays() == days) return;
-        SettingsActivity.setChartDays(this, days);
+    private void setChartCells(int cells) {
+        if (chartCells() == cells) return;
+        SettingsActivity.setChartCells(this, cells);
         chartSelected = -1;
         pastCache = null;
-        refreshHome();   // renderDueChart 里会按新天数重排并复位视口
+        refreshHome();   // renderDueChart 里会按新柱宽重排并复位视口
     }
 
     private void switchChartMode(int mode) {
@@ -612,7 +699,7 @@ public class MainActivity extends AppCompatActivity {
         String content =
                 "未来：每格是那天预计到期的题目数量；点某一格看当天构成（今天会拆成到期 / 添加 / 未过 / 逾期）。\n" +
                 "过去：每格是那天实际复习过的题目数量，同一题当天只算一次、跳过不计；点某一格看首遍的记得 / 模糊 / 不会，回炉情况另标。\n" +
-                "天数可在标题菜单里切 7 / 14 / 30 天，超出一屏宽度时左右滑动查看，建议结合具体复习情况安排复习计划";
+                "柱宽在标题菜单里切宽松 7 格 / 标准 10 格 / 紧凑 14 格；天数不限，左右滑动可以一直往前往后看，滑远了点右上角「回今天」回来。";
 
         Dialog dialog = AppDialog.info(this, "柱图怎么读", content);
         dialog.setOnDismissListener(d -> chartHelpOpen = false);

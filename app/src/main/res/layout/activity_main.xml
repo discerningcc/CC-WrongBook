@@ -116,19 +116,49 @@
                     android:layout_marginTop="12dp"
                     android:visibility="gone">
 
-                    <TextView
-                        android:id="@+id/tv_due_title"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:paddingTop="4dp"
-                        android:paddingBottom="4dp"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:foreground="?attr/selectableItemBackground"
-                        android:contentDescription="未来 7 天 · 点此切换或看说明"
-                        android:text="未来 7 天 ▾"
-                        android:textSize="@dimen/text_size_caption"
-                        android:textColor="@color/text_secondary" />
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:id="@+id/tv_due_title"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:foreground="?attr/selectableItemBackground"
+                            android:contentDescription="主页柱图 · 点此切换或看说明"
+                            android:text="未来到期量 ▾"
+                            android:textSize="@dimen/text_size_caption"
+                            android:textColor="@color/text_secondary" />
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <!-- 今天滑出视口时才出现，点一下回到今天那一格 -->
+                        <TextView
+                            android:id="@+id/tv_chart_today"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingLeft="8dp"
+                            android:paddingRight="8dp"
+                            android:paddingTop="2dp"
+                            android:paddingBottom="2dp"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:foreground="?attr/selectableItemBackground"
+                            android:text="回今天"
+                            android:textSize="@dimen/text_size_caption"
+                            android:textColor="@color/home_primary"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
 
                     <!-- 天数档位 7/14/30 可切换：一屏放得下就均分，放不下就在这条里横滑 -->
                     <HorizontalScrollView

@@ -438,7 +438,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
                 getResources().getDimension(R.dimen.text_size_caption));
         footer.setTextColor(getColor(R.color.text_hint));
         footer.setGravity(android.view.Gravity.CENTER);
-        footer.setPadding(dp(16), dp(24), dp(16), dp(24));
+        // 只给文字本身留一点内边距：整行原来是通栏大热区，占位高、点哪儿都算，
+        // 现在按文字宽度收窄，纵向内边距也从 24dp 压到 8dp
+        footer.setPadding(dp(12), dp(8), dp(12), dp(8));
         // 这行字就是上限的说明，顺手让它成为入口：点一下弹与设置页同一个滑杆，
         // 确定并清理后整页按新条数重铺（被删的那几条不该还挂在列表里）
         footer.setClickable(true);
@@ -448,7 +450,12 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             footer.setBackgroundResource(ripple.resourceId);
         }
         footer.setOnClickListener(v -> historyCapController.show(this, this::loadData));
-        container.addView(footer);
+        LinearLayout.LayoutParams footerLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        footerLp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+        footerLp.topMargin = dp(4);
+        footerLp.bottomMargin = dp(8);
+        container.addView(footer, footerLp);
 
         // 铺完后算一次吸顶条：刚进来时第一条日期头还完整可见，吸顶条应是隐藏的
         container.post(this::updateStickyHeader);

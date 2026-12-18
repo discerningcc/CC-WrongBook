@@ -26,6 +26,8 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_CHART_MENU = "chart_menu_open";
     /** 柱图选中格：旋转重建后保留 */
     private static final String KEY_CHART_SELECTED = "chart_selected";
+    /** 柱图横向位置（左端落在第几格，含小数）：旋转重建后保留，别把用户滑到的地方弹回今天 */
+    private static final String KEY_CHART_SCROLL_CELL = "chart_scroll_cell";
 
     private boolean bankEmpty = false;
     /** 复习量弹窗：与设置页共用同一控制器，变更后回刷今日进度行 */
@@ -48,6 +50,8 @@ public class MainActivity extends AppCompatActivity {
     private long pastCacheDay = Long.MIN_VALUE;
     /** 上次摆放视口时的柱宽：只有它变了才把今天重新摆到第 2 格 */
     private int chartScrollCells = -1;
+    /** 旋转重建后待恢复的横向位置（左端所在格，含小数）；< 0 表示无需恢复 */
+    private float pendingScrollCell = -1f;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,6 +77,7 @@ public class MainActivity extends AppCompatActivity {
         chartTip = findViewById(R.id.tv_chart_tip);
         if (savedInstanceState != null) {
             chartSelected = savedInstanceState.getInt(KEY_CHART_SELECTED, -1);
+            pendingScrollCell = savedInstanceState.getFloat(KEY_CHART_SCROLL_CELL, -1f);
         }
         chart.setOnBucketSelectedListener(index -> {
             chartSelected = index;
@@ -399,6 +404,7 @@ public class MainActivity extends AppCompatActivity {
 
     /**
      * 横滑位置：改柱宽时把今天摆到第 2 格（左边留一格昨天当参照）；
+     * 旋转重建时按保存下来的格位还原，别把用户滑到的地方弹回今天；
      * 普通刷新不动，保留用户自己滑到的位置。
      */
     private void applyChartScroll() {
@@ -407,11 +413,41 @@ public class MainActivity extends AppCompatActivity {
         int cells = chartCells();
         boolean changed = chartScrollCells != cells;
         chartScrollCells = cells;
+        float restore = pendingScrollCell;
+        pendingScrollCell = -1f;
+        if (restore >= 0) {
+            scroll.post(() -> {
+                restoreChartScroll(scroll, restore);
+                updateTodayChip();
+            });
+            return;
+        }
         if (!changed) return;
         scroll.post(() -> {
             scroll.scrollTo(todayScrollX(scroll), 0);
             updateTodayChip();
         });
+    }
+
+    /** 把视口左端摆到「第几格」的位置；柱宽在旋转前后不同，所以按格位换算成像素 */
+    private void restoreChartScroll(HorizontalScrollView scroll, float cellIndex) {
+        if (chart == null || chart.getWidth() <= 0) return;
+        int len = chartTimeline == null ? 0 : chartTimeline.length;
+        if (len <= 0) return;
+        float cell = chart.getWidth() / (float) len;
+        int max = Math.max(0, chart.getWidth() - scroll.getWidth());
+        int x = Math.round(cell * Math.max(0f, Math.min(len, cellIndex)));
+        scroll.scrollTo(Math.max(0, Math.min(max, x)), 0);
+    }
+
+    /** 当前视口左端落在第几格（含小数），供旋转重建时保存 */
+    private float currentScrollCell() {
+        HorizontalScrollView scroll = findViewById(R.id.due_chart_scroll);
+        int len = chartTimeline == null ? 0 : chartTimeline.length;
+        if (scroll == null || chart == null || len <= 0 || chart.getWidth() <= 0) return -1f;
+        float cell = chart.getWidth() / (float) len;
+        if (cell <= 0) return -1f;
+        return scroll.getScrollX() / cell;
     }
 
     /** 让今天落在视口第 2 格所需的 scrollX（最左端就是他自己的位置） */
@@ -716,5 +752,6 @@ public class MainActivity extends AppCompatActivity {
         outState.putBoolean(KEY_CHART_HELP, chartHelpOpen);
         outState.putBoolean(KEY_CHART_MENU, chartMenuOpen);
         outState.putInt(KEY_CHART_SELECTED, chartSelected);
+        outState.putFloat(KEY_CHART_SCROLL_CELL, currentScrollCell());
     }
 }

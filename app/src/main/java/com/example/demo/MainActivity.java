@@ -25,10 +25,10 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_CHART_HELP = "chart_help_open";
     /** 柱图菜单打开态：旋转重建后保留 */
     private static final String KEY_CHART_MENU = "chart_menu_open";
-    /** 柱图选中格：旋转重建后保留 */
-    private static final String KEY_CHART_SELECTED = "chart_selected";
-    /** 柱图横向位置（左端落在第几格，含小数）：旋转重建后保留，别把用户滑到的地方弹回今天 */
-    private static final String KEY_CHART_SCROLL_CELL = "chart_scroll_cell";
+    /** 柱图选中格所在日期（绝对天序号）：跨旋转、切柱宽、切题库都按日期认，别用下标 */
+    private static final String KEY_CHART_SELECTED_DAY = "chart_selected_day";
+    /** 柱图视口左端所在日期（绝对天序号，含小数）：同上，旋转重建后别把用户滑到的地方弹回今天 */
+    private static final String KEY_CHART_VIEW_DAY = "chart_view_day";
 
     private boolean bankEmpty = false;
     /** 复习量弹窗：与设置页共用同一控制器，变更后回刷今日进度行 */
@@ -39,8 +39,21 @@ public class MainActivity extends AppCompatActivity {
     private boolean chartHelpOpen = false;
     /** 柱图菜单打开态：同上 */
     private boolean chartMenuOpen = false;
-    /** 柱图选中格（时间轴绝对下标）；-1 = 未选中 */
+    /** 柱图选中格（时间轴绝对下标）；-1 = 未选中。真正可信的是 chartSelectedDay，这个只是换算结果 */
     private int chartSelected = -1;
+    /** 选中格对应的日期；Long.MIN_VALUE = 没选。切题库/跨日/换柱宽都靠它重新定位 */
+    private long chartSelectedDay = Long.MIN_VALUE;
+    /** 视口左端对应的日期（绝对天序号，含小数）：用户滑到哪就记哪，与题库和柱宽都无关 */
+    private double chartViewDay = Double.NaN;
+    /** 还没机会应用的视口锚点（旋转重建时从 Bundle 读回来的），应用一次就清掉 */
+    private double pendingViewDay = Double.NaN;
+    /** 上次渲染的时间轴起点与长度、柱宽、题库：任一变了下一次就得按日期重新定位 */
+    private long chartAxisStart = Long.MIN_VALUE;
+    private int chartAxisLength = -1;
+    private int chartAxisCells = -1;
+    private String chartAxisBank;
+    /** 视口还原时布局未完成的补试次数：别为了等布局而无限重投 */
+    private int viewDayRetry;
     private DueChartView chart;
     private TextView chartTip;
     /** 当前时间轴与「今天」在第几格：提示条、点击换算、「回今天」都用它 */
@@ -49,10 +62,6 @@ public class MainActivity extends AppCompatActivity {
     /** 过去视图的数据缓存：同一次刷新里柱图和提示条共用一份，别重复解析会话文件 */
     private List<ReviewDailyBucketUtil.Entry> pastCache;
     private long pastCacheDay = Long.MIN_VALUE;
-    /** 上次摆放视口时的柱宽：只有它变了才把今天重新摆到第 2 格 */
-    private int chartScrollCells = -1;
-    /** 旋转重建后待恢复的横向位置（左端所在格，含小数）；< 0 表示无需恢复 */
-    private float pendingScrollCell = -1f;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,11 +86,14 @@ public class MainActivity extends AppCompatActivity {
         chart = findViewById(R.id.due_chart);
         chartTip = findViewById(R.id.tv_chart_tip);
         if (savedInstanceState != null) {
-            chartSelected = savedInstanceState.getInt(KEY_CHART_SELECTED, -1);
-            pendingScrollCell = savedInstanceState.getFloat(KEY_CHART_SCROLL_CELL, -1f);
+            chartSelectedDay = savedInstanceState.getLong(KEY_CHART_SELECTED_DAY, Long.MIN_VALUE);
+            chartSelected = -1;   // 下标由日期在 renderDueChart 里换算，重建后下标不可信
+            pendingViewDay = savedInstanceState.getDouble(KEY_CHART_VIEW_DAY, Double.NaN);
         }
         chart.setOnBucketSelectedListener(index -> {
             chartSelected = index;
+            chartSelectedDay = (chartTimeline != null && index >= 0 && index < chartTimeline.length)
+                    ? chartTimeline.dayAt(index) : Long.MIN_VALUE;
             showChartTip();
         });
 
@@ -110,7 +122,10 @@ public class MainActivity extends AppCompatActivity {
         // 时间轴可以滑很远，「回今天」只在今天那格跑出视口时出现
         findViewById(R.id.tv_chart_today).setOnClickListener(v -> scrollToToday());
         HorizontalScrollView chartScroll = findViewById(R.id.due_chart_scroll);
-        chartScroll.setOnScrollChangeListener((v, sx, sy, oldSx, oldSy) -> updateTodayChip());
+        chartScroll.setOnScrollChangeListener((v, sx, sy, oldSx, oldSy) -> {
+            syncViewDayFromScroll();
+            updateTodayChip();
+        });
 
         // 旋转重建后恢复柱图菜单；仅系统重建（savedInstanceState 非空）时执行
         if (savedInstanceState != null && savedInstanceState.getBoolean(KEY_CHART_MENU, false)) {
@@ -363,6 +378,8 @@ public class MainActivity extends AppCompatActivity {
             // 设置里关掉：整块收起，选中态一并清掉，别留一个看不见的选中格
             section.setVisibility(View.GONE);
             chartTimeline = null;
+            chartAxisStart = Long.MIN_VALUE;   // 轴收起了，下次出现按日期重新摆
+            chartAxisLength = -1;
             chartSelected = -1;
             chart.setSelected(-1);
             chartTip.setVisibility(View.GONE);
@@ -379,6 +396,8 @@ public class MainActivity extends AppCompatActivity {
         section.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) {
             chartTimeline = null;
+            chartAxisStart = Long.MIN_VALUE;   // 同上：轴收起期间的位置记忆失效，下次按日期重算
+            chartAxisLength = -1;
             chartSelected = -1;
             chart.setSelected(-1);
             chartTip.setVisibility(View.GONE);
@@ -387,6 +406,21 @@ public class MainActivity extends AppCompatActivity {
         }
         chartTimeline = t;
         chartTodayIndex = (int) (chartToday() - t.startDay);
+        // 位置和选中都按「日期」认：题库、轴长、柱宽任一变都要重算，下标/像素在这里不可信
+        String bank = QuestionStorage.getCurrentBankId(this);
+        boolean bankChanged = chartAxisBank != null && !chartAxisBank.equals(bank);
+        boolean remap = bankChanged || chartAxisStart != t.startDay || chartAxisLength != t.length
+                || chartAxisCells != cells || !Double.isNaN(pendingViewDay);
+        chartAxisStart = t.startDay;
+        chartAxisLength = t.length;
+        chartAxisCells = cells;
+        chartAxisBank = bank;
+        if (bankChanged) {
+            // 换了题库就不再沿用上一个库选中的那天：那边有记录，这边可能一条都没有
+            chartSelected = -1;
+            chartSelectedDay = Long.MIN_VALUE;
+        }
+        chartSelected = indexOfDay(t, chartSelectedDay);
         String title = "到期 / 复习量";
         TextView tvTitle = findViewById(R.id.tv_due_title);
         tvTitle.setText(title + " ▾");
@@ -399,7 +433,7 @@ public class MainActivity extends AppCompatActivity {
         chart.setData(data);
         chart.setChecked(chartChecked(t));
         chart.setSelected(chartSelected);
-        applyChartScroll();
+        applyChartScroll(remap);
         showChartTip();
         updateTodayChip();
     }
@@ -423,51 +457,69 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 横滑位置：改柱宽时把今天摆到第 2 格（左边留一格昨天当参照）；
-     * 旋转重建时按保存下来的格位还原，别把用户滑到的地方弹回今天；
-     * 普通刷新不动，保留用户自己滑到的位置。
+     * 横滑位置：全程按「视口左端是哪一天」认。
+     * 轴长变了（切题库、跨日、到期量变化）、柱宽切了、旋转重建回来了，都按日期重新摆；
+     * 普通刷新（同一根轴、同一柱宽）不动，用户滑到哪就停在哪。
      */
-    private void applyChartScroll() {
+    private void applyChartScroll(boolean remap) {
+        if (!remap) return;
         HorizontalScrollView scroll = findViewById(R.id.due_chart_scroll);
         if (scroll == null) return;
-        int cells = chartCells();
-        boolean changed = chartScrollCells != cells;
-        chartScrollCells = cells;
-        float restore = pendingScrollCell;
-        pendingScrollCell = -1f;
-        if (restore >= 0) {
-            scroll.post(() -> {
-                restoreChartScroll(scroll, restore);
-                updateTodayChip();
-            });
-            return;
-        }
-        if (!changed) return;
         scroll.post(() -> {
-            scroll.scrollTo(todayScrollX(scroll), 0);
+            scrollToViewDay(scroll);
             updateTodayChip();
         });
     }
 
-    /** 把视口左端摆到「第几格」的位置；柱宽在旋转前后不同，所以按格位换算成像素 */
-    private void restoreChartScroll(HorizontalScrollView scroll, float cellIndex) {
-        if (chart == null || chart.getWidth() <= 0) return;
-        int len = chartTimeline == null ? 0 : chartTimeline.length;
+    /** 把视口左端摆到锚点日期；锚点落在新轴外（切到更短的题库最常见）就回落到「今天在第 2 格」 */
+    private void scrollToViewDay(HorizontalScrollView scroll) {
+        if (chart == null || chartTimeline == null) return;
+        int len = chartTimeline.length;
         if (len <= 0) return;
-        float cell = chart.getWidth() / (float) len;
+        if (chart.getWidth() <= 0) {
+            // 布局还没完成（首次进入、刚从后台回来）：等一帧再来，别把锚点丢了
+            if (viewDayRetry++ < 30) scroll.postDelayed(() -> scrollToViewDay(scroll), 32);
+            return;
+        }
+        viewDayRetry = 0;
+        double cell = chart.getWidth() / (double) len;
+        if (cell <= 0) return;
+        double target = Double.isNaN(pendingViewDay) ? chartViewDay : pendingViewDay;
+        pendingViewDay = Double.NaN;
+        double idx = Double.isNaN(target) ? -1 : target - chartTimeline.startDay;
+        if (idx < 0 || idx > len - 1) idx = todayAnchorIndex();
         int max = Math.max(0, chart.getWidth() - scroll.getWidth());
-        int x = Math.round(cell * Math.max(0f, Math.min(len, cellIndex)));
-        scroll.scrollTo(Math.max(0, Math.min(max, x)), 0);
+        int x = (int) Math.round(cell * idx);
+        x = Math.max(0, Math.min(max, x));
+        scroll.scrollTo(x, 0);
+        // 存夹取之后的真实位置：否则滑到最右端时记下的日期比实际能看到的那天还远
+        chartViewDay = chartTimeline.startDay + x / cell;
     }
 
-    /** 当前视口左端落在第几格（含小数），供旋转重建时保存 */
-    private float currentScrollCell() {
-        HorizontalScrollView scroll = findViewById(R.id.due_chart_scroll);
+    /** 「今天在第 2 格」对应的左端格号：左边留一格昨天当参照 */
+    private int todayAnchorIndex() {
         int len = chartTimeline == null ? 0 : chartTimeline.length;
-        if (scroll == null || chart == null || len <= 0 || chart.getWidth() <= 0) return -1f;
-        float cell = chart.getWidth() / (float) len;
-        if (cell <= 0) return -1f;
-        return scroll.getScrollX() / cell;
+        if (len <= 0) return 0;
+        int idx = chartTodayIndex <= 1 ? Math.max(0, chartTodayIndex) : chartTodayIndex - 1;
+        return Math.max(0, Math.min(len - 1, idx));
+    }
+
+    /** 日期 → 轴上下标；没选中或那天不在轴上返回 -1 */
+    private int indexOfDay(Timeline t, long day) {
+        if (t == null || day == Long.MIN_VALUE) return -1;
+        long idx = day - t.startDay;
+        return (idx < 0 || idx >= t.length) ? -1 : (int) idx;
+    }
+
+    /** 记下用户滑到的那天：柱宽、题库、屏幕方向怎么变，语义都不丢 */
+    private void syncViewDayFromScroll() {
+        HorizontalScrollView scroll = findViewById(R.id.due_chart_scroll);
+        if (scroll == null || chart == null || chartTimeline == null) return;
+        int len = chartTimeline.length;
+        if (len <= 0 || chart.getWidth() <= 0) return;
+        double cell = chart.getWidth() / (double) len;
+        if (cell <= 0) return;
+        chartViewDay = chartTimeline.startDay + scroll.getScrollX() / cell;
     }
 
     /** 让今天落在视口第 2 格所需的 scrollX（最左端就是他自己的位置） */
@@ -501,6 +553,7 @@ public class MainActivity extends AppCompatActivity {
         if (scroll == null) return;
         if (chartTimeline != null && chartTodayIndex >= 0 && chartTodayIndex < chartTimeline.length) {
             chartSelected = chartTodayIndex;
+            chartSelectedDay = chartTimeline.dayAt(chartTodayIndex);
             chart.setSelected(chartSelected);
             showChartTip();
         }
@@ -745,9 +798,9 @@ public class MainActivity extends AppCompatActivity {
     private void setChartCells(int cells) {
         if (chartCells() == cells) return;
         SettingsActivity.setChartCells(this, cells);
-        chartSelected = -1;
         pastCache = null;
-        refreshHome();   // renderDueChart 里会按新柱宽重排并把今天摆到第 2 格
+        // 选中格按日期保留：换柱宽只是像素变了，用户看的那天没变
+        refreshHome();   // renderDueChart 里会按新柱宽把视口重新摆回同一天
     }
 
     /** 「柱图 · 用法」：一根轴左右两半各表示什么，并给一条安排复习计划的建议 */
@@ -777,7 +830,9 @@ public class MainActivity extends AppCompatActivity {
         outState.putBoolean(KEY_HELP_DIALOG, helpOpen);
         outState.putBoolean(KEY_CHART_HELP, chartHelpOpen);
         outState.putBoolean(KEY_CHART_MENU, chartMenuOpen);
-        outState.putInt(KEY_CHART_SELECTED, chartSelected);
-        outState.putFloat(KEY_CHART_SCROLL_CELL, currentScrollCell());
+        outState.putLong(KEY_CHART_SELECTED_DAY, chartSelectedDay);
+        // 位置按「左端是哪一天」存：柱宽或题库在重建前后不同也能落回同一天
+        syncViewDayFromScroll();
+        outState.putDouble(KEY_CHART_VIEW_DAY, chartViewDay);
     }
 }

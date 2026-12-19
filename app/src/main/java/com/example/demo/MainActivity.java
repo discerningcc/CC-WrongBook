@@ -31,6 +31,9 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_CHART_VIEW_DAY = "chart_view_day";
 
     private boolean bankEmpty = false;
+    /** 上一次点「开始复习」的时间：连点会叠出两个复习页，各自持有一份会话副本 */
+    private long lastReviewStartAt = 0;
+    private static final long REVIEW_START_DEBOUNCE_MS = 600;
     /** 复习量弹窗：与设置页共用同一控制器，变更后回刷今日进度行 */
     private final BudgetDialogController budgetController = new BudgetDialogController();
     /** 帮助弹窗打开态：跨旋转重建留存，关闭后清标记避免误唤醒 */
@@ -147,6 +150,10 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, "当前题库还没有题目，先添加新题吧", Toast.LENGTH_SHORT).show();
                 return;
             }
+            // 连点会叠出两个复习页：两个实例各持一份会话副本，一个做完、另一个退出时会把归档写回「可继续」
+            long now = System.currentTimeMillis();
+            if (now - lastReviewStartAt < REVIEW_START_DEBOUNCE_MS) return;
+            lastReviewStartAt = now;
             startActivity(new Intent(this, ReviewActivity.class));
         });
         findViewById(R.id.btn_add).setOnClickListener(v ->

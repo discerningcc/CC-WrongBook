@@ -108,11 +108,13 @@ public class SessionStorage {
                 return new ArrayList<>(cacheAll);
             }
         }
+        // 先记版本再扫目录：扫描期间若有写入落地，VERSION 会变，这份结果就不能进缓存
+        long versionBefore = VERSION.get();
         migrateLegacy(context);
         migrateNames(context);
-        List<ReviewSession> list = new ArrayList<>();
+        List<ReviewSession> raw = new ArrayList<>();
         File[] files = dir(context).listFiles();
-        if (files == null) return list;
+        if (files == null) return raw;
         Gson gson = new Gson();
         for (File f : files) {
             if (!f.getName().endsWith(".json")) continue;
@@ -121,28 +123,77 @@ public class SessionStorage {
                 ReviewSession s = gson.fromJson(readFile(f), ReviewSession.class);
                 if (s == null || s.id == null) continue;
                 if (s.items == null) s.items = new ArrayList<>();
-                list.add(s);
+                raw.add(s);
             } catch (Exception e) {
                 // 单个文件坏了只丢这一条，不影响其他记录
                 Log.w(TAG, "skip corrupt session file: " + f.getName(), e);
             }
         }
+        // 同 id 只留一条（取状态最靠后的）：万一目录里残留了同 id 的两个文件，页面上也不会出现两条
+        List<ReviewSession> list = SessionDedupe.onePerId(raw);
         synchronized (CACHE_LOCK) {
-            cacheAll = list;
-            cacheVersion = VERSION.get();
+            if (VERSION.get() == versionBefore) {
+                cacheAll = list;
+                cacheVersion = versionBefore;
+            }
         }
         return new ArrayList<>(list);
     }
 
+    /**
+     * 会话当前状态：写队列里还没落盘的那份优先，其次是磁盘文件名里的状态；都没有返回 null。
+     * 与 exists() 同口径地认「还在队列里」的会话，免得同一轮被判成两条。
+     */
+    public static String statusOf(Context context, String sessionId) {
+        if (sessionId == null) return null;
+        synchronized (WRITE_LOCK) {
+            PendingWrite w = pendingWrites.get(safeId(sessionId));
+            if (w != null) return w.status;
+        }
+        File f = findFile(context, sessionId);
+        NameMeta m = f == null ? null : parseName(f.getName());
+        return m == null ? null : m.status;
+    }
+
     /** 保存单个会话：只写它自己的那个文件（序列化在当前线程，写盘交给后台队列） */
     public static void save(Context context, ReviewSession session) {
+        save(context, session, false);
+    }
+
+    /**
+     * 完成屏上「重做跳过的题」会把同一条会话从已归档拉回进行中。
+     * 这是全局唯一允许往回写的入口，必须由调用方明确声明，别处一律按单向归档处理。
+     */
+    public static void saveReopen(Context context, ReviewSession session) {
+        save(context, session, true);
+    }
+
+    private static void save(Context context, ReviewSession session, boolean reopen) {
         if (session == null || session.id == null) return;
         migrateLegacy(context);
         migrateNames(context);   // 老文件名先改掉，否则同一会话会以新旧两个名字各存一份
         Context app = appOf(context);
+        String incoming = session.status == null ? ReviewSession.STATUS_ACTIVE : session.status;
+        // 归档是单向的：磁盘或写队列里这条已经是终态，一份进行中的旧内存副本不得把它写回去，
+        // 否则复习记录里会冒出一条「未完成 · 可继续」的幽灵记录
+        if (!reopen && !allowsWrite(app, session.id, incoming)) {
+            Log.w(TAG, "drop stale write: id=" + session.id + " status=" + incoming);
+            return;
+        }
         // 结束（归档/完成）时才可能超出上限，标记写完顺手裁剪一次
         boolean trim = !ReviewSession.STATUS_ACTIVE.equals(session.status);
         requestWrite(app, session, new Gson().toJson(session), trim);
+    }
+
+    /** 这次写入会不会把已经归档的会话倒回进行中（队列里更晚的那份也算） */
+    private static boolean allowsWrite(Context context, String sessionId, String incomingStatus) {
+        synchronized (WRITE_LOCK) {
+            PendingWrite w = pendingWrites.get(safeId(sessionId));
+            if (w != null && !SessionDedupe.allowsWrite(w.status, incomingStatus)) return false;
+        }
+        File f = findFile(context, sessionId);
+        NameMeta m = f == null ? null : parseName(f.getName());
+        return m == null || SessionDedupe.allowsWrite(m.status, incomingStatus);
     }
 
     public static void remove(Context context, String sessionId) {
@@ -274,7 +325,15 @@ public class SessionStorage {
             }
         }
         s.originalCount = s.items.size();
-        save(context, s);   // 新会话只写它自己的文件
+        // 新会话当场同步落盘：进复习时靠目录判断「有没有没做完的一轮」，
+        // 若这里交给后台写，落盘前那几十毫秒里再进一次复习就会判成「没有」，
+        // 用同一批到期题再建一个会话——一个做完了，另一个永远停在未作答的「可继续」。
+        // 一条会话 JSON 只有几 KB，同步写一次代价可忽略。
+        Context app = appOf(context);
+        File target = fileOf(context, s);
+        deleteSameId(app, s.id, target);
+        writeAtomic(target, new Gson().toJson(s));
+        VERSION.incrementAndGet();
         return s;
     }
 

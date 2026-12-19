@@ -26,9 +26,10 @@
             </intent-filter>
         </activity>
 
-        <!-- 复习界面 -->
+        <!-- 复习界面：singleTop 防止叠出两个实例各持一份会话副本 -->
         <activity
             android:name=".ReviewActivity"
+            android:launchMode="singleTop"
             android:exported="false" />
 
         <!-- 复习记录 -->

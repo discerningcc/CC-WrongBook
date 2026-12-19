@@ -1047,9 +1047,23 @@ public class ReviewActivity extends AppCompatActivity {
         long leaveGap = takeLeaveGap();
         // 复习记录在历史页被删掉后，本页面可能仍持有那次会话的内存副本；
         // 磁盘上已不存在就丢弃内存会话与缓冲，按全新一轮开始，避免后续切后台/退出又写回复活
-        if (session != null && !SessionStorage.exists(this, session.id)) {
-            abandonDeletedSession();
-            leaveGap = 0;              // 会话已换，旧会话的空档不再补
+        if (session != null) {
+            String diskStatus = SessionStorage.statusOf(this, session.id);
+            if (diskStatus == null) {
+                if (finished) {
+                    // 完成态的那条记录被删了：直接离开，别在完成屏后面又开一轮
+                    session = null;
+                    finish();
+                    return;
+                }
+                abandonDeletedSession();
+                leaveGap = 0;          // 会话已换，旧会话的空档不再补
+            } else if (!finished && !ReviewSession.STATUS_ACTIVE.equals(diskStatus)) {
+                // 同一会话的另一个页面实例已经把它收尾归档：这份旧副本作废。
+                // 否则它退出时会按 ACTIVE 把归档记录写回成「可继续」的幽灵记录。
+                discardStaleCopy();
+                return;
+            }
         }
         // 从题目管理页（修改/重学/斩题/删除）返回时，按题库本体重载当前题；
         // 题目已被删除则走 showCurrentQuestion 的删除兜底，标记跳过并前进。
@@ -1136,6 +1150,20 @@ public class ReviewActivity extends AppCompatActivity {
         overtimeAlert.reset();   // 换了一轮：提醒基线跟着清零
         stopTicker();
         startNewSession(false);
+    }
+
+    /**
+     * 这一轮已经在别处（另一个复习页实例）收尾归档：丢掉内存副本直接离开。
+     * 留住它只会让退出时把归档记录按 ACTIVE 写回去，复习记录里多出一条「可继续」。
+     */
+    private void discardStaleCopy() {
+        pending = null;
+        session = null;
+        finished = false;
+        stopTicker();
+        stopOvertimeRingtone();
+        Toast.makeText(this, "这一轮已在别处完成，已返回", Toast.LENGTH_SHORT).show();
+        finish();
     }
 
     @Override
@@ -1845,7 +1873,9 @@ public class ReviewActivity extends AppCompatActivity {
         session.status = ReviewSession.STATUS_ACTIVE;
         session.endTime = 0;
         session.answerShown = false;
-        persistSession();
+        // 唯一允许把已归档会话拉回进行中的入口
+        session.dwellMap = dwell.snapshot(elapsedNow());
+        SessionStorage.saveReopen(this, session);
         finished = false;
         startTimerSession();
         showCurrentQuestion();

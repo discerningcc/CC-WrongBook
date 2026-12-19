@@ -51,7 +51,7 @@ public class DueChartView extends View {
     /** 一屏放几格（柱宽档位）：格宽 = 视口宽 ÷ 它 */
     private int cellsPerScreen = DEFAULT_CELLS_PER_SCREEN;
     private int[] counts = new int[COUNT];
-    /** 每格「那天是否打过卡」：打过画 ✓，过去有复习但没打卡画 ○，其余不画 */
+    /** 每格「那天是否打过卡」：打过画 ✓，有复习但没打卡画 ○（今天同样适用），其余不画 */
     private boolean[] checked = new boolean[COUNT];
     private String[] labels = new String[COUNT];
     private int selected = -1;
@@ -136,7 +136,7 @@ public class DueChartView extends View {
         invalidate();
     }
 
-    /** 每格那天是否打过卡：打过画 ✓；过去有复习但没打卡画 ○；未来与空白天不画 */
+    /** 每格那天是否打过卡：打过画 ✓；有复习但没打卡画 ○（今天也算）；未来与空白天不画 */
     public void setChecked(boolean[] data) {
         for (int i = 0; i < days; i++) {
             checked[i] = data != null && i < data.length && data[i];
@@ -258,11 +258,11 @@ public class DueChartView extends View {
             boolean isToday = (todayIndex == i);
             int count = counts[i];
 
-            // 标记行：打过卡的那天打勾；还没到的日子与空白日不画
+            // 标记行：打过卡的那天打勾；有复习没打卡的那天（含今天）画空心圈；还没到的日子与空白日不画
             if (i <= todayIndex) {
                 if (checked[i]) {
                     drawCheckMark(canvas, cx, markCenterY, dim);
-                } else if (!isToday && count > 0) {
+                } else if (count > 0) {
                     drawOpenMark(canvas, cx, markCenterY, dim);
                 }
             }

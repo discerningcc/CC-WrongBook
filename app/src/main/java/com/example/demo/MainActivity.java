@@ -228,18 +228,20 @@ public class MainActivity extends AppCompatActivity {
         ProgressBar progress = findViewById(R.id.progress_today);
         TextView emptyHint = findViewById(R.id.tv_empty_hint);
 
+        // 这里按「全部题库合计」计数（打卡是全局一天一条，与题库无关），柱图「今」那格只算当前题库，
+        // 两者口径不同，所以把范围标在数字后面，别让人以为柱图算错了
         if (budget <= 0) {
-            main.setText("今日已完成 " + done + "（不限量）");
+            main.setText("今日已完成 " + done + " 道（全库 · 不限量）");
             sub.setText(HomeSubtitleUtil.dueLine(due));
             progress.setMax(Math.max(1, due));
             progress.setProgress(Math.min(done, due));
         } else if (done >= budget) {
-            main.setText("今日目标已完成 " + done + " / " + budget);
+            main.setText("今日目标已完成 " + done + " / " + budget + "（全库）");
             sub.setText(HomeSubtitleUtil.dueLine(due));
             progress.setMax(budget);
             progress.setProgress(budget);
         } else {
-            main.setText("今日已完成 " + done + " / " + budget);
+            main.setText("今日已完成 " + done + " / " + budget + "（全库）");
             sub.setText(HomeSubtitleUtil.dueLine(due));
             progress.setMax(budget);
             progress.setProgress(done);
@@ -825,11 +827,11 @@ public class MainActivity extends AppCompatActivity {
     /** 「柱图 · 用法」：一根轴左右两半各表示什么，并给一条安排复习计划的建议 */
     private void showChartHelpDialog() {
         String content =
-                "今天在轴上：往右是未来的到期量，每格是那天预计到期的题目数量；点某一格看当天构成（今天会拆成到期 / 添加 / 未过 / 逾期），提示条会写明这天和今天差几天。\n" +
-                "往左是过去的复习量，每格是那天实际复习过的题目数量，同一题当天只算一次、跳过不计；点某一格看首遍的记得 / 模糊 / 不会，回炉情况另标。\n" +
-                "柱色分两半：今天之前淡一档，今天之后正常，今天那格是主色。\n" +
-                "柱顶那行是打卡记号：蓝色 ✓ 表示那天完成过打卡；灰色 ○ 表示那天有复习但没打卡；空着就是那天没复习。\n" +
-                "柱宽在标题菜单里切宽松 7 格 / 标准 10 格 / 紧凑 14 格；天数不限，左右滑动可以一直往前往后看，滑远了点标题右边的「回今天」回来。";
+                "今天在轴上：往右是未来的到期量，每格是那天预计到期的题数；点一格看当天构成。\n" +
+                "往左是过去的复习量，每格是那天实际复习过的题数，同题当天只算一次、跳过不计；点一格看首遍的记得 / 模糊 / 不会，回炉另标。\n" +
+                "整根轴只算当前题库，所以「今」那格是本题库今天复习的不同题数；顶上那行「今日已完成」是全部题库合计、答完一道算一道，两者不同源。\n" +
+                "柱色：今天之前淡一档，今天之后正常，今天那格是主色。柱顶是打卡记号：蓝色 ✓ 是那天完成过打卡，灰色 ○ 是有复习没打卡（今天也一样），空着是没复习。\n" +
+                "柱宽在标题菜单里切 7 / 10 / 14 格；天数不限，滑远了点「回今天」回来。";
 
         Dialog dialog = AppDialog.info(this, "柱图怎么读", content);
         dialog.setOnDismissListener(d -> chartHelpOpen = false);

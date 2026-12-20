@@ -1118,7 +1118,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="未来 7 天到期柱"
+                                android:text="主页柱图"
                                 android:textColor="@color/text_primary"
                                 android:textSize="@dimen/text_size_emphasis"
                                 android:textStyle="bold" />
@@ -1127,7 +1127,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="主页信息卡里显示今天到第 6 天的到期分布，点柱子可看当天题数"
+                                android:text="主页信息卡里的到期与复习分布，可左右滑看更远的日期，点柱子看当天题数"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="@dimen/text_size_caption" />
                         </LinearLayout>

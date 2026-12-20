@@ -68,12 +68,25 @@ public class QuestionBankActivity extends AppCompatActivity {
     private static final String STATE_MULTI = "list_multi_mode";
     private static final String STATE_MULTI_IDS = "list_multi_ids";
     private static final String STATE_BATCH_KIND = "list_batch_kind";
+    private static final String STATE_EXACT_ONLY = "list_exact_only";
+    /** 精确命中少于这个数才补相近结果：精确已经够多时别把列表搅浑 */
+    private static final int FUZZY_TRIGGER = 20;
 
     private RecyclerView recyclerView;
     private SearchView searchView;
     private TextView tvStats;
     private TextView tvEmpty;
     private TextView tvSortLabel;
+    private LinearLayout searchTipRow;
+    private TextView tvSearchTip;
+    private TextView btnExactOnly;
+    /** 只看精确：相近匹配补位后用户可切掉，只在本次页面里有效 */
+    private boolean exactOnly;
+    private int exactHits;
+    private int fuzzyHits;
+    /** 拼音首字母缓存：key 是「题干+答案+ID」原文，reload 时整体清掉 */
+    private final java.util.Map<String, String> pinyinCache = new java.util.HashMap<>();
+    private android.icu.text.Transliterator hanLatin;
     /** 当前展开的排序菜单；null 表示未展开 */
     private PopupWindow sortMenu;
     /** 当前展开的卡片长按菜单；null 表示未展开 */
@@ -160,6 +173,13 @@ public class QuestionBankActivity extends AppCompatActivity {
         tvStats = findViewById(R.id.tv_stats);
         tvEmpty = findViewById(R.id.tv_empty);
         tvSortLabel = findViewById(R.id.tv_sort_label);
+        searchTipRow = findViewById(R.id.search_tip_row);
+        tvSearchTip = findViewById(R.id.tv_search_tip);
+        btnExactOnly = findViewById(R.id.btn_exact_only);
+        btnExactOnly.setOnClickListener(v -> {
+            exactOnly = !exactOnly;
+            applyFilter();
+        });
 
         multiBar = findViewById(R.id.multi_bar);
         btnMultiCancel = findViewById(R.id.btn_multi_cancel);
@@ -215,6 +235,7 @@ public class QuestionBankActivity extends AppCompatActivity {
                 }
             }
             restoreBatchKind = savedInstanceState.getInt(STATE_BATCH_KIND, -1);
+            exactOnly = savedInstanceState.getBoolean(STATE_EXACT_ONLY, false);
         } else if (getIntent().getIntExtra(EXTRA_PRESET_CAT, -1) == PRESET_CAT_DUE) {
             // 从主页「待复习 N 道」进来：等于替用户点一下「待复习」胶囊，其余条件保持空白
             catStates[CAT_DUE] = ListFilter.INCLUDE;
@@ -467,6 +488,8 @@ public class QuestionBankActivity extends AppCompatActivity {
         // 先倒序（最新添加的在最上面），再按当前排序选项重排
         Collections.reverse(allQuestions);
         sortQuestions();
+        // 题目文本变了，拼音缓存必须整体作废
+        pinyinCache.clear();
 
         refreshLevelCounts();
         refreshTitle();
@@ -881,9 +904,40 @@ public class QuestionBankActivity extends AppCompatActivity {
 
     private void applyFilter() {
         shown.clear();
+        exactHits = 0;
+        fuzzyHits = 0;
+        List<Question> base = new ArrayList<>();
         for (Question q : allQuestions) {
-            if (passesFilter(q) && passesKeyword(q)) shown.add(q);
+            if (passesFilter(q)) base.add(q);
         }
+
+        if (tokens.isEmpty()) {
+            shown.addAll(base);
+        } else {
+            // 精确命中：维持现有顺序在前；相近命中补在后面、越像越靠前。
+            // 精确结果已经够多时不补相近，免得把本来准的结果搅浑
+            List<Question> exact = new ArrayList<>();
+            List<Question> rest = new ArrayList<>();
+            for (Question q : base) {
+                if (passesKeyword(q)) exact.add(q); else rest.add(q);
+            }
+            exactHits = exact.size();
+            shown.addAll(exact);
+            if (!rest.isEmpty() && exact.size() < FUZZY_TRIGGER) {
+                List<Hit> hits = new ArrayList<>();
+                for (int i = 0; i < rest.size(); i++) {
+                    Question q = rest.get(i);
+                    int cost = FuzzySearch.score(haystackOf(q), tokens, this::initialsOf);
+                    if (cost > 0) hits.add(new Hit(q, cost, i));
+                }
+                hits.sort((a, b) -> a.cost != b.cost ? a.cost - b.cost : a.order - b.order);
+                fuzzyHits = hits.size();
+                if (!exactOnly) {
+                    for (Hit h : hits) shown.add(h.q);
+                }
+            }
+        }
+
         // 多选态下筛选/搜索把题藏起来时同步取消勾选，避免「看不见却被删」
         if (multiMode) {
             java.util.Set<String> visibleIds = new java.util.HashSet<>();
@@ -891,9 +945,90 @@ public class QuestionBankActivity extends AppCompatActivity {
             selectedIds.retainAll(visibleIds);
         }
         adapter.updateList(shown);
+        updateSearchTip();
         updateEmptyState();
         updateStats();
         updateMultiUi();
+    }
+
+    /** 相近命中条目：cost 越小越像，order 用于同分时保持原顺序 */
+    private static final class Hit {
+        final Question q;
+        final int cost;
+        final int order;
+
+        Hit(Question q, int cost, int order) {
+            this.q = q;
+            this.cost = cost;
+            this.order = order;
+        }
+    }
+
+    /** 搜索提示行：只在有相近匹配补位时露出，右侧按钮在「只看精确 / 显示相近」间切换 */
+    private void updateSearchTip() {
+        boolean show = !tokens.isEmpty() && fuzzyHits > 0;
+        searchTipRow.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        if (exactOnly) {
+            tvSearchTip.setText("只看精确 · 已隐藏 " + fuzzyHits + " 条相近匹配");
+            btnExactOnly.setText("显示相近");
+            btnExactOnly.setVisibility(View.VISIBLE);
+        } else if (exactHits > 0) {
+            tvSearchTip.setText("精确 " + exactHits + " 条，另 " + fuzzyHits + " 条为相近匹配");
+            btnExactOnly.setText("只看精确");
+            btnExactOnly.setVisibility(View.VISIBLE);
+        } else {
+            tvSearchTip.setText("没有精确匹配，以下是相近的 " + fuzzyHits + " 条");
+            btnExactOnly.setVisibility(View.GONE);
+        }
+    }
+
+    /** 搜索用的一整段文本：题干 + 答案 + ID */
+    private static String haystackOf(Question q) {
+        return safe(q.content) + "\n" + safe(q.answer) + "\n" + safe(q.id);
+    }
+
+    /**
+     * 拼音首字母（「三角形」→「sjx」）：ICU 逐字转 Han-Latin，去掉声调后取每字首字母。
+     * 结果按整段文本缓存，逐个关键词重算时才不会卡。
+     */
+    private String initialsOf(String text) {
+        String cached = pinyinCache.get(text);
+        if (cached != null) return cached;
+        String out = buildInitials(text);
+        pinyinCache.put(text, out);
+        return out;
+    }
+
+    private String buildInitials(String text) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            if (hanLatin == null) {
+                hanLatin = android.icu.text.Transliterator.getInstance("Han-Latin");
+            }
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c < 0x2E80) {
+                    // ASCII 部分（字母保留、数字与标点跳过）：ID 不进拼音串，免得 sjx 撞上题号
+                    if (c >= 'a' && c <= 'z') sb.append(c);
+                    else if (c >= 'A' && c <= 'Z') sb.append((char) (c + 32));
+                    continue;
+                }
+                String latin = hanLatin.transliterate(String.valueOf(c));
+                String norm = java.text.Normalizer.normalize(latin, java.text.Normalizer.Form.NFD);
+                for (int k = 0; k < norm.length(); k++) {
+                    char letter = Character.toLowerCase(norm.charAt(k));
+                    if (letter >= 'a' && letter <= 'z') {
+                        sb.append(letter);
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            // ICU 缺失或被裁掉时降级：没有拼音串，就当这条路不存在
+            return "";
+        }
+        return sb.toString();
     }
 
     /** 类别逐项三态叠加：包含项须命中、排除项须不命中；等级同样按三态再叠一层 */
@@ -909,8 +1044,7 @@ public class QuestionBankActivity extends AppCompatActivity {
 
     private boolean passesKeyword(Question q) {
         if (tokens.isEmpty()) return true;
-        String haystack = (safe(q.content) + "\n" + safe(q.answer) + "\n" + safe(q.id))
-                .toLowerCase(Locale.getDefault());
+        String haystack = haystackOf(q).toLowerCase(Locale.getDefault());
         for (String t : tokens) {
             if (!haystack.contains(t)) return false;
         }
@@ -925,7 +1059,7 @@ public class QuestionBankActivity extends AppCompatActivity {
         if (shown.isEmpty()) {
             tvEmpty.setText(tokens.isEmpty()
                     ? "这个筛选下没有题目"
-                    : "没有匹配的题目\n换个关键词，或点「全部」看看");
+                    : "没有匹配的题目\n换个更短的关键词，或试试拼音首字母（如 sjx）");
             tvEmpty.setVisibility(View.VISIBLE);
         } else {
             tvEmpty.setVisibility(View.GONE);
@@ -986,6 +1120,7 @@ public class QuestionBankActivity extends AppCompatActivity {
         outState.putInt(STATE_ACTION_KIND, restoreActionKind);
         // 多选态：模式开关 + 已选 id + 打开中的批量确认类型
         outState.putBoolean(STATE_MULTI, multiMode);
+        outState.putBoolean(STATE_EXACT_ONLY, exactOnly);
         ArrayList<String> ids = new ArrayList<>(selectedIds);
         outState.putStringArrayList(STATE_MULTI_IDS, ids);
         outState.putInt(STATE_BATCH_KIND, restoreBatchKind);

@@ -49,6 +49,9 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     private static final String KEY_OVERTIME_FILTER = "history_overtime_filter";
     private static final String KEY_UNDO_SESSION = "history_undo_session";
 
+    /** 从「复习完成 → 查看本次记录」进来时带上的会话 id：这一条要展开并滚到眼前 */
+    public static final String EXTRA_FOCUS_SESSION = "focus_session";
+
     /** 结果维度胶囊：0 号「不限」（不按结果过滤），其余按会话里是否出现过该结果命中 */
     private static final String[] FILTER_LABELS = {"不限", "不会", "模糊", "跳过", "未答"};
     private static final int FILTER_ALL = 0;
@@ -122,6 +125,21 @@ public class ReviewHistoryActivity extends AppCompatActivity {
     /** 刚换过筛选：这次铺列表要把第一个命中的日期组展开，否则命中记录可能全在折叠组里 */
     private boolean pendingAutoExpandFirst;
 
+    /**
+     * 「查看本次记录」带进来的会话：只在这次进入时用一次——展开它所在的日期组与它本身、滚到眼前，
+     * 用户随后手动收起或滑动不再被拉回。null 表示不是从这个入口进来的。
+     */
+    private String focusSessionId;
+    /** 已经解析过 focusSessionId（含「记录已不存在」的结果），别在每次重铺时再来一遍 */
+    private boolean focusResolved;
+    /** 聚焦会话所在日期（天序号）；Long.MIN_VALUE = 没有 */
+    private long focusDay = Long.MIN_VALUE;
+    /** 聚焦那天的日期头：滚动锚点用它，让日期和卡片一起出现 */
+    private View focusDayHeader;
+    private int focusLastTop = -1;
+    /** 已经滚过一次，别再抢用户的滚动 */
+    private boolean focusScrolled;
+
     // 删除后的撤销条：8 秒内点「撤销」把整条会话原样写回
     private LinearLayout undoBar;
     private TextView undoText;
@@ -183,6 +201,12 @@ public class ReviewHistoryActivity extends AppCompatActivity {
             overtimeFilter = savedInstanceState.getBoolean(KEY_OVERTIME_FILTER, false);
             Object undone = savedInstanceState.getSerializable(KEY_UNDO_SESSION);
             if (undone instanceof ReviewSession) restoreUndoSession = (ReviewSession) undone;
+        } else {
+            // 从「复习完成 → 查看本次记录」进来（不是旋转重建）：记下那条会话，
+            // 铺列表时展开它所在的日期组与它本身，并滚到眼前
+            String focus = getIntent() == null ? null
+                    : getIntent().getStringExtra(EXTRA_FOCUS_SESSION);
+            if (focus != null && !focus.isEmpty()) focusSessionId = focus;
         }
         if (filterIndex < 0 || filterIndex >= FILTER_LABELS.length) filterIndex = FILTER_ALL;
         if (statusFilter != ReviewSession.STATUS_FILTER_DONE
@@ -334,6 +358,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         if (stickyBar != null) stickyBar.setVisibility(View.GONE);
         stickyPin = null;   // 列表重建，旧的日期头已经作废
         stickyAnchor = null;
+        focusDayHeader = null;
 
         // 上一次留下的延迟建卡任务全部作废，免得往已经清空的容器里插卡
         deferredDayBuilds.clear();
@@ -345,6 +370,8 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         int bankCount = 0;
         List<ReviewSession> all = SessionStorage.loadAll(this);
         dataVersion = SessionStorage.version();   // 记住这一版数据，onResume 时对得上就不重铺
+        // 先按「查看本次记录」的目标把范围、展开态摆好，再走下面的过滤与分桶
+        applyFocusSession(all);
         for (ReviewSession s : all) {
             rawCount++;
             boolean sameBank = s.bankId != null && s.bankId.equals(currentBankId);
@@ -422,11 +449,14 @@ public class ReviewHistoryActivity extends AppCompatActivity {
                     ? !collapsedDays.contains(dayKey)
                     : expandedDays.contains(dayKey);
             if (dayKey.equals(autoOpenDay)) open = true;
+            // 「查看本次记录」那条所在的日期一律展开、且当场建好，等它滚过去时已经是展开态
+            boolean focusHere = day == focusDay;
+            if (focusHere) open = true;
             // 今天这一组立即建（进来第一眼就看它），其余展开的日期排到首帧之后逐帧补
-            boolean deferCards = open && day != today;
+            boolean deferCards = open && day != today && !focusHere;
             // 更早的、默认折叠的日期组连标题行也一起延后：上百个标题行同样会挤在首帧里
             // （最近 7 天里被手动收起的那几天不延后，它们位置靠上、用户刚动过）
-            boolean deferHeader = !open && !recent;
+            boolean deferHeader = !open && !recent && !focusHere;
             addDayGroup(header, day, recent, bucket.size(), open, bucket, deferCards, deferHeader);
         }
         pumpDeferredDayBuilds();
@@ -464,6 +494,108 @@ public class ReviewHistoryActivity extends AppCompatActivity {
 
         // 铺完后算一次吸顶条：刚进来时第一条日期头还完整可见，吸顶条应是隐藏的
         container.post(this::updateStickyHeader);
+        // 「查看本次记录」进来：展开态已就位，滚到那一条（只滚一次，别抢用户之后的滚动）
+        scrollToFocus();
+    }
+
+    /**
+     * 「查看本次记录」的目标会话：把它的范围、日期组与卡片提前摆成展开态。
+     * 只做一次；记录已被删除或清理时什么都不做，页面按常规逻辑铺。
+     */
+    private void applyFocusSession(List<ReviewSession> all) {
+        if (focusSessionId == null || focusResolved) return;
+        focusResolved = true;
+        ReviewSession target = null;
+        for (ReviewSession s : all) {
+            if (focusSessionId.equals(s.id)) {
+                target = s;
+                break;
+            }
+        }
+        if (target == null) {
+            focusSessionId = null;
+            return;
+        }
+        // 默认只看当前题库；这条属于别的题库时先把范围放开，否则它根本不会出现在列表里
+        String currentBankId = QuestionStorage.getCurrentBankId(this);
+        if (!showAllBanks && target.bankId != null && !target.bankId.equals(currentBankId)) {
+            showAllBanks = true;
+            styleFilterChips();
+        }
+        long day = SessionStorage.dayStart(target.startTime);
+        long today = SessionStorage.dayStart(System.currentTimeMillis());
+        long oneDay = 24L * 60 * 60 * 1000;
+        boolean recent = day >= today - (EXPAND_DAYS - 1) * oneDay;
+        String dayKey = String.valueOf(day);
+        if (recent) collapsedDays.remove(dayKey); else expandedDays.add(dayKey);
+        expandedSessions.add(focusSessionId);
+        focusDay = day;
+    }
+
+    /** 把聚焦的那条会话滚到吸顶条下方，卡片整张露出来；放得下就把它所在的日期头也带上 */
+    private void scrollToFocus() {
+        if (focusSessionId == null || focusScrolled) return;
+        focusScrolled = true;
+        focusLastTop = -1;
+        waitAndScrollToFocus(0);
+    }
+
+    /**
+     * 等列表真的排完再滚：更早的日期组是逐帧补建的，补建之前量到的位置偏小，
+     * 滚过去会停在上一组里。这里要求「没有待建组」且目标位置连续两帧不变，才落滚动。
+     */
+    private void waitAndScrollToFocus(final int attempt) {
+        if (attempt > 240) return;   // 兜底：4 秒还没稳定就不滚了，别把用户卡在这儿
+        final ScrollView sv = (ScrollView) scroll;
+        sv.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            View card = cardById.get(focusSessionId);
+            if (card == null) card = focusDayHeader;   // 卡片还没建出来就先用日期头占位判断
+            if (card == null) {
+                sv.postOnAnimation(() -> waitAndScrollToFocus(attempt + 1));
+                return;
+            }
+            int top = topInContainer(card);
+            boolean settled = deferredDayBuilds.isEmpty() && top > 0 && top == focusLastTop;
+            focusLastTop = top;
+            if (!settled) {
+                sv.postOnAnimation(() -> waitAndScrollToFocus(attempt + 1));
+                return;
+            }
+            applyFocusScroll(card);
+        });
+    }
+
+    private void applyFocusScroll(View target) {
+        ScrollView sv = (ScrollView) scroll;
+        View header = focusDayHeader;
+        int bar = stickyBarHeight();
+        int cardTop = topInContainer(target);
+        int headTop = header == null ? cardTop : topInContainer(header);
+        int viewH = sv.getHeight();
+        // 日期头到卡片底这一段能不能整个塞进可视区：能就从头显示，不能就只保证卡片完整
+        int need = cardTop + target.getHeight() - headTop;
+        int y;
+        if (viewH > 0 && need + bar + dp(8) <= viewH) {
+            y = Math.max(0, headTop - bar);
+        } else {
+            y = Math.max(0, cardTop - bar);
+        }
+        stickyPin = null;    // 交给常规吸顶逻辑按真实位置判断，别钉错一天
+        stickyPinY = -1;
+        sv.scrollTo(0, y);
+        updateStickyHeader();
+    }
+
+    /** 吸顶条高度：还没露出来时高度是 0，先按屏幕宽度量一次，别拿 0 当偏移 */
+    private int stickyBarHeight() {
+        if (stickyBar == null) return 0;
+        if (stickyBar.getHeight() > 0) return stickyBar.getHeight();
+        int w = scroll.getWidth() > 0 ? scroll.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        stickyBar.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int h = stickyBar.getMeasuredHeight();
+        return h > 0 ? h : dp(28);
     }
 
     /** 空态文案：筛选没命中时也给一条出路，别只说「暂无」 */
@@ -887,6 +1019,7 @@ public class ReviewHistoryActivity extends AppCompatActivity {
         label.setTextColor(getColor(R.color.text_hint));
         head.addView(label, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (day == focusDay) focusDayHeader = head;   // 「查看本次记录」的滚动锚点
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);

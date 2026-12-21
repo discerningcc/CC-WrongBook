@@ -1909,7 +1909,12 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     private void openHistory() {
-        startActivity(new Intent(this, ReviewHistoryActivity.class));
+        Intent intent = new Intent(this, ReviewHistoryActivity.class);
+        // 带上本轮会话：记录页进去就把那一条展开并滚到眼前，不用再手动找、手动点开
+        if (session != null && session.id != null) {
+            intent.putExtra(ReviewHistoryActivity.EXTRA_FOCUS_SESSION, session.id);
+        }
+        startActivity(intent);
         finish();
     }
 

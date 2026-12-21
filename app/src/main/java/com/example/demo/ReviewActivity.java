@@ -689,7 +689,7 @@ public class ReviewActivity extends AppCompatActivity {
 
         enableButtons(true);
         beginQuestionDwell(session.currentIndex < session.items.size()
-                ? session.items.get(session.currentIndex).questionId : null);
+                ? session.items.get(session.currentIndex) : null);
 
         // 旋转重建后回滚到原来看到的位置：只有还停在同一题才恢复，换题一律从头看
         if (pendingScrollRatio > 0f && q.id != null && q.id.equals(pendingScrollQid)) {
@@ -1265,13 +1265,15 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     /**
-     * 本题停留计时起点：按题目 id 归属，只要还是同一道题就接着累计。
-     * 菜单「上一题」退回、旋转重建、从详情页返回、重做跳过都不清零；
-     * 只有真的换了另一道题才从该题已有累计（通常为 0）起算。暂停态保持冻结。
+     * 本题停留计时起点：按计时键归属——原题用题目 id，重做副本用「id#2」。
+     * 只要还是同一遍（菜单「上一题」退回、旋转重建、从详情页返回、重做跳过）就接着累计；
+     * 走到同一道题的重做副本是第二遍独立作答，从 0 起算，不带首遍的累计。
+     * 暂停态保持冻结。
      */
-    private void beginQuestionDwell(String questionId) {
+    private void beginQuestionDwell(ReviewSession.Item item) {
         if (!timerOn || session == null) return;
-        dwell.begin(questionId, elapsedNow(), session.timerPaused);
+        dwell.begin(ReviewDwellTracker.keyOf(item == null ? null : item.questionId,
+                item != null && item.redo), elapsedNow(), session.timerPaused);
     }
 
     /** 回前台：短于 30 分钟的空档计入总时长与离开时那道题，超长空档剔除后另起一段 */

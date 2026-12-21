@@ -217,4 +217,65 @@ public class ReviewDwellTrackerTest {
         t.credit(Q1, -5);
         assertEquals(10_000, t.now(10_000));
     }
+
+    // ===== 重做副本单独计时：同一道题的第二遍不带首遍累计 =====
+
+    @Test
+    public void keyOfDefaultsToQuestionIdAndSuffixesRedoCopy() {
+        assertEquals(Q1, ReviewDwellTracker.keyOf(Q1, false));
+        assertEquals(Q1 + ReviewDwellTracker.REDO_SUFFIX, ReviewDwellTracker.keyOf(Q1, true));
+        assertEquals(null, ReviewDwellTracker.keyOf(null, false));
+        assertEquals(null, ReviewDwellTracker.keyOf(null, true));
+    }
+
+    @Test
+    public void redoCopyStartsFromZeroWhileOriginalKeepsItsTotal() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        String first = ReviewDwellTracker.keyOf(Q1, false);
+        String copy = ReviewDwellTracker.keyOf(Q1, true);
+
+        t.begin(first, 0, false);
+        assertEquals(200_000, t.now(200_000));      // 首遍看了 200 秒，答「不会」
+        t.begin(Q2, 200_000, false);                 // 换到别的题，首遍结算
+        t.begin(copy, 300_000, false);               // 队尾的重做副本
+        assertEquals(0, t.now(300_000));             // 副本从 0 起，不带首遍的 200 秒
+        assertEquals(30_000, t.now(330_000));
+
+        t.begin(first, 330_000, false);              // 「上一题」退回原题仍接自己的累计
+        assertEquals(200_000, t.now(330_000));
+    }
+
+    @Test
+    public void redoCopyKeySurvivesSerializeRestore() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        String first = ReviewDwellTracker.keyOf(Q1, false);
+        String copy = ReviewDwellTracker.keyOf(Q1, true);
+        t.begin(first, 0, false);
+        t.settle(180_000);
+        t.begin(copy, 180_000, false);
+        t.settle(210_000);                            // 副本第二遍 30 秒
+
+        ReviewDwellTracker back = new ReviewDwellTracker();
+        back.restore(t.serialize());                   // 形如 q1=180000;q1#2=30000
+        back.begin(first, 0, false);
+        assertEquals(180_000, back.now(0));
+        back.begin(copy, 0, false);
+        assertEquals(30_000, back.now(0));
+    }
+
+    @Test
+    public void resetOnRedoCopyLeavesOriginalTotal() {
+        ReviewDwellTracker t = new ReviewDwellTracker();
+        String first = ReviewDwellTracker.keyOf(Q1, false);
+        String copy = ReviewDwellTracker.keyOf(Q1, true);
+        t.begin(first, 0, false);
+        t.settle(120_000);
+        t.begin(copy, 120_000, false);
+        assertEquals(20_000, t.now(140_000));
+
+        t.reset(copy, 140_000);                        // 长按只清当前这一遍
+        assertEquals(0, t.now(140_000));
+        t.begin(first, 140_000, false);
+        assertEquals(120_000, t.now(140_000));         // 首遍不受影响
+    }
 }

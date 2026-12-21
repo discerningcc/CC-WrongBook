@@ -4,13 +4,28 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 本题停留计时：按题目 id 归属，不按下标。
+ * 本题停留计时：按「计时键」归属，不按下标。
  *
  * <p>同一道题反复进入（菜单「上一题」退回、旋转重建、从题目管理页返回、重做跳过）
  * 都只是开一个新段，之前累计保留；只有会话整体切换才 {@link #clear()}。
- * 纯运算类，不碰 Android，方便 JVM 单测。</p>
+ *
+ * <p>计时键默认就是题目 id；同一道题的「不会 → 重做副本」是第二遍独立作答，
+ * 用 {@link #keyOf(String, boolean)} 加后缀单独记，否则副本一进来就带着首遍的累计，
+ * 显示、超时标红与流水的「重做用时」全被首遍污染。纯运算类，不碰 Android，方便 JVM 单测。</p>
  */
 public final class ReviewDwellTracker {
+
+    /** 重做副本的计时键后缀 */
+    public static final String REDO_SUFFIX = "#2";
+
+    /**
+     * 由题目 id 与「是否重做副本」得到计时键：原题沿用 id（兼容旧会话的 dwellMap），副本加后缀。
+     * 每题最多一份副本（{@link ReviewSession#REDO_CAP}），所以两种键不会撞。
+     */
+    public static String keyOf(String questionId, boolean redo) {
+        if (questionId == null) return null;
+        return redo ? questionId + REDO_SUFFIX : questionId;
+    }
 
     /** 各题已结算的累计毫秒 */
     private final Map<String, Long> bases = new HashMap<>();

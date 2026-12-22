@@ -1141,45 +1141,60 @@
                             android:trackTint="@color/switch_track" />
                     </LinearLayout>
 
+                    <!-- 子项：今日完成去向（缩进 + 左侧引导线，跟随主页柱图） -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:gravity="center_vertical"
                         android:layout_marginTop="12dp">
+
+                        <View
+                            android:layout_width="2dp"
+                            android:layout_height="match_parent"
+                            android:background="@color/divider"
+                            android:layout_marginStart="4dp"
+                            android:layout_marginEnd="14dp" />
 
                         <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:orientation="vertical">
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical">
 
-                            <TextView
-                                android:id="@+id/tv_today_dest_title"
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/tv_today_dest_title"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="今日完成去向"
+                                    android:textColor="@color/text_primary"
+                                    android:textSize="@dimen/text_size_emphasis"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tv_today_dest_hint"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="未来柱顶部深一段，标出今天做完的题排到了哪天；点一格可在提示条里拆出其中几道"
+                                    android:textColor="@color/text_secondary"
+                                    android:textSize="@dimen/text_size_caption" />
+                            </LinearLayout>
+
+                            <Switch
+                                android:id="@+id/switch_today_dest"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="今日完成去向"
-                                android:textColor="@color/text_primary"
-                                android:textSize="@dimen/text_size_emphasis"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tv_today_dest_hint"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="未来柱顶部深一段，标出今天做完的题排到了哪天；点一格可在提示条里拆出其中几道"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="@dimen/text_size_caption" />
+                                android:layout_marginStart="12dp"
+                                android:thumbTint="@color/switch_thumb"
+                                android:trackTint="@color/switch_track" />
                         </LinearLayout>
-
-                        <Switch
-                            android:id="@+id/switch_today_dest"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
-                            android:thumbTint="@color/switch_thumb"
-                            android:trackTint="@color/switch_track" />
                     </LinearLayout>
 
                     <LinearLayout

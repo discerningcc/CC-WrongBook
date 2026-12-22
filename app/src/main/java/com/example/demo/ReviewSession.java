@@ -138,17 +138,31 @@ public class ReviewSession implements Serializable {
      * · 仍有重做副本待答的不会题 → 未完成。
      */
     public int closedOriginalCount() {
+        return closedOriginalCount(-1, null);
+    }
+
+    /**
+     * 同上，但可把一条「尚未提交的作答缓冲」按最终结果计入：
+     * 页头进度要立刻反映第 2 遍不会已经用尽重做次数这件事，不能拖到下一题提交后才 +1。
+     *
+     * @param pendingIndex  缓冲所在 items 下标，&lt;0 表示没有缓冲
+     * @param pendingResult 缓冲里的结果，覆盖该条已落盘的结果
+     */
+    public int closedOriginalCount(int pendingIndex, String pendingResult) {
         Set<String> all = new HashSet<>();
         Set<String> closed = new HashSet<>();
         Map<String, Integer> forgetOcc = new HashMap<>();
         if (items != null) {
-            for (Item it : items) {
+            for (int i = 0; i < items.size(); i++) {
+                Item it = items.get(i);
                 if (it.questionId == null) continue;
                 all.add(it.questionId);
-                if (RESULT_KNOW.equals(it.result) || RESULT_VAGUE.equals(it.result)
-                        || RESULT_SKIP.equals(it.result) || RESULT_EXCLUDED.equals(it.result)) {
+                String result = i == pendingIndex && pendingResult != null
+                        ? pendingResult : it.result;
+                if (RESULT_KNOW.equals(result) || RESULT_VAGUE.equals(result)
+                        || RESULT_SKIP.equals(result) || RESULT_EXCLUDED.equals(result)) {
                     closed.add(it.questionId);
-                } else if (RESULT_FORGET.equals(it.result)) {
+                } else if (RESULT_FORGET.equals(result)) {
                     forgetOcc.merge(it.questionId, 1, Integer::sum);
                 }
             }

@@ -1610,31 +1610,13 @@ public class ReviewActivity extends AppCompatActivity {
     }
 
     /**
-     * 页面展示用已完成数：在已提交口径上，再把未提交缓冲里「完成类」作答临时计入；
+     * 页面展示用已完成数：在已提交口径上，把未提交缓冲按它的结果一起算进去；
      * 仅影响页头显示，不落盘——缓冲被退回丢弃后计数自然回退。
      */
     private int displayClosedCount() {
-        int n = session.closedOriginalCount();
-        if (pending == null || session == null) return n;
-        ReviewSession.Item self = session.items.get(pending.index);
-        String id = self.questionId;
-        if (id == null) return n;
-        boolean closedPending = ReviewSession.RESULT_KNOW.equals(pending.result)
-                || ReviewSession.RESULT_VAGUE.equals(pending.result)
-                || ReviewSession.RESULT_SKIP.equals(pending.result)
-                || ReviewSession.RESULT_EXCLUDED.equals(pending.result);
-        if (!closedPending) return n;
-        // 同一题在已提交部分已算过完成，避免重复 +1
-        for (ReviewSession.Item it : session.items) {
-            if (id.equals(it.questionId) && it.answeredAt > 0
-                    && (ReviewSession.RESULT_KNOW.equals(it.result)
-                    || ReviewSession.RESULT_VAGUE.equals(it.result)
-                    || ReviewSession.RESULT_SKIP.equals(it.result)
-                    || ReviewSession.RESULT_EXCLUDED.equals(it.result))) {
-                return n;
-            }
-        }
-        return n + 1;
+        if (session == null) return 0;
+        if (pending == null) return session.closedOriginalCount();
+        return session.closedOriginalCount(pending.index, pending.result);
     }
 
     /** 右上角菜单：上一题 / 跳过 / 斩题 / 管理本题 / 退出复习；与列表页排序菜单同一套观感 */

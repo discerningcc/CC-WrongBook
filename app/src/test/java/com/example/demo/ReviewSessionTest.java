@@ -109,6 +109,22 @@ public class ReviewSessionTest {
     }
 
     @Test
+    public void closedOriginalCount_pendingForgetCountsImmediatelyWhenCapped() {
+        // 页头显示用：首遍不会已落盘、第二遍不会还在缓冲里，进度应立刻算这道题完成
+        ReviewSession s = session(
+                item("f", ReviewSession.RESULT_FORGET, 1),
+                item("f", null, 0),
+                item("k", ReviewSession.RESULT_KNOW, 3));
+        assertEquals(1, s.closedOriginalCount());
+        assertEquals(2, s.closedOriginalCount(1, ReviewSession.RESULT_FORGET));
+        // 缓冲若换成记得，也是完成，不会重复算成两道
+        assertEquals(2, s.closedOriginalCount(1, ReviewSession.RESULT_KNOW));
+        // 缓冲仍是首遍不会（occ=1）：不提前算完成
+        ReviewSession first = session(item("f", null, 0));
+        assertEquals(0, first.closedOriginalCount(0, ReviewSession.RESULT_FORGET));
+    }
+
+    @Test
     public void closedOriginalCount_redoCopyDoesNotCreateSecondOriginal() {
         ReviewSession s = session(
                 item("f", ReviewSession.RESULT_FORGET, 1),

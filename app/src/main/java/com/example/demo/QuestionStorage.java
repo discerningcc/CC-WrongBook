@@ -799,6 +799,29 @@ public class QuestionStorage {
     }
 
     /**
+     * 「今天完成的题排到了哪一天」：只给柱图叠加段与提示条做归因，不改到期判定。
+     * 下标口径与 {@link #dueBuckets} 一致：0 = 今天（E 级回炉），1..days-1 = 未来第 N 天，窗口外丢弃。
+     * 已斩题不计；同题只算一次（调用方按 id 去重后再传进来）。
+     */
+    public static int[] todayDestBuckets(Context context, int days,
+                                         java.util.Collection<String> answeredTodayIds) {
+        ensureBankExists(context);
+        int size = Math.max(1, days);
+        if (answeredTodayIds == null || answeredTodayIds.isEmpty()) return new int[size];
+        long[] lefts = new long[answeredTodayIds.size()];
+        int n = 0;
+        for (Question q : cacheBank.questions) {
+            if (q == null || q.excluded || q.id == null) continue;
+            if (!answeredTodayIds.contains(q.id)) continue;
+            lefts[n++] = effectiveIntervalOf(q) - daysSince(context, q);
+        }
+        if (n == 0) return new int[size];
+        long[] pruned = new long[n];
+        System.arraycopy(lefts, 0, pruned, 0, n);
+        return TodayDestUtil.buckets(pruned, size);
+    }
+
+    /**
      * 从题目 id 里解析添加日期（id 形如 20260507_182423_893，前 8 位就是 yyyyMMdd），
      * 返回自然日序号；格式不认识或日期非法返回 -1（按“旧题”处理）。
      */

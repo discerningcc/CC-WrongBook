@@ -30,6 +30,8 @@ public class DueChartView extends View {
 
     private final float density;
     private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** 柱底「今天完成排到这里」的叠加段：同色深一档，不另起一种色系 */
+    private final Paint srcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint zeroPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint countPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -51,6 +53,8 @@ public class DueChartView extends View {
     /** 一屏放几格（柱宽档位）：格宽 = 视口宽 ÷ 它 */
     private int cellsPerScreen = DEFAULT_CELLS_PER_SCREEN;
     private int[] counts = new int[COUNT];
+    /** 每格里「来自今天完成的题」有多少道：只做柱底叠加与读屏补充，不参与柱高归一 */
+    private int[] source = new int[COUNT];
     /** 每格「那天是否打过卡」：打过画 ✓，有复习但没打卡画 ○（今天同样适用），其余不画 */
     private boolean[] checked = new boolean[COUNT];
     private String[] labels = new String[COUNT];
@@ -102,6 +106,7 @@ public class DueChartView extends View {
         if (next == days) return;
         days = next;
         if (counts.length < days) counts = new int[days];
+        if (source.length < days) source = new int[days];
         if (checked.length < days) checked = new boolean[days];
         if (labels.length < days) labels = new String[days];
         if (selected >= days) selected = -1;
@@ -131,6 +136,21 @@ public class DueChartView extends View {
     public void setData(int[] data) {
         for (int i = 0; i < days; i++) {
             counts[i] = (data != null && i < data.length) ? Math.max(0, data[i]) : 0;
+            // 叠加段跟着总数据一起重来：漏调 setTodaySource 时宁可没有叠加，也不能留着上一次的残影
+            source[i] = 0;
+        }
+        updateContentDescription();
+        invalidate();
+    }
+
+    /**
+     * 每格里来自「今天完成」的题数（0 表示这一格没有今天做的题排过来）。
+     * 只画在柱底当叠加段，柱高与柱顶数字仍按总数，避免把两种口径混成一个数。
+     */
+    public void setTodaySource(int[] data) {
+        for (int i = 0; i < days; i++) {
+            int v = (data != null && i < data.length) ? Math.max(0, data[i]) : 0;
+            source[i] = Math.min(v, counts[i]);
         }
         updateContentDescription();
         invalidate();
@@ -177,6 +197,11 @@ public class DueChartView extends View {
         return (index >= 0 && index < days) ? counts[index] : 0;
     }
 
+    /** 该格里来自今天完成的题数；提示条要靠它把「9 道到期」拆成「其中 4 道今天排来」 */
+    public int sourceAt(int index) {
+        return (index >= 0 && index < days) ? source[index] : 0;
+    }
+
     public void setOnBucketSelectedListener(OnBucketSelectedListener l) {
         listener = l;
     }
@@ -195,16 +220,20 @@ public class DueChartView extends View {
                 if (i > 0) sb.append('，');
                 sb.append(labels[i] == null ? "" : labels[i])
                         .append(' ').append(counts[i]).append(" 道");
+                if (source[i] > 0) sb.append("，其中今天完成 ").append(source[i]).append(" 道");
                 if (checked[i]) sb.append("已打卡");
             }
         } else {
             int total = 0;
             int checkedDays = 0;
+            int fromToday = 0;
             for (int i = 0; i < days; i++) {
                 total += counts[i];
+                fromToday += source[i];
                 if (checked[i]) checkedDays++;
             }
             sb.append("共 ").append(days).append(" 天，合计 ").append(total).append(" 道");
+            if (fromToday > 0) sb.append("，其中 ").append(fromToday).append(" 道是今天完成排来的");
             if (checkedDays > 0) sb.append("，其中 ").append(checkedDays).append(" 天已打卡");
         }
         setContentDescription(sb.toString());
@@ -284,6 +313,19 @@ public class DueChartView extends View {
                 barPaint.setColor((isToday || isSel) ? colorPrimary : base);
                 barPaint.setAlpha(dim ? 110 : 255);
                 canvas.drawRoundRect(barRect, 2f * density, 2f * density, barPaint);
+                // 柱底叠加段：这一段是「今天完成的题」排到这一天的部分。
+                // 用深一档的蓝半透明压在柱底，柱高和柱顶数字仍是总数——叠加只回答「从哪来」。
+                int fromToday = source[i];
+                if (fromToday > 0) {
+                    // 段高按「这一格里今天完成占的比例」线性取，不按柱高那套平方根压缩：
+                    // 压缩是给不同柱之间比高矮用的，段是同一根柱内部的占比，用线性才不会把 4/12 画得像 7/12
+                    float hSrc = h * (fromToday / (float) count);
+                    barRect.set(left, chartBottom - hSrc, right, chartBottom);
+                    srcPaint.setColor(colorMark);
+                    // 选中那根柱的底色已经是主色，叠加段要压得更实才分得出来；别的柱按正常透明度
+                    srcPaint.setAlpha(dim ? 90 : (isSel ? 255 : 150));
+                    canvas.drawRoundRect(barRect, 2f * density, 2f * density, srcPaint);
+                }
                 // 数字贴在各自柱顶上方，矮柱的数字不会飘到天花板上去
                 float countY = Math.max(countBaseline, chartBottom - h - 4f * density);
                 countPaint.setColor((isToday || isSel) ? colorPrimary : colorText);

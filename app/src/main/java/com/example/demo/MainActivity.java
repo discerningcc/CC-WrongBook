@@ -212,6 +212,8 @@ public class MainActivity extends AppCompatActivity {
     private void refreshHome() {
         pastCache = null;   // 每次刷新重新读会话，别拿上一次的缓存当新数据
         futureSeries = null;   // 到期分布同理，题目改过之后必须重算
+        todayDestSeries = null;   // 今日完成去向与今日作答集合都跟着会话走，一起作废
+        todayAnsweredCache = null;
         List<Question> all = QuestionStorage.loadAll(this);
         int total = all.size();
         // 两套口径：文案「待复习 N 道」= 今天该复习的全部（含逾期与 E 级）；柱图每格 = 那一天到期的新题
@@ -286,6 +288,15 @@ public class MainActivity extends AppCompatActivity {
 
     private int[] futureSeries;
     private long futureSeriesDay = Long.MIN_VALUE;
+    /** 与柱图 data 同轴的「其中来自今天完成」：chartData 顺手填，renderDueChart 直接交给视图 */
+    private int[] lastDestData;
+
+    /** 今日完成去向（与未来窗口同下标）：只给柱底叠加段与提示条归因用 */
+    private int[] todayDestSeries;
+    private long todayDestDay = Long.MIN_VALUE;
+    /** 当前题库今天作答过的题目 id（记得/模糊/不会，同题只算一次） */
+    private Set<String> todayAnsweredCache;
+    private long todayAnsweredDay = Long.MIN_VALUE;
 
     /** 未来到期分布（下标 = 距今天数）：一次算到上限，窗口终点由它推出来 */
     private int[] futureSeries() {
@@ -295,6 +306,39 @@ public class MainActivity extends AppCompatActivity {
             futureSeriesDay = today;
         }
         return futureSeries;
+    }
+
+    /** 今日完成去向：与未来窗口同长度、同缓存寿命；今天一批题答完后今天之内只需算一次 */
+    private int[] todayDestSeries() {
+        long today = chartToday();
+        if (todayDestSeries == null || todayDestDay != today) {
+            todayDestSeries = QuestionStorage.todayDestBuckets(this, FUTURE_MAX_OFFSET + 1,
+                    todayAnsweredIds());
+            todayDestDay = today;
+        }
+        return todayDestSeries;
+    }
+
+    /** 当前题库今天作答过（记得/模糊/不会）的题目 id；跳过与斩题不算，同题当天只算一次（取最后一答） */
+    private Set<String> todayAnsweredIds() {
+        long today = chartToday();
+        if (todayAnsweredCache != null && todayAnsweredDay == today) return todayAnsweredCache;
+        Set<String> out = new java.util.HashSet<>();
+        String bankId = QuestionStorage.getCurrentBankId(this);
+        if (bankId != null) {
+            for (ReviewSession s : SessionStorage.loadAll(this)) {
+                if (s == null || !bankId.equals(s.bankId) || s.items == null) continue;
+                for (ReviewSession.Item it : s.items) {
+                    if (it == null || it.questionId == null || it.answeredAt <= 0) continue;
+                    if (!ReviewDailyBucketUtil.countsAsReview(it.result)) continue;
+                    if (ReviewDailyBucketUtil.dayOf(it.answeredAt) != today) continue;
+                    out.add(it.questionId);
+                }
+            }
+        }
+        todayAnsweredCache = out;
+        todayAnsweredDay = today;
+        return out;
     }
 
     /**
@@ -320,8 +364,11 @@ public class MainActivity extends AppCompatActivity {
         // buckets 的下标 days-1 是今天，要和时间轴下标按「距今天数」对齐
         int[] past = ReviewDailyBucketUtil.buckets(pastEntries(), today, t.length);
         int[] series = futureSeries();
+        int[] dest = todayDestSeries();
         int todayIndex = (int) (today - t.startDay);
         int[] data = new int[t.length];
+        // 与 data 同轴的「其中来自今天完成」：过去那半永远是 0，未来按同一 offset 取
+        int[] destData = new int[t.length];
         for (int i = 0; i < t.length; i++) {
             if (i <= todayIndex) {
                 int back = (int) (today - t.dayAt(i));
@@ -330,7 +377,9 @@ public class MainActivity extends AppCompatActivity {
             }
             long offset = t.dayAt(i) - today;
             data[i] = (offset < series.length) ? series[(int) offset] : 0;
+            destData[i] = (offset < dest.length) ? dest[(int) offset] : 0;
         }
+        lastDestData = destData;
         return data;
     }
 
@@ -443,6 +492,8 @@ public class MainActivity extends AppCompatActivity {
         chart.setTodayIndex(chartTodayIndex);
         chart.setLabels(chartLabels(t, cells));
         chart.setData(data);
+        // 紧跟在 setData 后面：setData 会把叠加段清零，顺序反了就没有叠色
+        chart.setTodaySource(lastDestData);
         chart.setChecked(chartChecked(t));
         chart.setSelected(chartSelected);
         applyChartScroll(remap);
@@ -616,8 +667,11 @@ public class MainActivity extends AppCompatActivity {
         String when = (day == today + 1)
                 ? "明天"
                 : "周" + "日一二三四五六".charAt(cal.get(Calendar.DAY_OF_WEEK) - 1);
-        chartTip.setText(when + "（" + date + "）" + relDay(day, today)
-                + " · " + chart.countAt(chartSelected) + " 道到期");
+        int count = chart.countAt(chartSelected);
+        int fromToday = chart.sourceAt(chartSelected);
+        String text = when + "（" + date + "）" + relDay(day, today) + " · " + count + " 道到期";
+        if (fromToday > 0) text += "（其中今天完成排来 " + fromToday + " 道）";
+        chartTip.setText(text);
         chartTip.setVisibility(View.VISIBLE);
     }
 
@@ -831,6 +885,7 @@ public class MainActivity extends AppCompatActivity {
                 "往左是过去的复习量，每格是那天实际复习过的题数，同题当天只算一次、跳过不计；点一格看首遍的记得 / 模糊 / 不会，回炉另标。\n" +
                 "整根轴只算当前题库，所以「今」那格是本题库今天复习的不同题数；顶上那行「今日已完成」是全部题库合计、答完一道算一道，两者不同源。\n" +
                 "柱色：今天之前淡一档，今天之后正常，今天那格是主色。柱顶是打卡记号：蓝色 ✓ 是那天完成过打卡，灰色 ○ 是有复习没打卡（今天也一样），空着是没复习。\n" +
+                "未来柱底部深一段，是「今天完成的题排到那一天」的部分：柱高和柱顶数字仍是那天的到期总数，点一格会在提示条里拆出「其中今天完成排来几道」。\n" +
                 "柱宽在标题菜单里切 7 / 10 / 14 格；天数不限，滑远了点「回今天」回来。";
 
         Dialog dialog = AppDialog.info(this, "柱图怎么读", content);

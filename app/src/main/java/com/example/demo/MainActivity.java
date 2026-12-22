@@ -291,7 +291,7 @@ public class MainActivity extends AppCompatActivity {
     /** 与柱图 data 同轴的「其中来自今天完成」：chartData 顺手填，renderDueChart 直接交给视图 */
     private int[] lastDestData;
 
-    /** 今日完成去向（与未来窗口同下标）：只给柱底叠加段与提示条归因用 */
+    /** 今日完成去向（与未来窗口同下标）：只给柱顶叠加段与提示条归因用 */
     private int[] todayDestSeries;
     private long todayDestDay = Long.MIN_VALUE;
     /** 当前题库今天作答过的题目 id（记得/模糊/不会，同题只算一次） */
@@ -890,7 +890,7 @@ public class MainActivity extends AppCompatActivity {
                 "整根轴只算当前题库，所以「今」那格是本题库今天复习的不同题数；顶上那行「今日已完成」是全部题库合计、答完一道算一道，两者不同源。\n" +
                 "柱色：今天之前淡一档，今天之后正常，今天那格是主色。柱顶是打卡记号：蓝色 ✓ 是那天完成过打卡，灰色 ○ 是有复习没打卡（今天也一样），空着是没复习。\n" +
                 (SettingsActivity.isTodayDestEnabled(this)
-                        ? "未来柱底部深一段，是「今天完成的题排到那一天」的部分：柱高和柱顶数字仍是那天的到期总数，点一格会在提示条里拆出「其中今天完成排来几道」。\n"
+                        ? "未来柱顶部深一段，是「今天完成的题排到那一天」的部分：柱高和柱顶数字仍是那天的到期总数，点一格会在提示条里拆出「其中今天完成排来几道」。\n"
                         : "") +
                 "柱宽在标题菜单里切 7 / 10 / 14 格；天数不限，滑远了点「回今天」回来。";
 

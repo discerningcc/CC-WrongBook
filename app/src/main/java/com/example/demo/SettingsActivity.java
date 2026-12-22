@@ -530,7 +530,7 @@ public class SettingsActivity extends AppCompatActivity {
         switchDueChart.setChecked(showChart);
         applySwitchState(switchDueChart, showChart, true);
 
-        // 子项「今日完成去向」：只控制未来柱底部那段与提示条的拆分，柱高与数字不变
+        // 子项「今日完成去向」：只控制未来柱顶部那段与提示条的拆分，柱高与数字不变
         switchTodayDest = findViewById(R.id.switch_today_dest);
         tvTodayDestTitle = findViewById(R.id.tv_today_dest_title);
         tvTodayDestHint = findViewById(R.id.tv_today_dest_hint);
@@ -722,7 +722,7 @@ public class SettingsActivity extends AppCompatActivity {
         tvTodayDestTitle.setTextColor(getColor(chartOn ? R.color.text_primary : R.color.text_secondary));
         tvTodayDestHint.setTextColor(getColor(R.color.text_secondary));
         tvTodayDestHint.setText(chartOn
-                ? "未来柱底部深一段，标出今天做完的题排到了哪天；点一格可在提示条里拆出其中几道"
+                ? "未来柱顶部深一段，标出今天做完的题排到了哪天；点一格可在提示条里拆出其中几道"
                 : "主页柱图已关闭，此项暂不生效");
     }
 

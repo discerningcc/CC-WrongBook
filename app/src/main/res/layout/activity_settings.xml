@@ -1168,7 +1168,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="未来柱底部深一段，标出今天做完的题排到了哪天；点一格可在提示条里拆出其中几道"
+                                android:text="未来柱顶部深一段，标出今天做完的题排到了哪天；点一格可在提示条里拆出其中几道"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="@dimen/text_size_caption" />
                         </LinearLayout>

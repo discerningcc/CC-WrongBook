@@ -30,8 +30,10 @@ public class DueChartView extends View {
 
     private final float density;
     private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    /** 柱底「今天完成排到这里」的叠加段：同色深一档，不另起一种色系 */
+    /** 柱顶「今天完成排到这里」的叠加段：同色深一档，不另起一种色系 */
     private final Paint srcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** 叠加段按柱子的圆角外形裁一下，顶端才不会露出直角 */
+    private final android.graphics.Path barClip = new android.graphics.Path();
     private final Paint zeroPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint countPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -53,7 +55,7 @@ public class DueChartView extends View {
     /** 一屏放几格（柱宽档位）：格宽 = 视口宽 ÷ 它 */
     private int cellsPerScreen = DEFAULT_CELLS_PER_SCREEN;
     private int[] counts = new int[COUNT];
-    /** 每格里「来自今天完成的题」有多少道：只做柱底叠加与读屏补充，不参与柱高归一 */
+    /** 每格里「来自今天完成的题」有多少道：只做柱顶叠加与读屏补充，不参与柱高归一 */
     private int[] source = new int[COUNT];
     /** 每格「那天是否打过卡」：打过画 ✓，有复习但没打卡画 ○（今天同样适用），其余不画 */
     private boolean[] checked = new boolean[COUNT];
@@ -145,7 +147,7 @@ public class DueChartView extends View {
 
     /**
      * 每格里来自「今天完成」的题数（0 表示这一格没有今天做的题排过来）。
-     * 只画在柱底当叠加段，柱高与柱顶数字仍按总数，避免把两种口径混成一个数。
+     * 只画在柱顶当叠加段，柱高与柱顶数字仍按总数，避免把两种口径混成一个数。
      */
     public void setTodaySource(int[] data) {
         for (int i = 0; i < days; i++) {
@@ -313,18 +315,24 @@ public class DueChartView extends View {
                 barPaint.setColor((isToday || isSel) ? colorPrimary : base);
                 barPaint.setAlpha(dim ? 110 : 255);
                 canvas.drawRoundRect(barRect, 2f * density, 2f * density, barPaint);
-                // 柱底叠加段：这一段是「今天完成的题」排到这一天的部分。
-                // 用深一档的蓝半透明压在柱底，柱高和柱顶数字仍是总数——叠加只回答「从哪来」。
+                // 柱顶叠加段：这一段是「今天完成的题」排到这一天的部分。
+                // 用深一档的蓝半透明压在柱顶，柱高和柱顶数字仍是总数——叠加只回答「从哪来」。
                 int fromToday = source[i];
                 if (fromToday > 0) {
                     // 段高按「这一格里今天完成占的比例」线性取，不按柱高那套平方根压缩：
                     // 压缩是给不同柱之间比高矮用的，段是同一根柱内部的占比，用线性才不会把 4/12 画得像 7/12
                     float hSrc = h * (fromToday / (float) count);
-                    barRect.set(left, chartBottom - hSrc, right, chartBottom);
+                    // 按柱子外形裁一刀再画矩形：段顶跟着柱顶的圆角，段底又是齐平的一条直线
+                    barClip.reset();
+                    barClip.addRoundRect(barRect, 2f * density, 2f * density,
+                            android.graphics.Path.Direction.CW);
+                    int save = canvas.save();
+                    canvas.clipPath(barClip);
                     srcPaint.setColor(colorMark);
                     // 选中那根柱的底色已经是主色，叠加段要压得更实才分得出来；别的柱按正常透明度
                     srcPaint.setAlpha(dim ? 90 : (isSel ? 255 : 150));
-                    canvas.drawRoundRect(barRect, 2f * density, 2f * density, srcPaint);
+                    canvas.drawRect(left, chartBottom - h, right, chartBottom - h + hSrc, srcPaint);
+                    canvas.restoreToCount(save);
                 }
                 // 数字贴在各自柱顶上方，矮柱的数字不会飘到天花板上去
                 float countY = Math.max(countBaseline, chartBottom - h - 4f * density);

@@ -364,7 +364,9 @@ public class MainActivity extends AppCompatActivity {
         // buckets 的下标 days-1 是今天，要和时间轴下标按「距今天数」对齐
         int[] past = ReviewDailyBucketUtil.buckets(pastEntries(), today, t.length);
         int[] series = futureSeries();
-        int[] dest = todayDestSeries();
+        // 设置里关掉「今日完成去向」时整段不算，也就不画那层叠色
+        boolean destOn = SettingsActivity.isTodayDestEnabled(this);
+        int[] dest = destOn ? todayDestSeries() : null;
         int todayIndex = (int) (today - t.startDay);
         int[] data = new int[t.length];
         // 与 data 同轴的「其中来自今天完成」：过去那半永远是 0，未来按同一 offset 取
@@ -377,7 +379,7 @@ public class MainActivity extends AppCompatActivity {
             }
             long offset = t.dayAt(i) - today;
             data[i] = (offset < series.length) ? series[(int) offset] : 0;
-            destData[i] = (offset < dest.length) ? dest[(int) offset] : 0;
+            destData[i] = (dest != null && offset < dest.length) ? dest[(int) offset] : 0;
         }
         lastDestData = destData;
         return data;
@@ -670,7 +672,9 @@ public class MainActivity extends AppCompatActivity {
         int count = chart.countAt(chartSelected);
         int fromToday = chart.sourceAt(chartSelected);
         String text = when + "（" + date + "）" + relDay(day, today) + " · " + count + " 道到期";
-        if (fromToday > 0) text += "（其中今天完成排来 " + fromToday + " 道）";
+        if (fromToday > 0 && SettingsActivity.isTodayDestEnabled(this)) {
+            text += "（其中今天完成排来 " + fromToday + " 道）";
+        }
         chartTip.setText(text);
         chartTip.setVisibility(View.VISIBLE);
     }
@@ -885,7 +889,9 @@ public class MainActivity extends AppCompatActivity {
                 "往左是过去的复习量，每格是那天实际复习过的题数，同题当天只算一次、跳过不计；点一格看首遍的记得 / 模糊 / 不会，回炉另标。\n" +
                 "整根轴只算当前题库，所以「今」那格是本题库今天复习的不同题数；顶上那行「今日已完成」是全部题库合计、答完一道算一道，两者不同源。\n" +
                 "柱色：今天之前淡一档，今天之后正常，今天那格是主色。柱顶是打卡记号：蓝色 ✓ 是那天完成过打卡，灰色 ○ 是有复习没打卡（今天也一样），空着是没复习。\n" +
-                "未来柱底部深一段，是「今天完成的题排到那一天」的部分：柱高和柱顶数字仍是那天的到期总数，点一格会在提示条里拆出「其中今天完成排来几道」。\n" +
+                (SettingsActivity.isTodayDestEnabled(this)
+                        ? "未来柱底部深一段，是「今天完成的题排到那一天」的部分：柱高和柱顶数字仍是那天的到期总数，点一格会在提示条里拆出「其中今天完成排来几道」。\n"
+                        : "") +
                 "柱宽在标题菜单里切 7 / 10 / 14 格；天数不限，滑远了点「回今天」回来。";
 
         Dialog dialog = AppDialog.info(this, "柱图怎么读", content);

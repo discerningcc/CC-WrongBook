@@ -27,6 +27,8 @@ public class SettingsActivity extends AppCompatActivity {
     public static final int MAX_TRIM_MARGIN_PERCENT = 10;
     /** 主页是否显示「未来 7 天到期柱」（默认开） */
     public static final String KEY_SHOW_DUE_CHART = "show_due_chart";
+    /** 主页柱图里是否叠加「今日完成去向」那一段（默认开）：关掉后未来柱只剩到期总数，提示条也不拆 */
+    public static final String KEY_TODAY_DEST = "today_dest_enabled";
     /** 主页是否显示「备份提醒」一行（默认开） */
     public static final String KEY_SHOW_BACKUP_HINT = "show_backup_hint";
     /** 做题时屏幕常亮（默认开）；复习页与题目详情页读它，见 {@link ScreenOn} */
@@ -130,6 +132,12 @@ public class SettingsActivity extends AppCompatActivity {
     public static boolean isDueChartEnabled(android.content.Context context) {
         return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
                 .getBoolean(KEY_SHOW_DUE_CHART, true);
+    }
+
+    /** 主页柱图里的「今日完成去向」是否叠加（默认开） */
+    public static boolean isTodayDestEnabled(android.content.Context context) {
+        return context.getSharedPreferences(SP_SETTINGS, MODE_PRIVATE)
+                .getBoolean(KEY_TODAY_DEST, true);
     }
 
     /** 主页柱图模式：0 = 未来 7 天到期，1 = 过去 7 天复习量；跨重启与旋转保留 */
@@ -350,6 +358,10 @@ public class SettingsActivity extends AppCompatActivity {
     private TextView tvPauseTitle;
     private TextView tvPauseHint;
     private View timerGuide;
+    /** 「主页柱图」及其子项「今日完成去向」：柱图关掉后子项一起置灰 */
+    private Switch switchTodayDest;
+    private TextView tvTodayDestTitle;
+    private TextView tvTodayDestHint;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -517,9 +529,25 @@ public class SettingsActivity extends AppCompatActivity {
         boolean showChart = sp.getBoolean(KEY_SHOW_DUE_CHART, true);
         switchDueChart.setChecked(showChart);
         applySwitchState(switchDueChart, showChart, true);
+
+        // 子项「今日完成去向」：只控制未来柱底部那段与提示条的拆分，柱高与数字不变
+        switchTodayDest = findViewById(R.id.switch_today_dest);
+        tvTodayDestTitle = findViewById(R.id.tv_today_dest_title);
+        tvTodayDestHint = findViewById(R.id.tv_today_dest_hint);
+        boolean todayDest = sp.getBoolean(KEY_TODAY_DEST, true);
+        switchTodayDest.setChecked(todayDest);
+        switchTodayDest.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!switchTodayDest.isEnabled()) return;
+            sp.edit().putBoolean(KEY_TODAY_DEST, isChecked).apply();
+            applySwitchState(switchTodayDest, isChecked, true);
+        });
+        // 父开关状态定下来后，统一刷一次子项的可用性
+        refreshChartDependents(showChart);
+
         switchDueChart.setOnCheckedChangeListener((buttonView, isChecked) -> {
             sp.edit().putBoolean(KEY_SHOW_DUE_CHART, isChecked).apply();
             applySwitchState(switchDueChart, isChecked, true);
+            refreshChartDependents(isChecked);
         });
 
         Switch switchBackupHint = findViewById(R.id.switch_backup_hint);
@@ -684,6 +712,18 @@ public class SettingsActivity extends AppCompatActivity {
         switchLongTime.setEnabled(timerOn);
         applySwitchState(switchLongTime, switchLongTime.isChecked(), timerOn);
         refreshLongTimeRow(switchLongTime.isChecked());
+    }
+
+    /** 子项随「主页柱图」启停：柱图关掉后置灰、标题转次要色，本来的值不动 */
+    private void refreshChartDependents(boolean chartOn) {
+        if (switchTodayDest == null) return;
+        switchTodayDest.setEnabled(chartOn);
+        applySwitchState(switchTodayDest, switchTodayDest.isChecked(), chartOn);
+        tvTodayDestTitle.setTextColor(getColor(chartOn ? R.color.text_primary : R.color.text_secondary));
+        tvTodayDestHint.setTextColor(getColor(R.color.text_secondary));
+        tvTodayDestHint.setText(chartOn
+                ? "未来柱底部深一段，标出今天做完的题排到了哪天；点一格可在提示条里拆出其中几道"
+                : "主页柱图已关闭，此项暂不生效");
     }
 
     /** 两个提醒开关随总开关启停：标题转次要色、开关置灰，开关本来的值不动 */

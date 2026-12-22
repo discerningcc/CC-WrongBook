@@ -1416,7 +1416,7 @@ public class AddQuestionActivity extends AppCompatActivity implements StitchTask
         public void onBindViewHolder(VH holder, int position) {
             String path = paths.get(position);
             holder.iv.setTag(path);
-            ImageLoader.bindThumb(AddQuestionActivity.this, holder.iv, path, 300);
+            ImageLoader.bindEditThumb(AddQuestionActivity.this, holder.iv, path, 300);
 
             boolean selecting = isSelecting(group);
             boolean checked = selecting && selectedPaths.contains(path);

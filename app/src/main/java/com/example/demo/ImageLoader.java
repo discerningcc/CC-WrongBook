@@ -134,9 +134,9 @@ public final class ImageLoader {
     }
 
     /**
-     * 内联缩略图：按 targetWidthPx 等比采样后贴到 iv；文件缺失或解码失败时清空。
+     * 内联缩略图（原图口径，不裁白边）：按 targetWidthPx 等比采样后贴到 iv；文件缺失或解码失败时清空。
      */
-    public static void bindThumb(Activity activity, ImageView iv, String path, int targetWidthPx) {
+    public static void bindThumb(Context activity, ImageView iv, String path, int targetWidthPx) {
         if (activity == null || iv == null) return;
         String key = (path == null ? "" : path) + "@w" + targetWidthPx;
         iv.setTag(R.id.thumb, key);
@@ -172,6 +172,23 @@ public final class ImageLoader {
      * 与 {@link #bindThumb} 的区别：网格图需要白边裁剪放大内容，且列宽随横竖屏变化。
      */
     public static void bindGridThumb(Context context, ImageView iv, String path, int targetWidthPx) {
+        bindTrimThumb(context, iv, path, targetWidthPx);
+    }
+
+    /**
+     * 修改题目页图片行的缩略图：口径与列表首图完全一致（自动去白边 + 「列表缩略图」留白比例），
+     * 同一套内存/磁盘缓存，设置一改就换新图。
+     */
+    public static void bindEditThumb(Context context, ImageView iv, String path, int targetWidthPx) {
+        bindTrimThumb(context, iv, path, targetWidthPx);
+    }
+
+    /** 裁白边缩略图的公共实现：开关关闭时退回原图口径，与设置页「此项暂不生效」对齐 */
+    private static void bindTrimThumb(Context context, ImageView iv, String path, int targetWidthPx) {
+        if (!SettingsActivity.isAutoTrimEnabled(context)) {
+            bindThumb(context, iv, path, targetWidthPx);
+            return;
+        }
         if (iv == null) return;
         // 留白比例进 key 与缓存名：设置一改就能拿到新图，不必等清理
         final int marginPercent = SettingsActivity.getTrimMarginThumbPercent(context);

@@ -74,6 +74,9 @@ public class QuestionBankActivity extends AppCompatActivity {
 
     private RecyclerView recyclerView;
     private SearchView searchView;
+    /** 搜索框左侧放大镜：兼作模糊搜索开关，状态写进 settings，默认开 */
+    private android.widget.ImageButton btnFuzzyToggle;
+    private boolean fuzzyEnabled = true;
     private TextView tvStats;
     private TextView tvEmpty;
     private TextView tvSortLabel;
@@ -170,6 +173,19 @@ public class QuestionBankActivity extends AppCompatActivity {
 
         recyclerView = findViewById(R.id.recyclerView);
         searchView = findViewById(R.id.search_view);
+        btnFuzzyToggle = findViewById(R.id.btn_fuzzy_toggle);
+        fuzzyEnabled = QuestionStorage.isFuzzySearchEnabled(this);
+        applyFuzzyUi();
+        btnFuzzyToggle.setOnClickListener(v -> {
+            fuzzyEnabled = !fuzzyEnabled;
+            QuestionStorage.setFuzzySearchEnabled(this, fuzzyEnabled);
+            if (!fuzzyEnabled) exactOnly = false; // 总开关关掉，「只看精确」这个细化没意义了
+            applyFuzzyUi();
+            setTokens(keywordText);
+            if (!tokens.isEmpty()) applyFilter();
+            Toast.makeText(this, fuzzyEnabled ? "模糊搜索已开启" : "模糊搜索已关闭",
+                    Toast.LENGTH_SHORT).show();
+        });
         tvStats = findViewById(R.id.tv_stats);
         tvEmpty = findViewById(R.id.tv_empty);
         tvSortLabel = findViewById(R.id.tv_sort_label);
@@ -902,6 +918,15 @@ public class QuestionBankActivity extends AppCompatActivity {
         }
     }
 
+    /** 放大镜按钮状态：开 = 主色，关 = 浅灰；读屏描述跟着换 */
+    private void applyFuzzyUi() {
+        if (btnFuzzyToggle == null) return;
+        int color = getResources().getColor(fuzzyEnabled ? R.color.action_primary : R.color.text_hint);
+        btnFuzzyToggle.setImageTintList(ColorStateList.valueOf(color));
+        btnFuzzyToggle.setContentDescription(fuzzyEnabled
+                ? "模糊搜索已开启，点按关闭" : "模糊搜索已关闭，点按开启");
+    }
+
     private void applyFilter() {
         shown.clear();
         exactHits = 0;
@@ -923,7 +948,7 @@ public class QuestionBankActivity extends AppCompatActivity {
             }
             exactHits = exact.size();
             shown.addAll(exact);
-            if (!rest.isEmpty() && exact.size() < FUZZY_TRIGGER) {
+            if (fuzzyEnabled && !rest.isEmpty() && exact.size() < FUZZY_TRIGGER) {
                 List<Hit> hits = new ArrayList<>();
                 for (int i = 0; i < rest.size(); i++) {
                     Question q = rest.get(i);
@@ -966,7 +991,7 @@ public class QuestionBankActivity extends AppCompatActivity {
 
     /** 搜索提示行：只在有相近匹配补位时露出，右侧按钮在「只看精确 / 显示相近」间切换 */
     private void updateSearchTip() {
-        boolean show = !tokens.isEmpty() && fuzzyHits > 0;
+        boolean show = fuzzyEnabled && !tokens.isEmpty() && fuzzyHits > 0;
         searchTipRow.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) return;
         if (exactOnly) {

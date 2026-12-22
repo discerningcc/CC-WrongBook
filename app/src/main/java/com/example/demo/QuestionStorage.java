@@ -66,6 +66,7 @@ public class QuestionStorage {
     public static final int DEFAULT_DAILY_BUDGET = 50;
     /** 题目列表排序选项，见 {@link QuestionSort}；默认添加时间·新→旧 */
     private static final String KEY_LIST_SORT = "list_sort_option";
+    private static final String KEY_FUZZY_SEARCH = "fuzzy_search_enabled";
     /** 今日已完成题数（按自然日跨天清零） */
     private static final String KEY_PROGRESS_DATE = "today_progress_day";
     private static final String KEY_PROGRESS_DONE = "today_progress_done";
@@ -514,6 +515,17 @@ public class QuestionStorage {
     public static void setListSort(Context context, int option) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putInt(KEY_LIST_SORT, QuestionSort.clamp(option)).apply();
+    }
+
+    /** 列表页模糊搜索总开关（默认开）；关掉后只做精确匹配，不再补相近结果 */
+    public static boolean isFuzzySearchEnabled(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FUZZY_SEARCH, true);
+    }
+
+    public static void setFuzzySearchEnabled(Context context, boolean on) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_FUZZY_SEARCH, on).apply();
     }
 
     /** 自然日模式开关（默认开）；关闭后为 24 小时滚动间隔，打卡功能不可用 */

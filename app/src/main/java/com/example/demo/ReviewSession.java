@@ -124,6 +124,16 @@ public class ReviewSession implements Serializable {
         return Math.max(0, items.size() - currentIndex);
     }
 
+    /** 还没作答的重做副本数：断点横幅里说明「其中几道是重做」 */
+    public int pendingRedoCount() {
+        if (items == null) return 0;
+        int n = 0;
+        for (Item it : items) {
+            if (it != null && it.redo && it.result == null) n++;
+        }
+        return n;
+    }
+
     /**
      * 原题总数：进度分母。旧版本会话没有 originalCount 字段时退回 items 数。
      */

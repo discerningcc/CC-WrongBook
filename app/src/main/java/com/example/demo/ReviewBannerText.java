@@ -36,4 +36,17 @@ public final class ReviewBannerText {
     public static String resume(int remaining) {
         return "接着上次做：还剩 " + Math.max(remaining, 0) + " 道";
     }
+
+    /**
+     * 上次一轮还没收起任何一道就退出：也要提示，别让用户以为重做副本丢了。
+     *
+     * @param remaining 还剩多少道（原题口径）
+     * @param redo      其中还没作答的重做副本数，0 时不提
+     */
+    public static String resumeFresh(int remaining, int redo) {
+        StringBuilder sb = new StringBuilder("上次这一轮还没做起，接着做 ")
+                .append(Math.max(remaining, 0)).append(" 道");
+        if (redo > 0) sb.append("（含 ").append(redo).append(" 道重做）");
+        return sb.toString();
+    }
 }

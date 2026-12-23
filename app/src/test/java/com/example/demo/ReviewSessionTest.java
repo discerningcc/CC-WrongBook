@@ -109,6 +109,19 @@ public class ReviewSessionTest {
     }
 
     @Test
+    public void pendingRedoCount_onlyUnansweredCopies() {
+        ReviewSession.Item a = item("f", ReviewSession.RESULT_FORGET, 1);
+        ReviewSession.Item b = item("f", null, 0);
+        b.redo = true;
+        ReviewSession.Item c = item("g", null, 0);
+        c.redo = true;
+        ReviewSession.Item d = item("g", ReviewSession.RESULT_KNOW, 3);
+        d.redo = true;
+        ReviewSession s = session(a, b, c, d);
+        assertEquals(2, s.pendingRedoCount());
+    }
+
+    @Test
     public void closedOriginalCount_pendingForgetCountsImmediatelyWhenCapped() {
         // 页头显示用：首遍不会已落盘、第二遍不会还在缓冲里，进度应立刻算这道题完成
         ReviewSession s = session(

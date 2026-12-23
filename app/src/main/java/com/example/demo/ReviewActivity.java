@@ -557,9 +557,18 @@ public class ReviewActivity extends AppCompatActivity {
             finishSession();
             return;
         }
-        if (showHint && session.closedOriginalCount() > 0) {
-            showBanner(ReviewBannerText.resume(
-                    session.originalTotal() - session.closedOriginalCount()), true);
+        if (showHint) {
+            int closed = session.closedOriginalCount();
+            int remaining = Math.max(0, session.originalTotal() - closed);
+            if (remaining > 0) {
+                // 一道都没收尾时也说一句：重做副本还在队里，别让用户以为退出就没了
+                showBanner(closed > 0
+                        ? ReviewBannerText.resume(remaining)
+                        : ReviewBannerText.resumeFresh(remaining, session.pendingRedoCount()),
+                        true);
+            } else {
+                hideBanner();
+            }
         } else {
             hideBanner();
         }

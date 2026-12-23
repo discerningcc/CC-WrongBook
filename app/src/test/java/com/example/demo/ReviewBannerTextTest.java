@@ -36,4 +36,12 @@ public class ReviewBannerTextTest {
         assertEquals("接着上次做：还剩 17 道", ReviewBannerText.resume(17));
         assertEquals("接着上次做：还剩 0 道", ReviewBannerText.resume(-3));
     }
+
+    @Test
+    public void resumeFresh_mentionsRedoCopiesPending() {
+        assertEquals("上次这一轮还没做起，接着做 2 道（含 2 道重做）",
+                ReviewBannerText.resumeFresh(2, 2));
+        assertEquals("上次这一轮还没做起，接着做 5 道", ReviewBannerText.resumeFresh(5, 0));
+        assertEquals("上次这一轮还没做起，接着做 0 道", ReviewBannerText.resumeFresh(-1, -1));
+    }
 }

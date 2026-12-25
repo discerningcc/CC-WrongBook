@@ -583,24 +583,22 @@ public class QuestionStorage {
     private static final float E_QUOTA = 0.6f;
 
     /**
-     * 单轮硬上限：只有当「今天到期」超过这个数时才裁，裁掉的部分顺延并会在横幅里说明。
-     * 目的是绝不让「今日目标」悄悄砍题——待复习显示多少，一轮就给多少。
-     */
-    public static final int ROUND_CAP = 60;
-
-    /**
-     * 今日实际进 session 的队列：**今天到期多少就给多少**（上限 {@link #ROUND_CAP}）。
+     * 今日实际进 session 的队列：
+     * 1) E 级旧债有上限（预算的 60%），免得一堆没做完的题把所有额度吃光；
+     * 2) 逾期 D、C、B、A 和「已经拖过到期日」的 S 一起排，按逾期倍率从高到低；
+     * 3) 只有正好今天到期的 S 才走长期抽位：至多预算的 5%，且绝不抢走最后 1 个额度；
+     * 4) 总量不超过日预算，多出来的顺延到后面几天（不丢）。
      *
-     * <p>历史口径是「只装到 每日目标 − 今日已完成」，于是会出现「待复习 19 道，一轮只给 18 道」，
-     * 用户做完一轮又冒出一道——看起来像 App 骗人。现在日目标退化成「建议值」：
-     * 它只影响主页进度条与文案，不再裁剪队列。防洪机制（E 60% / S 5%）也只在
-     * 「到期总数超过 {@link #ROUND_CAP}」时才起作用（见 {@link #planTake}）。
-     *
-     * <p>只有到期总量真的超过 {@link #ROUND_CAP} 时才会截断，多出来的不丢，下一轮还排得到。
+     * <p>逾期 S 不占抽位名额：它已经拖过一轮，等于自我证明「可能忘了」，再限量只会让它一直排队。
      */
     public static List<Question> buildTodayQueue(Context context) {
-        // 不限量（budget<=0）与设了日目标走同一条路：到期全集，仅受单轮硬上限约束
-        return buildQueue(context, ROUND_CAP);
+        int budget = getDailyBudget(context);
+        // 不限量：今天到期多少做多少
+        if (budget <= 0) return buildQueue(context, 0);
+        // 预算 = 今日目标：队列只装到「预算 - 今日已完成」为止；答满目标返回空队列
+        int remaining = getRemainingBudget(context);
+        if (remaining <= 0) return new ArrayList<>();
+        return buildQueue(context, remaining);
     }
 
     /**

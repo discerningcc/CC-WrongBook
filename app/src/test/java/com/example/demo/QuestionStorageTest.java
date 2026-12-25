@@ -236,15 +236,7 @@ public class QuestionStorageTest {
         }
     }
 
-    // ==================== 逾期判定与倍率排序 ====================
-
-    @Test
-    public void isOverdue_countsOnlyPastDue() {
-        assertFalse(QuestionStorage.isOverdue(3, 3));    // 正好今天到期
-        assertFalse(QuestionStorage.isOverdue(2, 3));
-        assertTrue(QuestionStorage.isOverdue(4, 3));
-        assertFalse(QuestionStorage.isOverdue(99, 0));   // E 没有到期日，不算逾期
-    }
+    // ==================== 逾期倍率排序 ====================
 
     @Test
     public void overdueRatio_shortIntervalOverdueWins() {
@@ -254,53 +246,36 @@ public class QuestionStorageTest {
         assertEquals(0f, QuestionStorage.overdueRatio(10, 0), 0.0001f);
     }
 
-    // ==================== 今日队列额度切分 ====================
+    // ==================== 队列紧迫度排序 ====================
 
     @Test
-    public void planTake_fitsAllKeepsEveryDueIncludingManyS() {
-        // 12-25 现场：额度 20、到期 19（两条 S 同日到期）→ 全进，不该被任何配额砍成 18
-        int[] t = QuestionStorage.planTake(20, 0, 19);
-        assertEquals(0, t[0]);
-        assertEquals(19, t[1]);
+    public void urgency_eIsAlwaysMostUrgent() {
+        // E（streak 0）天天到期：哪怕拖了一百倍的题，也该排在 E 后面
+        assertTrue(QuestionStorage.urgency("E", 0, 0) > QuestionStorage.urgency("D", 100, 1));
+        assertTrue(QuestionStorage.urgency("E", 0, 0) > QuestionStorage.urgency("A", 60, 15));
+        assertEquals(Float.POSITIVE_INFINITY, QuestionStorage.urgency("E", 3, 0), 0f);
     }
 
     @Test
-    public void planTake_exactFitIsNotTrimmed() {
-        int[] t = QuestionStorage.planTake(19, 1, 18);
-        assertEquals(1, t[0]);
-        assertEquals(18, t[1]);
+    public void urgency_dueTodayIsOne() {
+        // 正好今天到期（S 30 天档）：倍率恰好 1.0
+        assertEquals(1.0f, QuestionStorage.urgency("S", 30, 30), 0.0001f);
+        assertEquals(1.0f, QuestionStorage.urgency("B", 7, 7), 0.0001f);
     }
 
     @Test
-    public void planTake_overCapacityCapsEOldDebtAtSixtyPercent() {
-        // 装不下：E 旧债最多 60%（20 → 12），其余 8 个额度全给池
-        int[] t = QuestionStorage.planTake(20, 50, 10);
-        assertEquals(12, t[0]);
-        assertEquals(8, t[1]);
+    public void urgency_overdueScalesWithRatio() {
+        // 间隔 1 天拖 5 天（5.0）比间隔 15 天拖 5 天（1.33）更紧迫
+        assertTrue(QuestionStorage.urgency("D", 5, 1) > QuestionStorage.urgency("A", 5, 15));
+        assertEquals(5f, QuestionStorage.urgency("D", 5, 1), 0.0001f);
+        assertEquals(5f / 15f, QuestionStorage.urgency("A", 5, 15), 0.0001f);
     }
 
     @Test
-    public void planTake_sNoLongerCappedAtFivePercent() {
-        // 10 条 S 到期、额度 12：S 不再只给 1 条，与年轻题同池竞争，装多少给多少
-        int[] t = QuestionStorage.planTake(12, 0, 10);
-        assertEquals(0, t[0]);
-        assertEquals(10, t[1]);
-        int[] t2 = QuestionStorage.planTake(20, 0, 30);
-        assertEquals(20, t2[1]);
-    }
-
-    @Test
-    public void planTake_remainderGoesToPoolWhenEFew() {
-        int[] t = QuestionStorage.planTake(20, 2, 30);
-        assertEquals(2, t[0]);
-        assertEquals(18, t[1]);
-    }
-
-    @Test
-    public void planTake_unlimitedTakesEverything() {
-        int[] t = QuestionStorage.planTake(0, 3, 9);
-        assertEquals(3, t[0]);
-        assertEquals(9, t[1]);
+    public void urgency_dueTodayBeatsNothingButLosesToOverdue() {
+        // 正好到期的题（1.0）排在所有逾期题之后，但仍高于 0 间隔兜底
+        assertTrue(QuestionStorage.urgency("A", 16, 15) > QuestionStorage.urgency("S", 30, 30));
+        assertTrue(QuestionStorage.urgency("S", 30, 30) > QuestionStorage.urgency("C", 0, 0));
     }
     // ==================== 解压路径校验（Zip Slip） ====================
 

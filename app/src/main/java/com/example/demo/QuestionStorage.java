@@ -579,17 +579,17 @@ public class QuestionStorage {
         return Math.max(0, budget - getTodayDone(context));
     }
 
-    /** E 旧债一天最多占的预算比例：挡住「加了一堆题没做完」把额度全吃光的情况 */
-    private static final float E_QUOTA = 0.6f;
-
     /**
-     * 今日实际进 session 的队列：
-     * 1) E 级旧债有上限（额度的 60%），免得一堆没做完的题把所有额度吃光；
-     * 2) 除 E 外的到期题**同池**排：按逾期倍率降序，倍率相同再比谁更久没碰；
-     * 3) 正好今天到期的 S 也在这个池里（倍率恰好 1.0，自然排在已逾期的题之后），
-     *    **不再有 5% 抽位**——作答记录显示 S 是最快的一档（中位数 18 秒），砍它没有依据，
-     *    而压着不做会让它逾期、答「不会」、打回 E，白费之前 5 次连对；
-     * 4) 总量不超过额度，多出来的顺延到后面几天（不丢）。
+     * 今日实际进 session 的队列：**到期题全部进同一个池**，只按紧迫度排队，额度满即止。
+     *
+     * <ol>
+     *   <li>E 级旧债（streak 0）天天到期，紧迫度最高，排最前——不再有 60% 上限；</li>
+     *   <li>其余按逾期倍率降序（拖了几倍间隔），倍率相同再比谁更久没碰；</li>
+     *   <li>正好今天到期的 S 倍率恰好 1.0，排在已逾期的题之后——不再有 5% 抽位。
+     *       作答记录显示 S 是最快的一档（中位数 18 秒），砍它没有依据，
+     *       而压着不做会让它逾期、答「不会」、打回 E，白费之前 5 次连对；</li>
+     *   <li>总量不超过额度，多出来的顺延到后面几天（不丢）。</li>
+     * </ol>
      */
     public static List<Question> buildTodayQueue(Context context) {
         int budget = getDailyBudget(context);
@@ -603,42 +603,28 @@ public class QuestionStorage {
 
     /**
      * 超额轮队列：今日目标答满后「继续多做」用，一轮最多 limit 道，规则与今日队列一致
-     * （E 旧债仍只占 60%，S 与其他题同池按紧迫度竞争）。
+     * （E 与其它到期题同池按紧迫度竞争，额度满即止）。
      * limit <= 0 视为不限量，全部到期题都给；多出来的题不丢，下次继续多做还会排到。
      */
     public static List<Question> buildExtraQueue(Context context, int limit) {
         return buildQueue(context, limit);
     }
 
-    /** 装队列：分类、排序、按 limit 切额度；limit <= 0 不限量 */
+    /** 装队列：到期题同池排序，按 limit 取前 N 道；limit <= 0 不限量 */
     private static List<Question> buildQueue(Context context, int limit) {
-        List<Question> eList = new ArrayList<>();
         List<Question> pool = new ArrayList<>();
-        final Map<String, Float> ratios = new HashMap<>();
+        final Map<String, Float> ranks = new HashMap<>();
         for (Question q : loadAll(context)) {
             if (!isDue(context, q)) continue;
-            int interval = effectiveIntervalOf(q);
-            long since = daysSince(context, q);
-            if ("E".equals(q.status)) {
-                eList.add(q);
-            } else {
-                pool.add(q);
-                ratios.put(q.id, overdueRatio(since, interval));
-            }
+            pool.add(q);
+            ranks.put(q.id, urgency(q.status, daysSince(context, q), effectiveIntervalOf(q)));
         }
-        // E 组按最久没碰的先；池里按逾期倍率降序，倍率相同再比谁更久没碰
-        Comparator<Question> byUpdateTime = new Comparator<Question>() {
-            @Override
-            public int compare(Question a, Question b) {
-                return Long.compare(a.updateTime, b.updateTime);
-            }
-        };
-        Collections.sort(eList, byUpdateTime);
+        // 紧迫度降序（E 为无穷大恒排最前），同紧迫度比谁更久没碰
         Collections.sort(pool, new Comparator<Question>() {
             @Override
             public int compare(Question a, Question b) {
-                Float ra = ratios.get(a.id);
-                Float rb = ratios.get(b.id);
+                Float ra = ranks.get(a.id);
+                Float rb = ranks.get(b.id);
                 float va = ra == null ? 0f : ra;
                 float vb = rb == null ? 0f : rb;
                 if (va != vb) return Float.compare(vb, va);
@@ -646,24 +632,19 @@ public class QuestionStorage {
             }
         });
 
-        List<Question> queue = new ArrayList<>();
-
-        // limit <= 0 = 不限量：今天到期多少做多少（仍按 E → 池 排序）
-        if (limit <= 0) {
-            queue.addAll(eList);
-            queue.addAll(pool);
-            return queue;
+        if (limit > 0 && pool.size() > limit) {
+            return new ArrayList<>(pool.subList(0, limit));
         }
-
-        int[] take = planTake(limit, eList.size(), pool.size());
-        queue.addAll(eList.subList(0, take[0]));
-        queue.addAll(pool.subList(0, take[1]));
-        return queue;
+        return pool;
     }
 
-    /** 是否已经拖过到期日：正好今天到期（daysSince == interval）不算逾期 */
-    static boolean isOverdue(long daysSince, int intervalDays) {
-        return intervalDays > 0 && daysSince > intervalDays;
+    /**
+     * 排序用的紧迫度：E（streak 0）天天到期，恒排最前；其余用逾期倍率，
+     * 正好今天到期 = 1.0。抽成纯函数便于宿主机单测。
+     */
+    static float urgency(String status, long daysSince, int intervalDays) {
+        if ("E".equals(status)) return Float.POSITIVE_INFINITY;
+        return overdueRatio(daysSince, intervalDays);
     }
 
     /**
@@ -673,30 +654,6 @@ public class QuestionStorage {
     static float overdueRatio(long daysSince, int intervalDays) {
         if (intervalDays <= 0) return 0f;
         return daysSince / (float) intervalDays;
-    }
-
-    /**
-     * 额度规划：返回 {E 题数, 池题数}。抽成纯函数便于宿主机单测。
-     *
-     * <p>规则：
-     * <ul>
-     *   <li>额度够装 → 全装，一道不裁（「待复习 N」与一轮 N 同口径）；</li>
-     *   <li>装不下 → E 旧债最多占额度的 60%，其余全给池（池里含 S，不再有 5% 抽位）；</li>
-     *   <li>E 不够吃满自己那 60% 时，余额让给池。</li>
-     * </ul>
-     */
-    static int[] planTake(int limit, int eSize, int poolSize) {
-        int[] out = new int[2];
-        if (limit <= 0 || eSize + poolSize <= limit) {
-            out[0] = eSize;
-            out[1] = poolSize;
-            return out;
-        }
-        int eCap = Math.max(1, (int) Math.ceil(limit * E_QUOTA));
-        int eTake = Math.min(eSize, eCap);
-        out[0] = eTake;
-        out[1] = Math.min(poolSize, limit - eTake);
-        return out;
     }
 
     /** 该题今天是否该复习：已斩题永不进队列；E（streak 0）每天到期；其余按有效间隔 */

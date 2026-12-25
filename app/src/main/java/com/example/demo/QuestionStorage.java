@@ -660,7 +660,7 @@ public class QuestionStorage {
             return queue;
         }
 
-        int[] take = allocate(limit, eList.size(), young.size(), sList.size());
+        int[] take = planTake(limit, eList.size(), young.size(), sList.size());
         queue.addAll(eList.subList(0, take[0]));
         queue.addAll(young.subList(0, take[1]));
         queue.addAll(sList.subList(0, take[2]));
@@ -679,6 +679,20 @@ public class QuestionStorage {
     static float overdueRatio(long daysSince, int intervalDays) {
         if (intervalDays <= 0) return 0f;
         return daysSince / (float) intervalDays;
+    }
+
+    /**
+     * 额度规划：额度够装就全装，一道不裁；装不下才交给 {@link #allocate} 按配额切。
+     *
+     * <p>这道短路是为了让「主页待复习 N」和「一轮实际拿到 N 道」同口径：只要到期总数没超过
+     * 今日剩余额度，就不该有任何题因为 E 60% 上限或 S 5% 抽位被挡在外面。
+     * 抽成纯函数便于宿主机单测。
+     */
+    static int[] planTake(int limit, int eSize, int youngSize, int sSize) {
+        if (limit <= 0 || eSize + youngSize + sSize <= limit) {
+            return new int[]{eSize, youngSize, sSize};
+        }
+        return allocate(limit, eSize, youngSize, sSize);
     }
 
     /**

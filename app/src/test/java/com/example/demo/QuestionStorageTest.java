@@ -307,6 +307,49 @@ public class QuestionStorageTest {
         assertEquals(0, t[2]);
     }
 
+    @Test
+    public void planTake_FitsAllKeepsEveryDueIncludingManyS() {
+        // 12-25 现场：额度 20、到期 19（两条 S 同日到期）→ 全进，不该被 5% 抽位砍成 18
+        int[] t = QuestionStorage.planTake(20, 0, 17, 2);
+        assertEquals(0, t[0]);
+        assertEquals(17, t[1]);
+        assertEquals(2, t[2]);
+    }
+
+    @Test
+    public void planTake_ExactFitIsNotTrimmed() {
+        // 刚好装下：一道都不裁
+        int[] t = QuestionStorage.planTake(19, 1, 16, 2);
+        assertEquals(1, t[0]);
+        assertEquals(16, t[1]);
+        assertEquals(2, t[2]);
+    }
+
+    @Test
+    public void planTake_OverCapacityStillUsesQuota() {
+        // 装不下：回到配额，S 仍只拿 5%（10 条 S 只给 1 条），一道不超额度
+        int[] t = QuestionStorage.planTake(20, 8, 6, 10);
+        assertEquals(8, t[0]);
+        assertEquals(6, t[1]);
+        assertEquals(1, t[2]);
+    }
+
+    @Test
+    public void planTake_SFloodStillCappedWhenOverCapacity() {
+        // 30 到期 / 额度 20：S 洪峰日仍只进 1 条（防洪规则没被短路破坏）
+        int[] t = QuestionStorage.planTake(20, 5, 15, 10);
+        assertEquals(1, t[2]);
+        assertEquals(20, t[0] + t[1] + t[2]);
+    }
+
+    @Test
+    public void planTake_UnlimitedTakesEverything() {
+        int[] t = QuestionStorage.planTake(0, 3, 4, 5);
+        assertEquals(3, t[0]);
+        assertEquals(4, t[1]);
+        assertEquals(5, t[2]);
+    }
+
     // ==================== 解压路径校验（Zip Slip） ====================
 
     @Test

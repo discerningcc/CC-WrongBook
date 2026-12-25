@@ -257,99 +257,51 @@ public class QuestionStorageTest {
     // ==================== 今日队列额度切分 ====================
 
     @Test
-    public void allocate_keepsLastSlotForYoungQuestions() {
-        // 只剩 1 个额度：不给 S，留给该补的题
-        int[] t = QuestionStorage.allocate(1, 3, 5, 2);
-        assertEquals(1, t[0]);
-        assertEquals(0, t[1]);
-        assertEquals(0, t[2]);
+    public void planTake_fitsAllKeepsEveryDueIncludingManyS() {
+        // 12-25 现场：额度 20、到期 19（两条 S 同日到期）→ 全进，不该被任何配额砍成 18
+        int[] t = QuestionStorage.planTake(20, 0, 19);
+        assertEquals(0, t[0]);
+        assertEquals(19, t[1]);
     }
 
     @Test
-    public void allocate_capsEOldDebtAtSixtyPercent() {
-        // 20 额度、S 拿 1 → 19 给年轻题，E 最多 12（60%），其余 7 给非 E
-        int[] t = QuestionStorage.allocate(20, 50, 10, 5);
+    public void planTake_exactFitIsNotTrimmed() {
+        int[] t = QuestionStorage.planTake(19, 1, 18);
+        assertEquals(1, t[0]);
+        assertEquals(18, t[1]);
+    }
+
+    @Test
+    public void planTake_overCapacityCapsEOldDebtAtSixtyPercent() {
+        // 装不下：E 旧债最多 60%（20 → 12），其余 8 个额度全给池
+        int[] t = QuestionStorage.planTake(20, 50, 10);
         assertEquals(12, t[0]);
-        assertEquals(7, t[1]);
-        assertEquals(1, t[2]);
+        assertEquals(8, t[1]);
     }
 
     @Test
-    public void allocate_returnsSpareToEWhenOthersAreFew() {
-        // 非 E 只有 2 道，剩下的额度还给 E，不浪费
-        int[] t = QuestionStorage.allocate(20, 50, 2, 0);
-        assertEquals(18, t[0]);
-        assertEquals(2, t[1]);
-        assertEquals(0, t[2]);
-    }
-
-    @Test
-    public void allocate_givesEverythingToSWhenNothingElseIsDue() {
-        int[] t = QuestionStorage.allocate(3, 0, 0, 10);
+    public void planTake_sNoLongerCappedAtFivePercent() {
+        // 10 条 S 到期、额度 12：S 不再只给 1 条，与年轻题同池竞争，装多少给多少
+        int[] t = QuestionStorage.planTake(12, 0, 10);
         assertEquals(0, t[0]);
-        assertEquals(0, t[1]);
-        assertEquals(3, t[2]);
+        assertEquals(10, t[1]);
+        int[] t2 = QuestionStorage.planTake(20, 0, 30);
+        assertEquals(20, t2[1]);
     }
 
     @Test
-    public void allocate_sNeverExceedsFivePercent() {
-        int[] t = QuestionStorage.allocate(100, 5, 5, 50);
-        assertEquals(5, t[2]);
-        assertEquals(5, t[0]);
-        assertEquals(5, t[1]);
+    public void planTake_remainderGoesToPoolWhenEFew() {
+        int[] t = QuestionStorage.planTake(20, 2, 30);
+        assertEquals(2, t[0]);
+        assertEquals(18, t[1]);
     }
 
     @Test
-    public void allocate_zeroBudgetTakesNothing() {
-        int[] t = QuestionStorage.allocate(0, 9, 9, 9);
-        assertEquals(0, t[0]);
-        assertEquals(0, t[1]);
-        assertEquals(0, t[2]);
-    }
-
-    @Test
-    public void planTake_FitsAllKeepsEveryDueIncludingManyS() {
-        // 12-25 现场：额度 20、到期 19（两条 S 同日到期）→ 全进，不该被 5% 抽位砍成 18
-        int[] t = QuestionStorage.planTake(20, 0, 17, 2);
-        assertEquals(0, t[0]);
-        assertEquals(17, t[1]);
-        assertEquals(2, t[2]);
-    }
-
-    @Test
-    public void planTake_ExactFitIsNotTrimmed() {
-        // 刚好装下：一道都不裁
-        int[] t = QuestionStorage.planTake(19, 1, 16, 2);
-        assertEquals(1, t[0]);
-        assertEquals(16, t[1]);
-        assertEquals(2, t[2]);
-    }
-
-    @Test
-    public void planTake_OverCapacityStillUsesQuota() {
-        // 装不下：回到配额，S 仍只拿 5%（10 条 S 只给 1 条），一道不超额度
-        int[] t = QuestionStorage.planTake(20, 8, 6, 10);
-        assertEquals(8, t[0]);
-        assertEquals(6, t[1]);
-        assertEquals(1, t[2]);
-    }
-
-    @Test
-    public void planTake_SFloodStillCappedWhenOverCapacity() {
-        // 30 到期 / 额度 20：S 洪峰日仍只进 1 条（防洪规则没被短路破坏）
-        int[] t = QuestionStorage.planTake(20, 5, 15, 10);
-        assertEquals(1, t[2]);
-        assertEquals(20, t[0] + t[1] + t[2]);
-    }
-
-    @Test
-    public void planTake_UnlimitedTakesEverything() {
-        int[] t = QuestionStorage.planTake(0, 3, 4, 5);
+    public void planTake_unlimitedTakesEverything() {
+        int[] t = QuestionStorage.planTake(0, 3, 9);
         assertEquals(3, t[0]);
-        assertEquals(4, t[1]);
-        assertEquals(5, t[2]);
+        assertEquals(9, t[1]);
     }
-
     // ==================== 解压路径校验（Zip Slip） ====================
 
     @Test

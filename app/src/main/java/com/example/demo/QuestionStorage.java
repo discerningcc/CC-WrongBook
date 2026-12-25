@@ -584,26 +584,26 @@ public class QuestionStorage {
 
     /**
      * 今日实际进 session 的队列：
-     * 1) E 级旧债有上限（预算的 60%），免得一堆没做完的题把所有额度吃光；
-     * 2) 逾期 D、C、B、A 和「已经拖过到期日」的 S 一起排，按逾期倍率从高到低；
-     * 3) 只有正好今天到期的 S 才走长期抽位：至多预算的 5%，且绝不抢走最后 1 个额度；
-     * 4) 总量不超过日预算，多出来的顺延到后面几天（不丢）。
-     *
-     * <p>逾期 S 不占抽位名额：它已经拖过一轮，等于自我证明「可能忘了」，再限量只会让它一直排队。
+     * 1) E 级旧债有上限（额度的 60%），免得一堆没做完的题把所有额度吃光；
+     * 2) 除 E 外的到期题**同池**排：按逾期倍率降序，倍率相同再比谁更久没碰；
+     * 3) 正好今天到期的 S 也在这个池里（倍率恰好 1.0，自然排在已逾期的题之后），
+     *    **不再有 5% 抽位**——作答记录显示 S 是最快的一档（中位数 18 秒），砍它没有依据，
+     *    而压着不做会让它逾期、答「不会」、打回 E，白费之前 5 次连对；
+     * 4) 总量不超过额度，多出来的顺延到后面几天（不丢）。
      */
     public static List<Question> buildTodayQueue(Context context) {
         int budget = getDailyBudget(context);
         // 不限量：今天到期多少做多少
         if (budget <= 0) return buildQueue(context, 0);
-        // 预算 = 今日目标：队列只装到「预算 - 今日已完成」为止；答满目标返回空队列
+        // 额度 = 每日目标 − 今日已完成：本轮只装这么多，答满目标返回空队列
         int remaining = getRemainingBudget(context);
         if (remaining <= 0) return new ArrayList<>();
         return buildQueue(context, remaining);
     }
 
     /**
-     * 超额轮队列：今日目标答满后「继续多做」用，一轮最多 limit 道，配额规则与今日队列一致
-     * （E 旧债仍只占 60%、正好今天到期的 S 仍走长期抽位）。
+     * 超额轮队列：今日目标答满后「继续多做」用，一轮最多 limit 道，规则与今日队列一致
+     * （E 旧债仍只占 60%，S 与其他题同池按紧迫度竞争）。
      * limit <= 0 视为不限量，全部到期题都给；多出来的题不丢，下次继续多做还会排到。
      */
     public static List<Question> buildExtraQueue(Context context, int limit) {
@@ -613,23 +613,20 @@ public class QuestionStorage {
     /** 装队列：分类、排序、按 limit 切额度；limit <= 0 不限量 */
     private static List<Question> buildQueue(Context context, int limit) {
         List<Question> eList = new ArrayList<>();
-        List<Question> young = new ArrayList<>();
-        List<Question> sList = new ArrayList<>();
+        List<Question> pool = new ArrayList<>();
         final Map<String, Float> ratios = new HashMap<>();
         for (Question q : loadAll(context)) {
             if (!isDue(context, q)) continue;
             int interval = effectiveIntervalOf(q);
             long since = daysSince(context, q);
-            if ("S".equals(q.status) && !isOverdue(since, interval)) {
-                sList.add(q);
-            } else if ("E".equals(q.status)) {
+            if ("E".equals(q.status)) {
                 eList.add(q);
             } else {
-                young.add(q);
+                pool.add(q);
                 ratios.put(q.id, overdueRatio(since, interval));
             }
         }
-        // E 组按最久没碰的先；其余按逾期倍率降序，倍率相同再比谁更久没碰
+        // E 组按最久没碰的先；池里按逾期倍率降序，倍率相同再比谁更久没碰
         Comparator<Question> byUpdateTime = new Comparator<Question>() {
             @Override
             public int compare(Question a, Question b) {
@@ -637,8 +634,7 @@ public class QuestionStorage {
             }
         };
         Collections.sort(eList, byUpdateTime);
-        Collections.sort(sList, byUpdateTime);
-        Collections.sort(young, new Comparator<Question>() {
+        Collections.sort(pool, new Comparator<Question>() {
             @Override
             public int compare(Question a, Question b) {
                 Float ra = ratios.get(a.id);
@@ -652,18 +648,16 @@ public class QuestionStorage {
 
         List<Question> queue = new ArrayList<>();
 
-        // limit <= 0 = 不限量：今天到期多少做多少（仍按 E → 其他 → S 排序）
+        // limit <= 0 = 不限量：今天到期多少做多少（仍按 E → 池 排序）
         if (limit <= 0) {
             queue.addAll(eList);
-            queue.addAll(young);
-            queue.addAll(sList);
+            queue.addAll(pool);
             return queue;
         }
 
-        int[] take = planTake(limit, eList.size(), young.size(), sList.size());
+        int[] take = planTake(limit, eList.size(), pool.size());
         queue.addAll(eList.subList(0, take[0]));
-        queue.addAll(young.subList(0, take[1]));
-        queue.addAll(sList.subList(0, take[2]));
+        queue.addAll(pool.subList(0, take[1]));
         return queue;
     }
 
@@ -682,50 +676,26 @@ public class QuestionStorage {
     }
 
     /**
-     * 额度规划：额度够装就全装，一道不裁；装不下才交给 {@link #allocate} 按配额切。
+     * 额度规划：返回 {E 题数, 池题数}。抽成纯函数便于宿主机单测。
      *
-     * <p>这道短路是为了让「主页待复习 N」和「一轮实际拿到 N 道」同口径：只要到期总数没超过
-     * 今日剩余额度，就不该有任何题因为 E 60% 上限或 S 5% 抽位被挡在外面。
-     * 抽成纯函数便于宿主机单测。
+     * <p>规则：
+     * <ul>
+     *   <li>额度够装 → 全装，一道不裁（「待复习 N」与一轮 N 同口径）；</li>
+     *   <li>装不下 → E 旧债最多占额度的 60%，其余全给池（池里含 S，不再有 5% 抽位）；</li>
+     *   <li>E 不够吃满自己那 60% 时，余额让给池。</li>
+     * </ul>
      */
-    static int[] planTake(int limit, int eSize, int youngSize, int sSize) {
-        if (limit <= 0 || eSize + youngSize + sSize <= limit) {
-            return new int[]{eSize, youngSize, sSize};
+    static int[] planTake(int limit, int eSize, int poolSize) {
+        int[] out = new int[2];
+        if (limit <= 0 || eSize + poolSize <= limit) {
+            out[0] = eSize;
+            out[1] = poolSize;
+            return out;
         }
-        return allocate(limit, eSize, youngSize, sSize);
-    }
-
-    /**
-     * 预算切分：返回 {E 题数, 非 E 年轻题数, S 题数}。抽成纯函数便于宿主机单测。
-     *
-     * <p>规则：正好今天到期的 S 最多拿 5% 且不碰最后 1 个额度；E 旧债最多拿剩余额度的 60%；
-     * 非 E 不够时把余额还给 E；只剩 S 可做时全部给 S。
-     */
-    static int[] allocate(int remaining, int eSize, int youngSize, int sSize) {
-        int[] out = new int[3];
-        if (remaining <= 0) return out;
-
-        boolean hasYoung = eSize + youngSize > 0;
-        int sTake = 0;
-        if (sSize > 0) {
-            if (!hasYoung) {
-                sTake = Math.min(sSize, remaining);
-            } else if (remaining > 1) {
-                int sCap = Math.max(1, (int) (remaining * 0.05f));
-                sTake = Math.min(sSize, Math.min(sCap, remaining - 1));
-            }
-        }
-        int youngBudget = remaining - sTake;
-
-        int eCap = Math.max(1, (int) Math.ceil(youngBudget * E_QUOTA));
+        int eCap = Math.max(1, (int) Math.ceil(limit * E_QUOTA));
         int eTake = Math.min(eSize, eCap);
-        int youngTake = Math.min(youngSize, youngBudget - eTake);
-        if (eTake + youngTake < youngBudget) {
-            eTake = Math.min(eSize, youngBudget - youngTake);
-        }
         out[0] = eTake;
-        out[1] = youngTake;
-        out[2] = sTake;
+        out[1] = Math.min(poolSize, limit - eTake);
         return out;
     }
 

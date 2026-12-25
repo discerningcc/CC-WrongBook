@@ -238,7 +238,10 @@ public class MainActivity extends AppCompatActivity {
             progress.setMax(Math.max(1, due));
             progress.setProgress(Math.min(done, due));
         } else if (done >= budget) {
-            main.setText("今日目标已完成 " + done + " / " + budget + "（全库）");
+            // 日目标只是建议值：队列按到期全集给，所以可能超额，文案别显示成 25 / 20 这种看着像算错的数字
+            main.setText(done > budget
+                    ? "今日已完成 " + done + " 道（目标 " + budget + " · 超额继续）"
+                    : "今日目标已完成 " + done + " / " + budget + "（全库）");
             sub.setText(HomeSubtitleUtil.dueLine(due));
             progress.setMax(budget);
             progress.setProgress(budget);
